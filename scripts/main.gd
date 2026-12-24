@@ -316,7 +316,7 @@ func _setup_hud() -> void:
 	controls_panel.add_child(cm)
 	var controls_label := Label.new()
 	controls_label.add_theme_font_size_override("font_size", 9)
-	controls_label.text = "ПКМ цель | H еда B барабан V кнут G золото T награда E разведка\n1-4 наём | 7-9 враги | U прокачка | R новый уровень | Z лазарет | L лидер\n2xЛКМ подгон короля | ЛКМ по награде — отмена/усиление | ЛКМ по гоблину — инспектор"
+	controls_label.text = "ПКМ цель | H еда B барабан V кнут G золото T награда E разведка\n1-4 наём | 7-9 враги | U прокачка | R новый уровень | Z лазарет | L лидер\n2xЛКМ подгон короля | ЛКМ по награде — отмена/усиление | Esc — выйти из полного экрана | F11 — полный экран"
 	cm.add_child(controls_label)
 
 	var lair_box := VBoxContainer.new()
@@ -711,6 +711,25 @@ func _center_camera_on_king() -> void:
 		if map != null:
 			map.queue_redraw()
 
+func _is_fullscreen() -> bool:
+	var mode: int = DisplayServer.window_get_mode()
+	return mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+
+
+func _set_fullscreen(enabled: bool) -> void:
+	if enabled:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		_show_note("Полноэкранный режим (Esc — выйти)")
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		_show_note("Оконный режим (Esc)")
+
+
+func _exit_fullscreen() -> void:
+	if _is_fullscreen():
+		_set_fullscreen(false)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("set_target"):
 		if phase == GamePhase.PLAYING:
@@ -795,6 +814,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toggle_revive_panel()
 			KEY_L:
 				_toggle_selected_leader()
+			KEY_ESCAPE:
+				_exit_fullscreen()
+			KEY_F11:
+				_set_fullscreen(not _is_fullscreen())
 
 func _toggle_debug_draw() -> void:
 	debug_draw = not debug_draw
