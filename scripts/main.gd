@@ -63,7 +63,7 @@ var _cascade_cd: float = 0.0
 const START_GOLD: int = 30
 # Стартовый отряд: 4 пеона, 2 воина, 2 лучника, 1 барабанщик (значения Goblin.GoblinType)
 const INITIAL_PARTY_TYPES: Array[int] = [0, 0, 0, 0, 2, 2, 4, 4, 5]
-const MAX_GOBLINS: int = 12
+const MAX_GOBLINS: int = 20
 const MAX_LEADERS: int = 2
 const REVIVE_BASE_COST: int = 8
 const REVIVE_LEVEL_COST: int = 6
@@ -293,43 +293,46 @@ func _setup_hud() -> void:
 	hud.add_child(panel)
 	var margin := MarginContainer.new()
 	for k: String in ["margin_left","margin_right","margin_top","margin_bottom"]:
-		margin.add_theme_constant_override(k, 8)
+		margin.add_theme_constant_override(k, 5)
 	panel.add_child(margin)
 	info_label = Label.new()
 	info_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	info_label.add_theme_font_size_override("font_size", 10)
 	margin.add_child(info_label)
 
-	# Bottom-left controls hint
+	# Bottom-left controls hint (compact)
 	var controls_panel := PanelContainer.new()
 	controls_panel.name = "ControlsPanel"
 	controls_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	controls_panel.offset_left = 10
-	controls_panel.offset_top = -320
-	controls_panel.offset_right = 520
-	controls_panel.offset_bottom = -10
+	controls_panel.offset_left = 8
+	controls_panel.offset_top = -152
+	controls_panel.offset_right = 480
+	controls_panel.offset_bottom = -8
 	controls_panel.scale = Vector2(1.0, 1.0)
 	hud.add_child(controls_panel)
 	var cm := MarginContainer.new()
 	for k: String in ["margin_left","margin_right","margin_top","margin_bottom"]:
-		cm.add_theme_constant_override(k, 7)
+		cm.add_theme_constant_override(k, 4)
 	controls_panel.add_child(cm)
 	var controls_label := Label.new()
-	controls_label.text = "ПКМ цель | H еда(4g) B барабан(6g) V кнут(5g)\nG золото | T награда за врага(8g) | E флаг разведки(5g, +7g/+14оп)\n2xЛКМ король подгон | ЛКМ по награде — отмена\n1-4 наём: Пеон6g Воин12g Лучник14g Барабан10g | 7-9 враги | U прокачка R новый уровень\nZ — оживить павших | L — лидер (до 2, переносится с вещами и талантами)"
+	controls_label.add_theme_font_size_override("font_size", 9)
+	controls_label.text = "ПКМ цель | H еда B барабан V кнут G золото T награда E разведка\n1-4 наём | 7-9 враги | U прокачка | R новый уровень | Z лазарет | L лидер\n2xЛКМ подгон короля | ЛКМ по награде — отмена/усиление | ЛКМ по гоблину — инспектор"
 	cm.add_child(controls_label)
 
 	var lair_box := VBoxContainer.new()
-	lair_box.add_theme_constant_override("separation", 2)
+	lair_box.add_theme_constant_override("separation", 1)
 	cm.add_child(lair_box)
 	lair_mode_label = Label.new()
+	lair_mode_label.add_theme_font_size_override("font_size", 9)
 	lair_mode_label.text = "Логова (кнопка + клик по карте):"
 	lair_box.add_child(lair_mode_label)
 	var lair_row := HBoxContainer.new()
-	lair_row.add_theme_constant_override("separation", 4)
+	lair_row.add_theme_constant_override("separation", 3)
 	lair_box.add_child(lair_row)
-	var b1 := Button.new(); b1.text = "Крысы"; b1.pressed.connect(func(): _set_poi_spawn_mode("rat_nest")); lair_row.add_child(b1)
-	var b2 := Button.new(); b2.text = "Брут"; b2.pressed.connect(func(): _set_poi_spawn_mode("brute_den")); lair_row.add_child(b2)
-	var b3 := Button.new(); b3.text = "Лучники"; b3.pressed.connect(func(): _set_poi_spawn_mode("bandit_camp")); lair_row.add_child(b3)
-	var b4 := Button.new(); b4.text = "Отмена"; b4.pressed.connect(func(): _set_poi_spawn_mode("")); lair_row.add_child(b4)
+	var b1 := Button.new(); b1.text = "Крысы"; b1.add_theme_font_size_override("font_size", 9); b1.pressed.connect(func(): _set_poi_spawn_mode("rat_nest")); lair_row.add_child(b1)
+	var b2 := Button.new(); b2.text = "Брут"; b2.add_theme_font_size_override("font_size", 9); b2.pressed.connect(func(): _set_poi_spawn_mode("brute_den")); lair_row.add_child(b2)
+	var b3 := Button.new(); b3.text = "Лучники"; b3.add_theme_font_size_override("font_size", 9); b3.pressed.connect(func(): _set_poi_spawn_mode("bandit_camp")); lair_row.add_child(b3)
+	var b4 := Button.new(); b4.text = "Отмена"; b4.add_theme_font_size_override("font_size", 9); b4.pressed.connect(func(): _set_poi_spawn_mode("")); lair_row.add_child(b4)
 
 	# Selected goblin info (toggle by click) - top right
 	var gob_panel := PanelContainer.new()
@@ -348,6 +351,7 @@ func _setup_hud() -> void:
 	goblin_info_label = Label.new()
 	goblin_info_label.text = ""
 	goblin_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	goblin_info_label.add_theme_font_size_override("font_size", 10)
 	gm.add_child(goblin_info_label)
 	gob_panel.visible = false
 

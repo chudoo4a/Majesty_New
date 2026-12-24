@@ -974,6 +974,7 @@ func _test_revive_and_leaders() -> void:
 	_assert(c1 > 0 and c3 > c1, "revive: cost grows with level")
 	_assert(c3t > c3, "revive: cost grows with talents")
 	# 2) Лимит максимального отряда
+	_assert(m.MAX_GOBLINS == 20, "revive: max goblin cap is 20")
 	var crowd: Array = []
 	for _i in range(m.MAX_GOBLINS):
 		var cg = G.new()
