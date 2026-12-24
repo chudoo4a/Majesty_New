@@ -66,6 +66,22 @@ static func _build_context(g: Node) -> Dictionary:
 	var escort_active: bool = false
 	if g.has_method("_should_escort_king"):
 		escort_active = bool(g._should_escort_king())
+	var dr: Dictionary = {}
+	if "drives" in g and g.drives is Dictionary:
+		dr = (g.drives as Dictionary).duplicate()
+	var free_self: bool = bool(g._free_for_self()) if g.has_method("_free_for_self") else false
+	var archer_seek_ally: bool = false
+	var archer_can_seek: bool = false
+	if "goblin_type" in g and int(g.goblin_type) == 4:
+		archer_can_seek = not (("state" in g) and int(g.state) in [3, 7, 8])
+	if archer_can_seek and nearest_enemy_dist < 80.0 and g.has_method("_find_nearest_ally"):
+		archer_seek_ally = g._find_nearest_ally(320.0) != null
+	var drummer_follow: bool = false
+	if "goblin_type" in g and int(g.goblin_type) == 5 and free_self and ("_assigned_warrior" in g) and g._assigned_warrior != null and is_instance_valid(g._assigned_warrior):
+		drummer_follow = (g as Node2D).global_position.distance_to((g._assigned_warrior as Node2D).global_position) > 80.0
+	var pack_follow: bool = false
+	if "goblin_type" in g and int(g.goblin_type) != 4 and int(g.goblin_type) != 5 and free_self and ("_pack_leader" in g) and g._pack_leader != null and is_instance_valid(g._pack_leader):
+		pack_follow = float(dr.get("pack", 0.0)) > 0.3 and (g as Node2D).global_position.distance_to((g._pack_leader as Node2D).global_position) > 60.0
 	return {
 		"hp_ratio": hp_ratio,
 		"motivation": motivation,
@@ -76,6 +92,10 @@ static func _build_context(g: Node) -> Dictionary:
 		"carry_need": carry_need,
 		"has_lair_bounty": has_lair_bounty,
 		"escort_active": escort_active,
+		"archer_seek_ally": archer_seek_ally,
+		"drummer_follow": drummer_follow,
+		"pack_follow": pack_follow,
+		"drives": dr,
 		"food_dist": _stim_dist(g, "food"),
 		"gold_dist": _stim_dist(g, "gold"),
 		"explore_dist": _stim_dist(g, "explore"),
@@ -135,8 +155,32 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 		return _leaf("escort", "king carried & moving → escort",
 			"social_escort", "social", "Король движется на носилках — сопровождать", 0.8, 0.9, [], trace)
 	trace.append(_tr("social_escort", "social", "no"))
+	if bool(ctx.get("drummer_follow", false)):
+		trace.append(_tr("social_drummer", "social", "yes"))
+		return _leaf("follow_warrior", "drummer far from assigned warrior → follow_warrior",
+			"social_drummer", "social", "Барабанщик идёт к своему воину, чтобы подбадривать его", 0.7, 0.85, [], trace)
+	trace.append(_tr("social_drummer", "social", "no"))
+	if bool(ctx.get("archer_seek_ally", false)):
+		trace.append(_tr("social_archer", "social", "yes"))
+		return _leaf("seek_ally", "archer alone & enemy<80 → seek_ally",
+			"social_archer", "social", "Лучник в опасности — идёт к ближайшему союзнику", 0.7, 0.85, [], trace)
+	trace.append(_tr("social_archer", "social", "no"))
+	if bool(ctx.get("pack_follow", false)):
+		trace.append(_tr("social_pack", "social", "yes"))
+		return _leaf("follow_pack", "pack drive>0.3 & leader far → follow_pack",
+			"social_pack", "social", "Тянется к стае и идёт за лидером", 0.5, 0.75, [], trace)
+	trace.append(_tr("social_pack", "social", "no"))
 
 	# --- NEEDS (scored layer) ---
+	var dr: Dictionary = ctx.get("drives", {}) if ctx.get("drives", {}) is Dictionary else {}
+	var d_hunger: float = float(dr.get("hunger", 0.0))
+	var d_safety: float = float(dr.get("safety", 0.0))
+	var d_greed: float = float(dr.get("greed", 0.0))
+	var d_loyalty: float = float(dr.get("loyalty", 0.0))
+	var d_pack: float = float(dr.get("pack", 0.0))
+	var d_bravado: float = float(dr.get("bravado", 0.0))
+	var d_fatigue: float = float(dr.get("fatigue", 0.0))
+	var d_fear: float = float(dr.get("fear", 0.0))
 	var scores: Dictionary = {"wander": 0.12}
 	var reasons: Dictionary = {
 		"carry": "Нужно нести носилки и есть мотивация",
@@ -149,19 +193,19 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 		"wander": "Нет срочных потребностей — бродить",
 	}
 	if carry_need > 0.3 and motivation > 0.4:
-		scores["carry"] = 0.35 + 0.25 * carry_need + 0.25 * motivation
+		scores["carry"] = 0.35 + 0.25 * carry_need + 0.25 * motivation + d_loyalty * 0.10 + d_pack * 0.05
 	if has_lair_bounty and enemy_power_ratio >= 0.9:
-		scores["attack_lair"] = 0.65 + 0.15 * minf(enemy_power_ratio, 2.0)
+		scores["attack_lair"] = 0.65 + 0.15 * minf(enemy_power_ratio, 2.0) + d_greed * 0.10 + d_bravado * 0.10
 	if enemy_power_ratio >= 0.9 and nearest_enemy_dist < 300.0:
-		scores["attack"] = 0.35 + 0.15 * minf(enemy_power_ratio, 2.0) + 0.10 * (1.0 - nearest_enemy_dist / 300.0)
+		scores["attack"] = 0.35 + 0.15 * minf(enemy_power_ratio, 2.0) + 0.10 * (1.0 - nearest_enemy_dist / 300.0) + d_bravado * 0.10 + d_pack * 0.05
 	if motivation < 0.25 and food_dist < 250.0:
-		scores["eat_food"] = (1.0 - motivation) * 0.5 + (1.0 - food_dist / 250.0) * 0.4 + 0.1
+		scores["eat_food"] = (1.0 - motivation) * 0.5 + (1.0 - food_dist / 250.0) * 0.4 + 0.1 + d_hunger * 0.15 + d_fatigue * 0.10
 	if gold_dist < 180.0:
-		scores["gold"] = 0.15 + (1.0 - gold_dist / 180.0) * 0.55
+		scores["gold"] = 0.15 + (1.0 - gold_dist / 180.0) * 0.55 + d_greed * 0.15
 	if explore_dist < 400.0:
-		scores["explore"] = 0.12 + (1.0 - explore_dist / 400.0) * 0.45
+		scores["explore"] = 0.12 + (1.0 - explore_dist / 400.0) * 0.45 + d_greed * 0.10 + d_bravado * 0.05 + (1.0 - d_fear) * 0.03
 	if stone_dist < 200.0 and stones < 3 and (nearest_enemy_dist < 250.0 or stones <= 2):
-		scores["stone"] = 0.15 + (1.0 - stone_dist / 200.0) * 0.25 + (1.0 - float(stones) / 5.0) * 0.12
+		scores["stone"] = 0.15 + (1.0 - stone_dist / 200.0) * 0.25 + (1.0 - float(stones) / 5.0) * 0.12 + d_safety * 0.05
 
 	var best_action: String = "wander"
 	var best_score: float = 0.12

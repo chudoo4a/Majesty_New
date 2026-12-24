@@ -433,6 +433,27 @@ func _test_policy_tree() -> void:
 	var gold_res: Dictionary = PT.evaluate_ctx({"hp_ratio": 0.9, "gold_dist": 100.0})
 	_assert(float(gold_res.get("weight", 0.0)) > 0.12 and (gold_res.get("alternatives", []) as Array).size() > 0, "policy v2: needs leaf has weight and alternatives")
 	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "escort_active": true}).get("action", "") == "escort", "policy v2: escort leaf")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "drummer_follow": true}).get("action", "") == "follow_warrior", "policy v2: drummer follow leaf")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "archer_seek_ally": true}).get("action", "") == "seek_ally", "policy v2: archer seek ally leaf")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "pack_follow": true}).get("action", "") == "follow_pack", "policy v2: pack follow leaf")
+	# Drives: гибкая мотивация обновляется и ограничена 0..1
+	var GDrv = load("res://scripts/goblin.gd")
+	var gd = GDrv.new()
+	gd.alive = true
+	gd.goblin_type = gd.GoblinType.PEON
+	gd._apply_type_base_stats()
+	gd._recalc_stats()
+	gd.carry_motivation = 80.0
+	gd._update_drives(1.0)
+	_assert(gd.drives.size() == 8, "drives: 8 drives present")
+	_assert(absf(float(gd.drives.get("hunger", -1.0)) - 0.2) < 0.01, "drives: hunger = 1 - motivation")
+	var all_in_range: bool = true
+	for k: Variant in gd.drives.keys():
+		var v: float = float(gd.drives[k])
+		if v < 0.0 or v > 1.0:
+			all_in_range = false
+	_assert(all_in_range, "drives: all values in 0..1")
+	gd.free()
 	_assert(PT.evaluate_ctx({"hp_ratio": 0.4, "nearest_enemy_dist": 100.0, "allies_nearby": 0}).get("action", "") == "flee", "policy: hurt + enemy close + alone -> flee")
 	_assert(PT.evaluate_ctx({"hp_ratio": 0.4, "nearest_enemy_dist": 100.0, "allies_nearby": 3, "enemy_power_ratio": 1.0}).get("action", "") == "attack", "policy: hurt + enemy close + allies -> attack")
 	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "king_under_attack": true}).get("action", "") == "defend_king", "policy: king under attack -> defend_king")

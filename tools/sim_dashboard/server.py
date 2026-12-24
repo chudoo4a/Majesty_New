@@ -233,6 +233,29 @@ def _collect_policy(rows):
     return {'paths': paths, 'flows': flow_list, 'examples': examples}
 
 
+def _collect_drives(rows):
+    agg = {}
+    count = 0
+    for row in rows:
+        raw = row[0] if isinstance(row, (tuple, list, sqlite3.Row)) else row
+        try:
+            ex = json.loads(raw or '{}')
+        except Exception:
+            continue
+        dr = ex.get('drives')
+        if not isinstance(dr, dict) or not dr:
+            continue
+        count += 1
+        for k, v in dr.items():
+            try:
+                agg[str(k)] = agg.get(str(k), 0.0) + float(v)
+            except Exception:
+                pass
+    if count <= 0:
+        return []
+    return [{'name': k, 'avg': round(v / count, 3), 'n': count} for k, v in sorted(agg.items())]
+
+
 def _collect_policy_paths(rows):
     return _collect_policy(rows)['paths']
 
@@ -289,6 +312,7 @@ def query_summary(args=None):
     policy_paths = []
     policy_flows = []
     policy_examples = []
+    drive_avgs = []
     if ids:
         ph = ','.join(['?'] * len(ids))
         counter_avg = [dict(r) for r in conn.execute(f'''
@@ -308,6 +332,10 @@ def query_summary(args=None):
         policy_paths = pdata['paths']
         policy_flows = pdata['flows']
         policy_examples = pdata['examples']
+        drive_rows = conn.execute(f'''
+            SELECT extra_json FROM decision_events
+            WHERE run_id IN ({ph}) AND extra_json LIKE '%"drives"%' LIMIT 3000''', ids).fetchall()
+        drive_avgs = _collect_drives(drive_rows)
     conn.close()
     return {
         'runs': runs,
@@ -318,6 +346,7 @@ def query_summary(args=None):
         'policy_paths': policy_paths,
         'policy_flows': policy_flows,
         'policy_examples': policy_examples,
+        'drive_avgs': drive_avgs,
         'filters': {k:v[0] for k,v in args.items()},
     }
 
@@ -345,6 +374,10 @@ def query_run(run_id):
     item['policy_paths'] = pdata['paths']
     item['policy_flows'] = pdata['flows']
     item['policy_examples'] = pdata['examples']
+    drive_rows = conn.execute('''
+        SELECT extra_json FROM decision_events
+        WHERE run_id=? AND extra_json LIKE '%"drives"%' LIMIT 1000''', (run_id,)).fetchall()
+    item['drive_avgs'] = _collect_drives(drive_rows)
     try:
         raw = json.loads(item.get('raw_json') or '{}')
         item['timeline'] = raw.get('timeline', [])

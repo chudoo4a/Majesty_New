@@ -8,10 +8,10 @@ function esc(s) { return String(s ?? '').replaceAll('&','&amp;').replaceAll('<',
 function num(v, d=0) { const n = Number(v); return Number.isFinite(n) ? n.toFixed(d) : '0'; }
 
 const ACTION_RU = {
-  wander:'Бродит',carry:'Идёт к носилкам',carry_attach:'Взялся за носилки',detach:'Бросил носилки',attack:'Атакует',attack_hit:'Попадание',no_attack:'Не атакует',flee:'Бежит',heal:'Лечится/отходит',eat_food:'Идёт за едой',gold:'Идёт за золотом',stone:'Ищет камни',pickup_gold:'Подобрал золото',explore:'Идёт к флагу',claim_explore:'Забрал награду',rally:'К барабану',drummer:'Барабанит',defend_king:'Защищает короля',attack_lair:'Атакует логово',lair_hit:'Удар по логову',defend_self:'Отбивается от угрозы',attack_rejected:'Атака отклонена',attack_lair_rejected:'Штурм логова отклонён',camp_tent_heal:'Лечится в палатке',path_fail:'Нет пути',stuck:'Застрял',damage_taken:'Получил урон',dead:'Погиб',escort:'Сопровождает короля'
+  wander:'Бродит',carry:'Идёт к носилкам',carry_attach:'Взялся за носилки',detach:'Бросил носилки',attack:'Атакует',attack_hit:'Попадание',no_attack:'Не атакует',flee:'Бежит',heal:'Лечится/отходит',eat_food:'Идёт за едой',gold:'Идёт за золотом',stone:'Ищет камни',pickup_gold:'Подобрал золото',explore:'Идёт к флагу',claim_explore:'Забрал награду',rally:'К барабану',drummer:'Барабанит',defend_king:'Защищает короля',attack_lair:'Атакует логово',lair_hit:'Удар по логову',defend_self:'Отбивается от угрозы',attack_rejected:'Атака отклонена',attack_lair_rejected:'Штурм логова отклонён',camp_tent_heal:'Лечится в палатке',path_fail:'Нет пути',stuck:'Застрял',damage_taken:'Получил урон',dead:'Погиб',escort:'Сопровождает короля',seek_ally:'Идёт к союзнику',follow_warrior:'Следует за воином',follow_pack:'Держится стаи'
 };
 const REASON_RU = {
-  default:'обычное блуждание',carry_target:'есть цель переноски',at_stretcher:'дошёл до носилок',no_target:'нет цели',no_motivation:'нет мотивации',defend_king:'король под угрозой',attack_plan:'выгодная цель',no_target_ratio:'нет выгодной цели',too_risky_ratio:'слишком рискованно',out_of_range:'вне радиуса',plan_rejected:'план отклонён',gather_stone:'нужны камни',food_or_motivation:'еда/мотивация',gold_nearby:'видит золото',explore_reward:'видит флаг',reward_taken:'награда получена',gold_taken:'золото подобрано',empty_path:'путь не найден',no_progress:'нет прогресса',melee_hit:'удар',throw_hit:'бросок камня',hit:'получил удар',killed:'погиб',state_transition:'смена состояния',lair_bounty:'награда за логово',defend_lair:'защита логова',lair_destroyed:'логова разрушено',camp_heal:'рядом палатка стоянки',under_attack:'под атакой — переключился на угрозу',low_hp_or_burst_or_morale:'мало HP / сильный урон / упала мораль',danger:'рядом опасность',attack_rejected:'атака отклонена',attack_lair_rejected:'штурм логова отклонён',king_moving:'король движется'
+  default:'обычное блуждание',carry_target:'есть цель переноски',at_stretcher:'дошёл до носилок',no_target:'нет цели',no_motivation:'нет мотивации',defend_king:'король под угрозой',attack_plan:'выгодная цель',no_target_ratio:'нет выгодной цели',too_risky_ratio:'слишком рискованно',out_of_range:'вне радиуса',plan_rejected:'план отклонён',gather_stone:'нужны камни',food_or_motivation:'еда/мотивация',gold_nearby:'видит золото',explore_reward:'видит флаг',reward_taken:'награда получена',gold_taken:'золото подобрано',empty_path:'путь не найден',no_progress:'нет прогресса',melee_hit:'удар',throw_hit:'бросок камня',hit:'получил удар',killed:'погиб',state_transition:'смена состояния',lair_bounty:'награда за логово',defend_lair:'защита логова',lair_destroyed:'логова разрушено',camp_heal:'рядом палатка стоянки',under_attack:'под атакой — переключился на угрозу',low_hp_or_burst_or_morale:'мало HP / сильный урон / упала мораль',danger:'рядом опасность',attack_rejected:'атака отклонена',attack_lair_rejected:'штурм логова отклонён',king_moving:'король движется',archer_seek_shield:'лучнику нужна защита',drum_support:'подбадривает воина',pack_follow:'держится вместе с группой'
 };
 function ruAction(a){ return ACTION_RU[a] || a || ''; }
 function ruReason(r){ return REASON_RU[r] || r || ''; }
@@ -20,13 +20,14 @@ const POLICY_LEAF_RU = {
   flee: 'Бежать', attack: 'Атаковать', defend_king: 'Защищать короля',
   carry: 'Нести носилки', attack_lair: 'Штурм логова', eat_food: 'Идти за едой',
   gold: 'Идти за золотом', explore: 'К флагу разведки', stone: 'Искать камни',
-  wander: 'Бродить', escort: 'Сопровождать короля'
+  wander: 'Бродить', escort: 'Сопровождать короля', seek_ally: 'Идти к союзнику',
+  follow_warrior: 'Следовать за воином', follow_pack: 'Держаться стаи'
 };
 const POLICY_LEAF_CLASS = {
   flee: 'pleaf-flee', attack: 'pleaf-attack', defend_king: 'pleaf-defend',
   carry: 'pleaf-carry', attack_lair: 'pleaf-siege', eat_food: 'pleaf-food',
   gold: 'pleaf-gold', explore: 'pleaf-explore', stone: 'pleaf-stone', wander: 'pleaf-wander',
-  escort: 'pleaf-defend'
+  escort: 'pleaf-defend', seek_ally: 'pleaf-explore', follow_warrior: 'pleaf-defend', follow_pack: 'pleaf-explore'
 };
 const POLICY_NODE_TYPES = {
   safety: { label: 'Безопасность', cls: 'ptype-safety' },
@@ -55,17 +56,29 @@ const POLICY_TREE = {
         id: 'social_escort', type: 'social', cond: 'king carried & moving',
         yes: { leaf: 'escort', path: 'king carried & moving → escort' },
         no: {
-          id: 'needs', type: 'needs', cond: 'scored choice by needs',
-          leaves: [
-            { leaf: 'carry', path: 'needs → carry' },
-            { leaf: 'attack_lair', path: 'needs → attack_lair' },
-            { leaf: 'attack', path: 'needs → attack' },
-            { leaf: 'eat_food', path: 'needs → eat_food' },
-            { leaf: 'gold', path: 'needs → gold' },
-            { leaf: 'explore', path: 'needs → explore' },
-            { leaf: 'stone', path: 'needs → stone' },
-            { leaf: 'wander', path: 'needs → wander' }
-          ]
+          id: 'social_drummer', type: 'social', cond: 'drummer far from assigned warrior',
+          yes: { leaf: 'follow_warrior', path: 'drummer far from assigned warrior → follow_warrior' },
+          no: {
+            id: 'social_archer', type: 'social', cond: 'archer alone & enemy < 80',
+            yes: { leaf: 'seek_ally', path: 'archer alone & enemy<80 → seek_ally' },
+            no: {
+              id: 'social_pack', type: 'social', cond: 'pack drive > 0.3 & leader far',
+              yes: { leaf: 'follow_pack', path: 'pack drive>0.3 & leader far → follow_pack' },
+              no: {
+                id: 'needs', type: 'needs', cond: 'scored choice by needs',
+                leaves: [
+                  { leaf: 'carry', path: 'needs → carry' },
+                  { leaf: 'attack_lair', path: 'needs → attack_lair' },
+                  { leaf: 'attack', path: 'needs → attack' },
+                  { leaf: 'eat_food', path: 'needs → eat_food' },
+                  { leaf: 'gold', path: 'needs → gold' },
+                  { leaf: 'explore', path: 'needs → explore' },
+                  { leaf: 'stone', path: 'needs → stone' },
+                  { leaf: 'wander', path: 'needs → wander' }
+                ]
+              }
+            }
+          }
         }
       }
     }
@@ -137,6 +150,37 @@ function renderPolicyTreeInto(container, paths, flows, examples) {
   container.innerHTML = `<div class="small" style="margin-bottom:8px;">${has ? 'Есть решения с policy tree в выборке. Клик по листу — примеры решений.' : 'В выборке нет решений с policy tree (запустите симуляцию с --policy-tree=1).'} ${legend}</div>
     <div class="ptree"><div class="ptree-inner">${renderPolicyNode(POLICY_TREE, byPath, flowsByNode)}</div></div>`;
 }
+const DRIVE_RU = {
+  hunger: 'Голод', safety: 'Безопасность', greed: 'Жадность', loyalty: 'Лояльность',
+  pack: 'Стая', bravado: 'Бравада', fatigue: 'Усталость', fear: 'Страх'
+};
+const DRIVE_COLORS = {
+  hunger: '#d2a84a', safety: '#e07a5f', greed: '#d8b84a', loyalty: '#c07a3a',
+  pack: '#5fa8d3', bravado: '#e08a5f', fatigue: '#8a8fb0', fear: '#d25a8a'
+};
+function renderDrives(container, rows) {
+  if (!container) return;
+  if (!rows || !rows.length) { container.innerHTML = '<div class="muted">Нет данных drives (нужны новые прогоны после включения drives).</div>'; return; }
+  container.innerHTML = `<div class="drive-grid">${rows.map(r => {
+    const v = Math.max(0, Math.min(1, Number(r.avg || 0)));
+    const pct = (v * 100).toFixed(0);
+    return `<div class="drive-item"><div class="drive-head"><span>${esc(DRIVE_RU[r.name] || r.name)}</span><b>${num(v, 2)}</b></div><div class="drive-track"><div class="drive-fill" style="width:${pct}%;background:${DRIVE_COLORS[r.name] || '#7cc36a'}"></div></div><div class="small muted">${esc(r.name)} · n=${esc(r.n)}</div></div>`;
+  }).join('')}</div>`;
+}
+function renderSocialStats(container, summary) {
+  if (!container) return;
+  const totals = {};
+  for (const c of (summary.counter_avg || [])) totals[c.name] = Number(c.sum_value || 0);
+  const items = [
+    ['pack_formed', 'Стай сформировано', 'Гоблины держатся вместе с лидером стаи'],
+    ['archer_joined_ally', 'Лучники присоединились к союзнику', 'Лучник в опасности идёт к ближайшему гоблину'],
+    ['drum_followed_warrior', 'Барабанщик пошёл за воином', 'Барабанщик сопровождает своего воина и подбадривает его'],
+  ];
+  const hasAny = items.some(([k]) => (totals[k] || 0) > 0);
+  if (!hasAny) { container.innerHTML = '<div class="muted">Пока нет социальных событий в выборке.</div>'; return; }
+  container.innerHTML = `<div class="cards">${items.map(([k, label, desc]) => `<div class="card"><div class="label">${esc(label)}</div><div class="value">${esc(totals[k] || 0)}</div><div class="small muted">${esc(desc)}</div></div>`).join('')}</div>`;
+}
+
 function renderPolicyPaths(container, paths) {
   if (!container) return;
   const rows = (paths || []);
@@ -201,6 +245,9 @@ const COUNTER_META = {
   camp_pile_level: ['Рост мусорных куч', 'Сколько раз куча мусора повысила уровень от долгого простоя.'],
   camp_rat_spawned: ['Крыс лагеря появилось', 'Сколько лагерных крыс вышло из куч (без золота, только 1 опыт).'],
   camp_vermin_killed: ['Крыс лагеря убито', 'Сколько лагерных крыс убили гоблины.'],
+  pack_formed: ['Стай сформировано', 'Сколько раз гоблины выбирали держаться вместе с лидером стаи.'],
+  archer_joined_ally: ['Лучников присоединилось к союзнику', 'Сколько раз лучник в опасности шёл к ближайшему гоблину.'],
+  drum_followed_warrior: ['Барабанщик пошёл за воином', 'Сколько раз барабанщик переходил к своему воину для поддержки.'],
 };
 
 function stateName(side, code) {
@@ -500,6 +547,8 @@ function renderRunDetail(r, unitFilter) {
     <h3 style="margin:14px 0 8px 0;">Дерево решений (этот прогон)</h3>
     <div id="runPolicyTree"></div>
     <div id="runPolicyExamples" style="margin-top:10px;"></div>
+    <h3 style="margin:14px 0 8px 0;">Побуждения (drives, средние за прогон)</h3>
+    <div id="runDrives"></div>
     <h3 style="margin:14px 0 8px 0;">Визуальный таймлайн состояний</h3>
     <div class="grid2">
       <div><h4 style="margin:0 0 8px 0;">Гоблины</h4>${renderMiniTimeline(r.timeline||[], 'goblin', 'Гоблины')}</div>
@@ -512,6 +561,7 @@ function renderRunDetail(r, unitFilter) {
   `;
   renderPolicyTreeInto(document.getElementById('runPolicyTree'), r.policy_paths || [], r.policy_flows || [], r.policy_examples || []);
   renderPolicyExamples(document.getElementById('runPolicyExamples'), r.policy_examples || [], '');
+  renderDrives(document.getElementById('runDrives'), r.drive_avgs || []);
   const btn = document.getElementById('applyUnitFilterBtn');
   if (btn) btn.addEventListener('click', () => {
     const v = document.getElementById('unitFilter').value || '';
@@ -536,6 +586,8 @@ async function refresh() {
   renderPolicyTreeInto(el('policyTree'), summary.policy_paths || [], summary.policy_flows || [], summary.policy_examples || []);
   renderPolicyPaths(el('policyPaths'), summary.policy_paths || []);
   renderPolicyExamples(el('policyExamples'), summary.policy_examples || [], POLICY_FILTER);
+  renderDrives(el('driveBars'), summary.drive_avgs || []);
+  renderSocialStats(el('socialStats'), summary);
   renderDecisionReasons(summary);
   const bad = (summary.decision_reasons||[]).filter(r => ['no_attack','detach','flee','path_fail','dead','damage_taken','attack_hit'].includes(String(r.action)));
   el('whyNot').innerHTML = bad.length ? `<table><thead><tr><th>Событие/отказ</th><th>Причина</th><th>Кол-во</th><th>Средний score</th></tr></thead><tbody>${bad.map(r=>`<tr><td>${esc(r.action)}</td><td>${esc(r.reason)}</td><td>${esc(r.n)}</td><td>${num(r.avg_score,2)}</td></tr>`).join('')}</tbody></table>` : '<div class="muted">Явных отказов/срывов не зафиксировано (или мало данных).</div>';

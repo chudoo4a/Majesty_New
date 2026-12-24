@@ -142,6 +142,25 @@ var talents: Array[String] = []
 var talent_branch: String = ""
 var armor_bonus: int = 0
 
+# --- Drives / гибкая мотивация ---
+var drives: Dictionary = {
+	"hunger": 0.0, "safety": 0.0, "greed": 0.0, "loyalty": 0.0,
+	"pack": 0.0, "bravado": 0.0, "fatigue": 0.0, "fear": 0.0,
+}
+var _time_since_rest: float = 0.0
+# --- Социальное поведение ---
+const ARCHER_SOLO_DANGER_DIST := 80.0
+const PACK_FORM_RADIUS := 120.0
+const PACK_FOLLOW_DIST := 60.0
+const PACK_LEADER_CHOSEN_TIME := 8.0
+const DRUMMER_WARRIOR_FOLLOW_DIST := 80.0
+const DRUMMER_AURA_RADIUS := 160.0
+const DRUMMER_AURA_OWN_WARRIOR_MULT := 1.6
+var _assigned_warrior: Node = null
+var _assigned_warrior_timer: float = 0.0
+var _pack_leader: Node = null
+var _pack_leader_timer: float = 0.0
+
 # --- Autonomy / showoff (MVP hybrid A+B) ---
 var _roam_anchor: Vector2 = Vector2.ZERO
 var _roam_timer: float = 0.0
@@ -640,6 +659,8 @@ func _process(delta: float) -> void:
 	slow_timer = maxf(0.0, slow_timer - delta)
 	if slow_timer <= 0.0:
 		slow_mult = 1.0
+	_update_drives(delta)
+	_update_social_roles(delta)
 	_tick_combat_timers(delta)
 	_maybe_eat_food()
 	_update_carry_motivation(delta)
@@ -653,6 +674,136 @@ func _process(delta: float) -> void:
 	if _warrior_ai_ready:
 		_update_warrior_ai_anim(delta)
 	queue_redraw()
+
+func _count_allies_in_radius(radius: float) -> int:
+	if world == null or not world.has_method("get_goblins"):
+		return 0
+	var n: int = 0
+	for g: Variant in world.get_goblins():
+		if not is_instance_valid(g) or g == self:
+			continue
+		if "alive" in g and not g.alive:
+			continue
+		if global_position.distance_to((g as Node2D).global_position) <= radius:
+			n += 1
+	return n
+
+func _update_drives(delta: float) -> void:
+	var hp_ratio: float = float(hp) / float(maxi(1, max_hp))
+	var motiv_norm: float = clampf(carry_motivation / 100.0, 0.0, 1.0)
+	var enemy_d: float = 9999.0
+	var ne: Node2D = _find_nearest_enemy()
+	if ne != null and is_instance_valid(ne):
+		enemy_d = global_position.distance_to(ne.global_position)
+	var danger_prox: float = clampf(1.0 - enemy_d / 300.0, 0.0, 1.0)
+	var king_d: float = 9999.0
+	if king != null and is_instance_valid(king):
+		king_d = global_position.distance_to(king.global_position)
+	var king_threat: float = 1.0 if _king_in_danger() else 0.0
+	var base_greed: float = 0.3
+	if personality == "greedy":
+		base_greed = 0.7
+	elif personality == "brave":
+		base_greed = 0.2
+	var loyalty: float = 0.4 + king_threat * 0.4 + (1.0 - clampf(king_d / 500.0, 0.0, 1.0)) * 0.2
+	if personality == "coward":
+		loyalty *= 0.8
+	var brav: float = _bravado()
+	if personality == "brave":
+		brav = clampf(brav + 0.2, 0.0, 1.0)
+	if state == State.HEALING:
+		_time_since_rest = 0.0
+	else:
+		_time_since_rest = clampf(_time_since_rest + delta, 0.0, 240.0)
+	drives["hunger"] = clampf(1.0 - motiv_norm, 0.0, 1.0)
+	drives["safety"] = clampf((1.0 - hp_ratio) * 0.5 + danger_prox * 0.3 + (1.0 - _morale) * 0.2, 0.0, 1.0)
+	drives["greed"] = clampf(base_greed + float(personal_gold) / 100.0 * 0.2, 0.0, 1.0)
+	drives["loyalty"] = clampf(loyalty, 0.0, 1.0)
+	drives["pack"] = clampf(float(_count_allies_in_radius(PACK_FORM_RADIUS)) / 4.0, 0.0, 1.0)
+	drives["bravado"] = clampf(brav, 0.0, 1.0)
+	drives["fatigue"] = clampf(_time_since_rest / 120.0, 0.0, 1.0)
+	drives["fear"] = clampf((1.0 - _morale) * 0.5 + clampf(_burst_damage / float(maxi(1, max_hp)), 0.0, 1.0) * 0.3 + danger_prox * 0.2, 0.0, 1.0)
+
+func _pick_assigned_warrior() -> void:
+	_assigned_warrior = null
+	if world == null or not world.has_method("get_goblins"):
+		return
+	var best: Node = null
+	var best_score: float = -9999.0
+	for g: Variant in world.get_goblins():
+		if not is_instance_valid(g) or g == self:
+			continue
+		if not ("goblin_type" in g) or int(g.goblin_type) != int(GoblinType.WARRIOR):
+			continue
+		if "alive" in g and not g.alive:
+			continue
+		if "state" in g and int(g.state) in [State.FLEEING, State.HEALING]:
+			continue
+		var d: float = global_position.distance_to((g as Node2D).global_position)
+		var s: float = float(g.level) * 2.0 + float(g.attack_damage) * 0.5 + float(g.hp) / float(maxi(1, g.max_hp)) * 3.0 - d / 100.0
+		if s > best_score:
+			best_score = s
+			best = g
+	_assigned_warrior = best
+
+func _pick_pack_leader() -> void:
+	_pack_leader = null
+	if world == null or not world.has_method("get_goblins"):
+		return
+	var best: Node = null
+	var best_score: float = -9999.0
+	for g: Variant in world.get_goblins():
+		if not is_instance_valid(g) or g == self:
+			continue
+		if "alive" in g and not g.alive:
+			continue
+		if "state" in g and int(g.state) in [State.FLEEING, State.HEALING]:
+			continue
+		if "goblin_type" in g and int(g.goblin_type) == int(GoblinType.ARCHER):
+			continue
+		var d: float = global_position.distance_to((g as Node2D).global_position)
+		if d > PACK_FORM_RADIUS * 2.0:
+			continue
+		var s: float = float(g.level) * 0.5 + float(g.hp) / float(maxi(1, g.max_hp))
+		if "goblin_type" in g and int(g.goblin_type) == int(GoblinType.WARRIOR):
+			s += 3.0
+		elif "goblin_type" in g and int(g.goblin_type) == int(GoblinType.DRUMMER):
+			s += 1.5
+		s -= d / 100.0
+		if s > best_score:
+			best_score = s
+			best = g
+	_pack_leader = best
+
+func _update_social_roles(delta: float) -> void:
+	if goblin_type == GoblinType.DRUMMER:
+		_assigned_warrior_timer -= delta
+		if _assigned_warrior_timer <= 0.0 or _assigned_warrior == null or not is_instance_valid(_assigned_warrior):
+			_assigned_warrior_timer = 4.0
+			_pick_assigned_warrior()
+	if goblin_type != GoblinType.ARCHER and goblin_type != GoblinType.DRUMMER:
+		_pack_leader_timer -= delta
+		if _pack_leader_timer <= 0.0 or _pack_leader == null or not is_instance_valid(_pack_leader):
+			_pack_leader_timer = PACK_LEADER_CHOSEN_TIME
+			_pick_pack_leader()
+
+func _find_nearest_ally(max_dist: float = 260.0) -> Node2D:
+	if world == null or not world.has_method("get_goblins"):
+		return null
+	var best: Node2D = null
+	var best_d: float = max_dist
+	for g: Variant in world.get_goblins():
+		if not is_instance_valid(g) or g == self:
+			continue
+		if "alive" in g and not g.alive:
+			continue
+		if "state" in g and int(g.state) in [State.FLEEING, State.HEALING]:
+			continue
+		var d: float = global_position.distance_to((g as Node2D).global_position)
+		if d < best_d:
+			best_d = d
+			best = g
+	return best
 
 func _update_passive_regen(delta: float) -> void:
 	# Out of combat -> gradually restore HP
@@ -688,6 +839,9 @@ func _update_carry_motivation(delta: float) -> void:
 	var whip_inf: float = _stimulus_influence("whip")
 	# Drummer role: motivates self and nearby goblins
 	if goblin_type == GoblinType.DRUMMER:
+		if _assigned_warrior != null and is_instance_valid(_assigned_warrior):
+			if global_position.distance_to((_assigned_warrior as Node2D).global_position) < 100.0:
+				drum_inf = maxf(drum_inf, 0.7)
 		drum_inf = maxf(drum_inf, 0.6)
 		_apply_drummer_aura(delta)
 	var motiv_recover_mult: float = 1.25 if _has_talent("carrier_broad_shoulders") else 1.0
@@ -812,6 +966,12 @@ func _decide() -> void:
 				state = State.ATTACKING
 				return
 
+	# Лучник не любит ближний бой: если враг подошёл вплотную — сбрасываем атаку и ищем союзника.
+	if goblin_type == GoblinType.ARCHER and state == State.ATTACKING and _attack_target != null and is_instance_valid(_attack_target) and not ("lair_id" in _attack_target and not ("enemy_type" in _attack_target)):
+		if global_position.distance_to(_attack_target.global_position) < ARCHER_SOLO_DANGER_DIST:
+			_attack_target = null
+			state = State.WANDER
+
 	# If currently attacking, keep commitment unless situation got bad / we must flee
 	if state == State.ATTACKING and _attack_target != null and is_instance_valid(_attack_target):
 		if _should_flee():
@@ -888,6 +1048,7 @@ func _decide() -> void:
 			carry_score *= 1.3
 		if goblin_type == GoblinType.ARCHER or goblin_type == GoblinType.DRUMMER:
 			carry_score *= 0.85
+		carry_score += float(drives.get("loyalty", 0.0)) * 0.10 + float(drives.get("pack", 0.0)) * 0.05
 		if policy_pref == "carry":
 			carry_score += 0.25
 		candidates.append({"action":"carry","score":carry_score,"reason":"carry_target"})
@@ -929,6 +1090,7 @@ func _decide() -> void:
 		# idle goblins may also grab food to be ready
 		if _free_for_self() and carry_motivation < 60.0:
 			food_seek = maxf(food_seek, (1.0 - clampf(dfood / 600.0, 0.0, 1.0)) * 0.35)
+		food_seek += float(drives.get("hunger", 0.0)) * 0.25 + float(drives.get("fatigue", 0.0)) * 0.15
 		if policy_pref == "eat_food":
 			food_seek += 0.25
 		candidates.append({"action":"eat_food","score":food_seek,"reason":"food_or_motivation"})
@@ -947,6 +1109,7 @@ func _decide() -> void:
 		if not _free_for_self() and gold_node != null and global_position.distance_to(gold_node.global_position) > 120.0:
 			score_gold2 *= 0.2
 		if personality == "greedy": score_gold2 *= 1.35
+		score_gold2 += float(drives.get("greed", 0.0)) * 0.20
 		if policy_pref == "gold":
 			score_gold2 += 0.25
 		candidates.append({"action":"gold","score":score_gold2,"reason":"gold_nearby"})
@@ -975,6 +1138,7 @@ func _decide() -> void:
 		# don't wander into exploration when unsafe
 		if not _free_for_self() and dexp > 120.0:
 			explore_score *= 0.1
+		explore_score += float(drives.get("greed", 0.0)) * 0.15 + float(drives.get("bravado", 0.0)) * 0.10 + (1.0 - float(drives.get("fear", 0.0))) * 0.05
 		if policy_pref == "explore":
 			explore_score += 0.25
 		candidates.append({"action":"explore","score":explore_score,"reason":"explore_reward"})
@@ -999,6 +1163,7 @@ func _decide() -> void:
 			# Ролевой вес: воины охотнее идут в бой, а не в переноску/сбор
 			if goblin_type == GoblinType.WARRIOR:
 				es *= 1.4
+			es += float(drives.get("bravado", 0.0)) * 0.15 + float(drives.get("pack", 0.0)) * 0.10 + float(drives.get("loyalty", 0.0)) * 0.10
 			if policy_pref == "attack" or policy_pref == "defend_king":
 				es += 0.25
 			candidates.append({"action":"attack","score":es,"reason":"attack_plan","ratio":float(plan.get("ratio",0.0)),"required":float(plan.get("required",0.0))})
@@ -1040,6 +1205,7 @@ func _decide() -> void:
 		best_lair_plan = _best_lair_attack_plan()
 		if best_lair_plan.has("target") and best_lair_plan["target"] != null and not best_lair_plan.get("rejected", false):
 			var ls: float = float(best_lair_plan["score"]) + _bounty_bonus_for_target(best_lair_plan["target"])
+			ls += float(drives.get("greed", 0.0)) * 0.10 + float(drives.get("bravado", 0.0)) * 0.10
 			if policy_pref == "attack_lair":
 				ls += 0.25
 			candidates.append({"action":"attack_lair","score":ls,"reason":"lair_bounty","ratio":float(best_lair_plan.get("ratio",0.0)),"required":float(best_lair_plan.get("required",0.0))})
@@ -1051,6 +1217,48 @@ func _decide() -> void:
 			candidates.append({"action":"attack_lair_rejected","score":float(best_lair_plan.get("ratio",0.0)),"reason":"too_risky_ratio","ratio":float(best_lair_plan.get("ratio",0.0)),"required":float(best_lair_plan.get("required",0.0))})
 	elif under_attack and world != null and world.has_method("get_lairs") and _has_lair_bounty():
 		candidates.append({"action":"attack_lair_rejected","score":0.0,"reason":"under_attack","ratio":0.0,"required":0.0})
+
+	# --- Социальные действия: лучник-одиночка, барабанщик у воина, стая ---
+	if goblin_type == GoblinType.ARCHER and state not in [State.CARRYING, State.FLEEING, State.HEALING]:
+		var ne_arc: Node2D = _find_nearest_enemy()
+		if ne_arc != null and is_instance_valid(ne_arc) and global_position.distance_to(ne_arc.global_position) < ARCHER_SOLO_DANGER_DIST:
+			var ally: Node2D = _find_nearest_ally(320.0)
+			if ally != null:
+				var ad: float = global_position.distance_to(ally.global_position)
+				var seek_score: float = 0.55 + 0.25 * (1.0 - clampf(ad / 320.0, 0.0, 1.0))
+				if policy_pref == "seek_ally":
+					seek_score += 0.15
+				candidates.append({"action":"seek_ally","score":seek_score,"reason":"archer_seek_shield"})
+				if seek_score > best_score:
+					best_score = seek_score
+					best_action = "seek_ally"
+					_gather_target = ally
+	if goblin_type == GoblinType.DRUMMER and _free_for_self() and _assigned_warrior != null and is_instance_valid(_assigned_warrior):
+		var wd: float = global_position.distance_to((_assigned_warrior as Node2D).global_position)
+		if wd > DRUMMER_WARRIOR_FOLLOW_DIST:
+			var follow_score: float = 0.30 + 0.25 * (1.0 - clampf(wd / 300.0, 0.0, 1.0))
+			if "state" in _assigned_warrior and int(_assigned_warrior.state) == State.ATTACKING:
+				follow_score += 0.15
+			if policy_pref == "follow_warrior":
+				follow_score += 0.15
+			candidates.append({"action":"follow_warrior","score":follow_score,"reason":"drum_support"})
+			if follow_score > best_score:
+				best_score = follow_score
+				best_action = "follow_warrior"
+				_gather_target = _assigned_warrior
+	if goblin_type != GoblinType.ARCHER and goblin_type != GoblinType.DRUMMER and _free_for_self() and _pack_leader != null and is_instance_valid(_pack_leader) and float(drives.get("pack", 0.0)) > 0.3:
+		var ld: float = global_position.distance_to((_pack_leader as Node2D).global_position)
+		if ld > PACK_FOLLOW_DIST:
+			var pack_score: float = 0.12 + float(drives.get("pack", 0.0)) * 0.22
+			if ld > 200.0:
+				pack_score *= 0.6
+			if policy_pref == "follow_pack":
+				pack_score += 0.15
+			candidates.append({"action":"follow_pack","score":pack_score,"reason":"pack_follow"})
+			if pack_score > best_score:
+				best_score = pack_score
+				best_action = "follow_pack"
+				_gather_target = _pack_leader
 
 	# Idle autonomy: roam/explore when free
 	if best_action == "wander" and _free_for_self():
@@ -1065,6 +1273,12 @@ func _decide() -> void:
 	# Decision log (throttled by change)
 	if best_action != _last_logged_action:
 		var prev := _last_logged_action
+		if best_action == "follow_pack":
+			_stat("pack_formed")
+		elif best_action == "seek_ally":
+			_stat("archer_joined_ally")
+		elif best_action == "follow_warrior":
+			_stat("drum_followed_warrior")
 		_last_logged_action = best_action
 		var reason := "utility"
 		if best_action == "carry": reason = "carry_target"
@@ -1075,6 +1289,9 @@ func _decide() -> void:
 		elif best_action == "explore": reason = "explore_reward"
 		elif best_action == "stone": reason = "gather_stone"
 		elif best_action == "attack_lair": reason = "lair_bounty"
+		elif best_action == "seek_ally": reason = "archer_seek_shield"
+		elif best_action == "follow_warrior": reason = "drum_support"
+		elif best_action == "follow_pack": reason = "pack_follow"
 		# pick top alternatives (excluding chosen action when possible)
 		var sorted_cands := candidates.duplicate()
 		sorted_cands.sort_custom(func(a,b): return float(a.get("score",0.0)) > float(b.get("score",0.0)))
@@ -1158,6 +1375,12 @@ func _decide() -> void:
 			if _gather_target != null and is_instance_valid(_gather_target):
 				_go_to(_gather_target.global_position)
 				state = State.GATHERING
+		"seek_ally", "follow_warrior", "follow_pack":
+			_cancel_roam()
+			_clear_intents()
+			if _gather_target != null and is_instance_valid(_gather_target):
+				_go_to((_gather_target as Node2D).global_position)
+				state = State.MOVE_TO_TARGET
 		"attack":
 			_cancel_roam()
 			_clear_intents()
@@ -1208,11 +1431,12 @@ func _apply_drummer_aura(delta: float) -> void:
 	for g: Variant in world.get_goblins():
 		if not is_instance_valid(g): continue
 		if g == self: continue
-		var d: float = global_position.distance_to(g.global_position)
-		if d < 160.0:
-			var t: float = 1.0 - clampf(d / 160.0, 0.0, 1.0)
+		var d: float = global_position.distance_to((g as Node2D).global_position)
+		if d < DRUMMER_AURA_RADIUS:
+			var t: float = 1.0 - clampf(d / DRUMMER_AURA_RADIUS, 0.0, 1.0)
+			var mult: float = DRUMMER_AURA_OWN_WARRIOR_MULT if (g == _assigned_warrior) else 1.0
 			if "carry_motivation" in g:
-				g.carry_motivation = clampf(g.carry_motivation + delta * 10.0 * t, 0.0, 100.0)
+				g.carry_motivation = clampf(g.carry_motivation + delta * 10.0 * t * mult, 0.0, 100.0)
 
 func _stimulus_influence(kind: String) -> float:
 	# Returns 0..~1 influence based on nearest stimulus of kind and its radius/power.
@@ -1292,6 +1516,8 @@ func _king_in_danger() -> bool:
 
 func _should_escort_king() -> bool:
 	if not alive or state in [State.FLEEING, State.HEALING, State.CARRYING, State.ATTACKING]:
+		return false
+	if goblin_type == GoblinType.ARCHER or goblin_type == GoblinType.DRUMMER:
 		return false
 	if king == null or not is_instance_valid(king):
 		return false
@@ -1427,6 +1653,7 @@ func _record_decision(action: String, reason: String, score: float, target: Vari
 	extra["state"] = str(state)
 	extra["target_id"] = target_id
 	extra["personality"] = personality
+	extra["drives"] = drives.duplicate()
 	if not alts.is_empty():
 		var slim: Array = []
 		for c in alts:
