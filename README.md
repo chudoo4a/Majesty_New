@@ -84,8 +84,11 @@ scripts/camp.gd               — стоянка: палатки лечения,
 assets/sprites/<id>/          — папки персонажей: goblin_peon, goblin_carrier, goblin_warrior, goblin_gatherer, goblin_archer, goblin_drummer, enemy_rat, enemy_archer, enemy_brute, enemy_wild_boar, enemy_forest_spider, enemy_road_raider, king
                                 внутри: <id>_sheet.png (RGBA), <id>_sheet.json (сетка/ряды), <id>_preview.png
 assets/sprites/goblin_warrior_ai/ — AI-анимации гоблина-воина: frames/ (idle, walk, attack, death по 4 кадра), strips/, preview/, goblin_warrior_ai_sheet.png, json
+assets/sprites/goblin_archer_ai/ — AI-анимации гоблина-лучника: aim, draw, release, shoot, idle (стойка), strips/, preview/, sheet, json
+assets/sprites/goblin_drummer_ai/ — AI-анимации гоблина-барабанщика: idle, drum, march, death, strips/, preview/, sheet, json
 tools/art/generate_all_sprites.py — генератор спрайт-листов всех персонажей (пиксель-арт, Pillow)
 tools/art/extract_goblin_warrior_ai.py — нарезка AI-листа гоблина-воина на кадры и анимации
+tools/art/extract_goblin_archer_drummer_ai.py — нарезка AI-листов лучника и барабанщика на кадры и анимации
 tools/art/generate_goblin_sheet.py — базовый генератор гоблина-пеона
 scripts/stimulus.gd           — стимулы и награды (включая награду за логово)
 scripts/poi_marker.gd         — маркеры логов/интереса

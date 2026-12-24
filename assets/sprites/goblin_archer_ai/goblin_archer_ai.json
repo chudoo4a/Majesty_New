@@ -1,0 +1,215 @@
+{
+  "name": "goblin_archer_ai",
+  "style": "AI-generated cartoon (Alisa AI, same style as goblin_warrior_ai)",
+  "source": "art/concepts/goblin_archer_ai/source_sheet.jpg",
+  "source_grid": {
+    "rows": 4,
+    "cols": 4
+  },
+  "cell": [
+    232,
+    272
+  ],
+  "pivot": "bottom-center",
+  "pivot_ratio": [
+    0.5,
+    0.9559
+  ],
+  "transparent": true,
+  "watermark_removed": [
+    "row3_col3"
+  ],
+  "animations": {
+    "aim": {
+      "row": 0,
+      "frames": 4,
+      "fps": 4.0,
+      "loop": true,
+      "description": "Прицеливание: лук натянут, 4 кадра лёгкого покачивания",
+      "files": [
+        "frames/aim_0.png",
+        "frames/aim_1.png",
+        "frames/aim_2.png",
+        "frames/aim_3.png"
+      ],
+      "strip": "strips/aim.png",
+      "gif": "preview/aim.gif",
+      "frame_bboxes": [
+        [
+          20,
+          28,
+          218,
+          261
+        ],
+        [
+          18,
+          28,
+          215,
+          261
+        ],
+        [
+          20,
+          29,
+          215,
+          260
+        ],
+        [
+          18,
+          29,
+          210,
+          260
+        ]
+      ]
+    },
+    "draw": {
+      "row": 1,
+      "frames": 4,
+      "fps": 4.0,
+      "loop": true,
+      "description": "Натяжение тетивы / удержание прицела (4 кадра)",
+      "files": [
+        "frames/draw_0.png",
+        "frames/draw_1.png",
+        "frames/draw_2.png",
+        "frames/draw_3.png"
+      ],
+      "strip": "strips/draw.png",
+      "gif": "preview/draw.gif",
+      "frame_bboxes": [
+        [
+          19,
+          25,
+          217,
+          261
+        ],
+        [
+          17,
+          25,
+          215,
+          261
+        ],
+        [
+          18,
+          25,
+          214,
+          261
+        ],
+        [
+          19,
+          26,
+          210,
+          261
+        ]
+      ]
+    },
+    "release": {
+      "row": 2,
+      "frames": 4,
+      "fps": 5.0,
+      "loop": true,
+      "description": "Выпуск стрелы, последний кадр — опускание лука (4 кадра)",
+      "files": [
+        "frames/release_0.png",
+        "frames/release_1.png",
+        "frames/release_2.png",
+        "frames/release_3.png"
+      ],
+      "strip": "strips/release.png",
+      "gif": "preview/release.gif",
+      "frame_bboxes": [
+        [
+          23,
+          31,
+          217,
+          261
+        ],
+        [
+          21,
+          31,
+          215,
+          261
+        ],
+        [
+          22,
+          31,
+          215,
+          261
+        ],
+        [
+          31,
+          30,
+          204,
+          261
+        ]
+      ]
+    },
+    "shoot": {
+      "row": 3,
+      "frames": 4,
+      "fps": 6.0,
+      "loop": false,
+      "description": "Выстрел с переходом в стойку: прицел → выпуск → стойка (4 кадра)",
+      "files": [
+        "frames/shoot_0.png",
+        "frames/shoot_1.png",
+        "frames/shoot_2.png",
+        "frames/shoot_3.png"
+      ],
+      "strip": "strips/shoot.png",
+      "gif": "preview/shoot.gif",
+      "frame_bboxes": [
+        [
+          23,
+          35,
+          217,
+          261
+        ],
+        [
+          22,
+          35,
+          216,
+          261
+        ],
+        [
+          31,
+          35,
+          184,
+          261
+        ],
+        [
+          33,
+          35,
+          178,
+          260
+        ]
+      ]
+    },
+    "idle": {
+      "row": 3,
+      "source_frame": "shoot_3",
+      "frames": 1,
+      "fps": 1.0,
+      "loop": true,
+      "description": "Стойка без лука — 1 кадр из 4-го ряда (последний кадр shoot)",
+      "files": [
+        "frames/idle_0.png"
+      ],
+      "strip": "strips/idle.png",
+      "gif": "preview/idle.gif",
+      "frame_bboxes": [
+        [
+          33,
+          35,
+          178,
+          260
+        ]
+      ]
+    }
+  },
+  "limitations": [
+    "В исходнике нет ходьбы и смерти: ряды 0–2 — варианты прицеливания, ряд 3 — выстрел с переходом в стойку.",
+    "Стойка без лука существует только одним кадром (4-й ряд, 4-й столбец).",
+    "Лук и стрела направлены вправо; для движения влево спрайт нужно зеркалить."
+  ],
+  "order": "row-major, column = frame"
+}

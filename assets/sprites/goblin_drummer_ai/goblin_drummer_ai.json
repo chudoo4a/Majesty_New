@@ -1,0 +1,194 @@
+{
+  "name": "goblin_drummer_ai",
+  "style": "AI-generated cartoon (Alisa AI, same style as goblin_warrior_ai)",
+  "source": "art/concepts/goblin_drummer_ai/source_sheet.jpg",
+  "source_grid": {
+    "rows": 4,
+    "cols": 4
+  },
+  "cell": [
+    232,
+    272
+  ],
+  "pivot": "bottom-center",
+  "pivot_ratio": [
+    0.5,
+    0.9559
+  ],
+  "transparent": true,
+  "watermark_removed": [
+    "row3_col3"
+  ],
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 4,
+      "fps": 4.0,
+      "loop": true,
+      "description": "Стойка с барабаном и палочкой, лёгкое покачивание (4 кадра)",
+      "files": [
+        "frames/idle_0.png",
+        "frames/idle_1.png",
+        "frames/idle_2.png",
+        "frames/idle_3.png"
+      ],
+      "strip": "strips/idle.png",
+      "gif": "preview/idle.gif",
+      "frame_bboxes": [
+        [
+          15,
+          23,
+          186,
+          260
+        ],
+        [
+          28,
+          23,
+          186,
+          260
+        ],
+        [
+          13,
+          25,
+          183,
+          258
+        ],
+        [
+          17,
+          23,
+          187,
+          261
+        ]
+      ]
+    },
+    "drum": {
+      "row": 1,
+      "frames": 4,
+      "fps": 6.0,
+      "loop": true,
+      "description": "Барабанный бой палочками (4 кадра; в 4-м кадре в левой руке кинжал — особенность исходника)",
+      "files": [
+        "frames/drum_0.png",
+        "frames/drum_1.png",
+        "frames/drum_2.png",
+        "frames/drum_3.png"
+      ],
+      "strip": "strips/drum.png",
+      "gif": "preview/drum.gif",
+      "frame_bboxes": [
+        [
+          28,
+          29,
+          181,
+          260
+        ],
+        [
+          32,
+          27,
+          188,
+          260
+        ],
+        [
+          25,
+          25,
+          184,
+          261
+        ],
+        [
+          27,
+          28,
+          188,
+          261
+        ]
+      ]
+    },
+    "march": {
+      "row": 2,
+      "frames": 4,
+      "fps": 8.0,
+      "loop": true,
+      "description": "Марш/бег с барабаном (4 кадра; в 1-м кадре вместо кинжала молоток — особенность исходника)",
+      "files": [
+        "frames/march_0.png",
+        "frames/march_1.png",
+        "frames/march_2.png",
+        "frames/march_3.png"
+      ],
+      "strip": "strips/march.png",
+      "gif": "preview/march.gif",
+      "frame_bboxes": [
+        [
+          12,
+          28,
+          197,
+          261
+        ],
+        [
+          27,
+          29,
+          189,
+          253
+        ],
+        [
+          22,
+          34,
+          192,
+          257
+        ],
+        [
+          31,
+          29,
+          187,
+          260
+        ]
+      ]
+    },
+    "death": {
+      "row": 3,
+      "frames": 4,
+      "fps": 6.0,
+      "loop": false,
+      "description": "Удар кинжалом → падение → лежит (4 кадра; барабан исчезает в кадрах 2–4)",
+      "files": [
+        "frames/death_0.png",
+        "frames/death_1.png",
+        "frames/death_2.png",
+        "frames/death_3.png"
+      ],
+      "strip": "strips/death.png",
+      "gif": "preview/death.gif",
+      "frame_bboxes": [
+        [
+          19,
+          40,
+          184,
+          261
+        ],
+        [
+          10,
+          49,
+          192,
+          257
+        ],
+        [
+          8,
+          70,
+          206,
+          257
+        ],
+        [
+          5,
+          127,
+          208,
+          257
+        ]
+      ]
+    }
+  },
+  "limitations": [
+    "Барабан и кинжал местами пропадают/меняются между кадрами — это артефакты исходной генерации.",
+    "Отдельной атаки без падения нет: ряд 3 содержит удар, падение и лежачего гоблина.",
+    "Персонаж смотрит в 3/4 влево-вперёд; для движения вправо спрайт нужно зеркалить."
+  ],
+  "order": "row-major, column = frame"
+}
