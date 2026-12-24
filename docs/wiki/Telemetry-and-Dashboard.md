@@ -20,7 +20,7 @@
 
 ### `world_event_log` (до 1000 записей)
 
-`sim_start`, `set_target/clear_target`, размещение/отмена/усиление/получение наград, `explore_placed/claimed`, `reward_boosted`, `carry_attach/detach/progress`, `king_arrived/unreachable/path_fail`, улучшения, победа/поражение, волны давления, события логов (`lair_created`, `lair_populated`, `lair_sally`, `lair_alarm`, `lair_defender_spawn`, `lair_retreat_start`, `lair_retreat`, `lair_destroyed`, `bounty_placed_lair`, `bounty_claimed_lair`, `enemy_level_up`, `*_cap_blocked`), а также события стоянки: `camp_formed`, `camp_broken`, `camp_pile_level`, `camp_tent_heal`, `camp_rat_spawned`, `camp_vermin_killed`.
+`sim_start`, `set_target/clear_target`, размещение/отмена/усиление/получение наград, `explore_placed/claimed`, `reward_boosted`, `carry_attach/detach/progress`, `king_arrived/unreachable/path_fail`, улучшения, победа/поражение, волны давления (`pressure_up`, `pressure_wave_spawned`), события логов (`lair_created`, `lair_populated`, `lair_sally`, `lair_alarm`, `lair_defender_spawn`, `lair_retreat_start`, `enemy_retreat_to_lair`, `lair_retreat`, `lair_destroyed`, `lair_treasure_change`, `lair_reinforcement_up`, `lair_social`, `bounty_placed_lair`, `bounty_claimed_lair`, `enemy_level_up`, `enemy_level_up_passive`, `*_cap_blocked`), мирная жизнь монстров (`enemy_life_state`, `enemy_investigate`, `enemy_migration`, `enemy_stuck`), `goblin_unstuck`, `drum_call`, `pack_raid_target`, `king_under_pressure`, `enemy_cascade_retreat`, а также события стоянки: `camp_formed`, `camp_broken`, `camp_pile_level`, `camp_tent_heal`, `camp_rat_spawned`, `camp_vermin_killed`. Поле `t` — игровое время в секундах.
 
 ### `[SIM_JSON]` (`tests/sim_stats.gd`)
 
@@ -39,7 +39,7 @@ python3 server.py          # Windows: run_dashboard.bat
 
 Загрузка прогона:
 ```bash
-"<godot4>" --headless --path . -s res://tests/sim_stats.gd -- --sim-seconds=30 --sim-seed=555 --sim-scenario=mixed \
+"<godot4>" --headless --fixed-fps 60 --path . -s res://tests/sim_stats.gd -- --sim-seconds=30 --sim-seed=555 --sim-scenario=mixed --fixed-fps=60 \
   | grep '^\[SIM_JSON\]' | sed 's/^\[SIM_JSON\] //' \
   | curl -s -X POST -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8787/api/runs
 ```

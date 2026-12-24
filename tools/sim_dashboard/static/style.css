@@ -85,3 +85,12 @@ button.secondary:hover { background:#4a515c; }
 .drive-head { display:flex; justify-content:space-between; font-size:13px; margin-bottom:6px; }
 .drive-track { height:12px; background:#0f1318; border:1px solid var(--line); border-radius:6px; overflow:hidden; margin-bottom:4px; }
 .drive-fill { height:100%; border-radius:5px; }
+.monster-charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px; margin-top:12px; }
+.mchart { background:#151a21; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+.mchart-title { font-size:12px; font-weight:700; margin-bottom:8px; color:#e2e8f0; }
+.mchart-row { display:grid; grid-template-columns:110px 1fr 74px; align-items:center; gap:8px; margin-bottom:5px; font-size:11px; }
+.mchart-label { color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mchart-track { height:10px; background:#0f1318; border:1px solid var(--line); border-radius:5px; overflow:hidden; }
+.mchart-fill { height:100%; background:#4fa35a; border-radius:4px; }
+.mchart-fill-blue { background:#4a8ab8; }
+.mchart-val { text-align:right; color:#f1f5f9; font-variant-numeric:tabular-nums; }

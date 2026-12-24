@@ -3,6 +3,44 @@ extends SceneTree
 # Minimal GDScript tests for Goblin King prototype.
 # Run (Godot 4): godot4 --headless --path . -s tests/run_tests.gd
 
+class StubWorld extends Node:
+	var world_pressure_level: int = 0
+	var stats: Dictionary = {}
+	var noise_pos: Vector2 = Vector2.ZERO
+	var enemies_list: Array = []
+	var goblins_list: Array = []
+	var lairs_list: Array = []
+	var sallies: int = 0
+	var last_mode: String = ""
+	var last_min_count: int = 0
+	var king: Node = null
+	func get_enemies() -> Array:
+		return enemies_list
+	func get_goblins() -> Array:
+		return goblins_list
+	func get_lairs() -> Array:
+		return lairs_list
+	func inc_stat(n: String, amt: int = 1) -> void:
+		stats[n] = int(stats.get(n, 0)) + amt
+	func record_world_event(_event: String, _meta: Dictionary = {}) -> void:
+		pass
+	func record_decision(_d: Dictionary) -> void:
+		pass
+	func is_sim_active() -> bool:
+		return true
+	func get_recent_noise(_pos: Vector2, _max_dist: float = 220.0, _max_age: float = 6.0) -> Vector2:
+		return noise_pos
+	func promote_lair_sally(_lair: Node, min_count: int = 0, mode: String = "promote") -> bool:
+		last_min_count = min_count
+		last_mode = mode
+		sallies += 1
+		return true
+
+class StubKing extends Node2D:
+	var under_attack_timer: float = 0.0
+	var hp: int = 100
+	var max_hp: int = 100
+
 var _passed := 0
 var _failed := 0
 
@@ -32,6 +70,8 @@ func _init() -> void:
 	_test_archer_drummer_ai_and_range()
 	_test_flee_escort_and_party()
 	_test_monster_life_and_passive_xp()
+	_test_p1_world_automation()
+	_test_p2_world_automation()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
 	_test_enemy_multipliers_survive_levelup()
@@ -618,11 +658,240 @@ func _test_monster_life_and_passive_xp() -> void:
 	_assert(l.effective_defense_allowance() == l.defense_allowance + 1, "lair reinforcement boosts defense allowance")
 	l.reinforcement = 0
 	var hp_before: int = l.max_hp
-	l.tick(600.0)
-	_assert(l.reinforcement == 1 and l.max_hp > hp_before, "lair reinforces after 10 minutes of peace")
+	l.tick(119.0)
+	_assert(l.reinforcement == 0 and l.max_hp == hp_before, "lair does not reinforce before 2 minutes of peace")
+	l.tick(1.0)
+	_assert(l.reinforcement == 1 and l.max_hp > hp_before, "lair reinforces after 2 minutes of peace")
 	l.leader_id = 12345
 	_assert(l.is_leader(null) == false, "lair is_leader handles null")
 	l.free()
+
+
+func _test_p1_world_automation() -> void:
+	var E = load("res://scripts/enemy.gd")
+	var L = load("res://scripts/lair.gd")
+	var G = load("res://scripts/goblin.gd")
+	var C = load("res://scripts/camp.gd")
+	var stub = StubWorld.new()
+	# 1) Умный монстр слышит шум и идёт исследовать
+	var e = E.new()
+	e.enemy_type = E.EnemyType.ARCHER
+	e._apply_type_stats()
+	e.is_smart = true
+	e.state = E.EnemyState.HOME_IDLE
+	e.world = stub
+	stub.noise_pos = Vector2(120, 80)
+	var heard: bool = e._try_hear_noise()
+	_assert(heard == true, "P1: smart enemy hears noise")
+	_assert(e.state == E.EnemyState.ALERT, "P1: noise puts smart enemy into ALERT")
+	_assert(e.life_substate == "investigate", "P1: noise sets investigate substate")
+	_assert(int(stub.stats.get("enemy_investigate_triggered", 0)) == 1, "P1: investigate counter incremented")
+	_assert(e._try_hear_noise() == false, "P1: noise cooldown blocks immediate re-investigate")
+	_assert(e.age_sec == 0.0, "P1: enemy age telemetry starts at zero")
+	# 2) Логово: вылазка мести
+	var l = L.new()
+	l.alive = true
+	l.lair_id = 7
+	l.world = stub
+	l.reinforcement = 2
+	l.treasure = 20
+	var e1 = E.new()
+	e1.lair_id = 7
+	e1.alive = true
+	var e2 = E.new()
+	e2.lair_id = 7
+	e2.alive = true
+	stub.enemies_list = [e1, e2]
+	_assert(l.can_revenge() == true, "P1: reinforced lair with treasure can revenge")
+	_assert(l.revenge_sally_size() == 2, "P1: revenge sally starts at pair")
+	l.reinforcement = 3
+	l.treasure = 40
+	_assert(l.revenge_sally_size() == 4, "P1: max revenge sally grows to 4")
+	l.tick(0.01)
+	_assert(int(stub.sallies) == 1 and stub.last_mode == "revenge", "P1: lair tick triggers revenge sally")
+	_assert(int(stub.last_min_count) == 4, "P1: revenge sally requests 4 monsters")
+	_assert(int(stub.stats.get("lair_revenge_sally", 0)) == 1, "P1: revenge counter incremented")
+	# 3) Раненый житель логова отступает и лечится в логове (+25% HP за 10 с)
+	var er = E.new()
+	er.enemy_type = E.EnemyType.RAT
+	er._apply_type_stats()
+	er.max_hp = 40
+	er.hp = 10
+	er.lair = l
+	er.lair_id = 7
+	er.role = "resident"
+	er.world = stub
+	er.take_damage(1, null)
+	_assert(er.state == E.EnemyState.RETREAT, "P1: low-HP resident retreats to lair")
+	er.global_position = l.global_position
+	er._arrive_retreat()
+	_assert(er._lair_heal_timer == 10.0, "P1: lair retreat starts 10s heal")
+	var hp_before: int = er.hp
+	er._update_lair_healing(10.0)
+	_assert(er.hp == hp_before + 10, "P1: lair heals 25% max HP over 10s")
+	_assert(int(stub.stats.get("lair_heal", 0)) == 10, "P1: lair heal counter records HP")
+	# 4) Стоянка: давление, кратное 5, ускоряет крыс
+	var c = C.new()
+	c.world = stub
+	stub.world_pressure_level = 5
+	_assert(c._rat_pressure_mult() == 1.25, "P1: pressure x5 speeds camp rats")
+	_assert(c._effective_rat_first() < float(C.get_config_all()["rat_first"]), "P1: pressure x5 spawns first camp rat earlier")
+	stub.world_pressure_level = 4
+	_assert(c._rat_pressure_mult() == 1.0, "P1: non-multiple pressure does not speed camp rats")
+	c.free()
+	# 5) Основной мир: смягчённый рост HP и барабанный зов
+	var m = load("res://scripts/main.gd").new()
+	_assert(absf(m.pressure_hp_mult(20) - 1.36) < 0.001, "P1: pressure HP multiplier softened to 0.018/level")
+	_assert(m.has_method("spawn_drum_call"), "P1: main exposes spawn_drum_call")
+	m.free()
+	# 6) Авто-выдергивание застрявшего гоблина к союзнику
+	var g = G.new()
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g.world = stub
+	var ally = G.new()
+	ally.goblin_type = G.GoblinType.WARRIOR
+	ally._apply_type_base_stats()
+	ally.global_position = Vector2(500, 500)
+	stub.goblins_list = [ally, g]
+	g.global_position = Vector2.ZERO
+	var tp: bool = g._try_unstuck_teleport()
+	_assert(tp == true, "P1: unstuck teleport succeeds with ally")
+	_assert(absf(g.global_position.distance_to(ally.global_position) - 60.0) < 2.0, "P1: unstuck teleport places goblin near ally")
+	_assert(int(stub.stats.get("goblin_unstuck_teleport", 0)) == 1, "P1: unstuck teleport counter incremented")
+	# cleanup
+	ally.free()
+	g.free()
+	e1.free()
+	e2.free()
+	er.free()
+	l.free()
+	e.free()
+	stub.free()
+
+
+func _test_p2_world_automation() -> void:
+	var E = load("res://scripts/enemy.gd")
+	var L = load("res://scripts/lair.gd")
+	var G = load("res://scripts/goblin.gd")
+	var stub = StubWorld.new()
+	# 1) Миграция к богатому логову (hoard raid)
+	var lr = L.new()
+	lr.alive = true
+	lr.lair_id = 4
+	lr.treasure = 30
+	lr.global_position = Vector2(500, 0)
+	stub.lairs_list = [lr]
+	var boar = E.new()
+	boar.enemy_type = E.EnemyType.WILD_BOAR
+	boar._apply_type_stats()
+	boar.world = stub
+	boar.global_position = Vector2.ZERO
+	_assert(boar._find_hoard_raid_lair(1200.0) == lr, "P2: boar finds rich lair for hoard raid")
+	lr.treasure = 29
+	_assert(boar._find_hoard_raid_lair(1200.0) == null, "P2: lair with treasure <30 is not raid target")
+	boar.free()
+	# 2) Социальная жизнь логова
+	lr.lair_id = 7
+	lr.treasure = 10
+	lr.reinforcement = 1
+	lr.world = stub
+	var se1 = E.new()
+	se1.enemy_type = E.EnemyType.RAT
+	se1._apply_type_stats()
+	se1.lair_id = 7
+	se1.role = "resident"
+	se1.state = E.EnemyState.HOME_IDLE
+	se1.alive = true
+	se1.world = stub
+	var se2 = E.new()
+	se2.enemy_type = E.EnemyType.RAT
+	se2._apply_type_stats()
+	se2.lair_id = 7
+	se2.role = "resident"
+	se2.state = E.EnemyState.HOME_IDLE
+	se2.alive = true
+	se2.world = stub
+	stub.enemies_list = [se1, se2]
+	_assert(lr.can_social() == true, "P2: reinforced lair with treasure can socialize")
+	lr._social_cd = 0.0
+	lr.tick(0.01)
+	_assert(int(stub.stats.get("lair_social_event", 0)) == 1, "P2: lair tick triggers social event")
+	_assert(se1.life_substate == "socialize" or se2.life_substate == "socialize", "P2: lair residents get socialize substate")
+	# 3) Король под давлением: событие и +20 loyalty охране
+	var m = load("res://scripts/main.gd").new()
+	var k = load("res://scripts/king_stretcher.gd").new()
+	k.under_attack_timer = 6.0
+	k.hp = 80
+	m.king = k
+	var g = G.new()
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g.global_position = Vector2(50, 0)
+	g.world = stub
+	m.goblins = [g]
+	m.sim_stats["king_under_pressure"] = 0
+	m._king_pressure_cd = 0.0
+	m._update_king_pressure()
+	_assert(int(m.sim_stats.get("king_under_pressure", 0)) == 1, "P2: king under pressure counter incremented")
+	_assert(g.king_loyalty_boost_timer > 0.0, "P2: nearby goblin receives loyalty boost timer")
+	stub.enemies_list = []
+	g.king = null
+	g.king_loyalty_boost_timer = 0.0
+	g._update_drives(0.0)
+	var l0: float = float(g.drives.get("loyalty", 0.0))
+	g.king_loyalty_boost_timer = 3.0
+	g._update_drives(0.0)
+	var l1: float = float(g.drives.get("loyalty", 0.0))
+	_assert(l1 > l0, "P2: king pressure boosts goblin loyalty drive")
+	# 4) Рейд стаи на ближайшее логово
+	var m2 = load("res://scripts/main.gd").new()
+	var lr2 = L.new()
+	lr2.alive = true
+	lr2.lair_id = 3
+	lr2.global_position = Vector2(300, 0)
+	lr2.lair_name_ru = "Тест-логово"
+	m2.lairs = [lr2]
+	m2.king = k
+	m2.sim_stats["pack_raid_started"] = 0
+	var raid_ok: bool = m2.spawn_pack_raid_target()
+	_assert(raid_ok == true, "P2: pack raid target spawned")
+	_assert(int(m2.sim_stats.get("pack_raid_started", 0)) == 1, "P2: pack raid counter incremented")
+	_assert(m2.stimuli.size() == 1 and int(m2.stimuli[0].target_lair) == 3, "P2: pack raid creates bounty on nearest lair")
+	# 5) Каскадное отступление после 4 смертей рядом
+	var m3 = load("res://scripts/main.gd").new()
+	var ce1 = E.new()
+	ce1.enemy_type = E.EnemyType.RAT
+	ce1._apply_type_stats()
+	ce1.alive = true
+	ce1.global_position = Vector2(100, 100)
+	var ce2 = E.new()
+	ce2.enemy_type = E.EnemyType.RAT
+	ce2._apply_type_stats()
+	ce2.alive = true
+	ce2.global_position = Vector2(120, 100)
+	m3.enemies = [ce1, ce2]
+	m3.sim_stats["enemy_cascade_retreat"] = 0
+	for _i in range(4):
+		m3._check_enemy_death_cascade(int(E.EnemyType.RAT), Vector2(100, 100))
+	_assert(int(m3.sim_stats.get("enemy_cascade_retreat", 0)) == 1, "P2: death cascade triggers after 4 same-type deaths")
+	_assert(ce1.state == E.EnemyState.ALERT and ce1.life_substate == "investigate", "P2: stray survivor investigates death spot")
+	# 6) События мира пишутся в игровом времени
+	m3._world_time = 12.5
+	m3.record_world_event("test_t", {"x": 1})
+	_assert(absf(float(m3.world_event_log[-1]["t"]) - 12.5) < 0.001, "P2: world events use game time")
+	# cleanup
+	m.free()
+	m2.free()
+	m3.free()
+	g.free()
+	k.free()
+	se1.free()
+	se2.free()
+	ce1.free()
+	ce2.free()
+	lr.free()
+	stub.free()
 
 
 func _test_all_scripts_load() -> void:

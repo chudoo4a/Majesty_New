@@ -158,6 +158,8 @@ const DRUMMER_AURA_RADIUS := 160.0
 const DRUMMER_AURA_OWN_WARRIOR_MULT := 1.6
 var _assigned_warrior: Node = null
 var _assigned_warrior_timer: float = 0.0
+var _drum_call_timer: float = 20.0
+var king_loyalty_boost_timer: float = 0.0
 var _pack_leader: Node = null
 var _pack_leader_timer: float = 0.0
 
@@ -177,6 +179,7 @@ var _no_attack_log_cd: float = 0.0
 var _stuck_check_t: float = 0.0
 var _stuck_last_pos: Vector2 = Vector2.ZERO
 var _stuck_score: float = 0.0
+var _stuck_accum_time: float = 0.0
 var slow_timer: float = 0.0
 var slow_mult: float = 1.0
 
@@ -718,7 +721,9 @@ func _update_drives(delta: float) -> void:
 	drives["hunger"] = clampf(1.0 - motiv_norm, 0.0, 1.0)
 	drives["safety"] = clampf((1.0 - hp_ratio) * 0.5 + danger_prox * 0.3 + (1.0 - _morale) * 0.2, 0.0, 1.0)
 	drives["greed"] = clampf(base_greed + float(personal_gold) / 100.0 * 0.2, 0.0, 1.0)
-	drives["loyalty"] = clampf(loyalty, 0.0, 1.0)
+	king_loyalty_boost_timer = maxf(0.0, king_loyalty_boost_timer - delta)
+	var loyalty_bonus: float = 0.2 if king_loyalty_boost_timer > 0.0 else 0.0
+	drives["loyalty"] = clampf(loyalty + loyalty_bonus, 0.0, 1.0)
 	drives["pack"] = clampf(float(_count_allies_in_radius(PACK_FORM_RADIUS)) / 4.0, 0.0, 1.0)
 	drives["bravado"] = clampf(brav, 0.0, 1.0)
 	drives["fatigue"] = clampf(_time_since_rest / 120.0, 0.0, 1.0)
@@ -781,6 +786,12 @@ func _update_social_roles(delta: float) -> void:
 		if _assigned_warrior_timer <= 0.0 or _assigned_warrior == null or not is_instance_valid(_assigned_warrior):
 			_assigned_warrior_timer = 4.0
 			_pick_assigned_warrior()
+		# Барабанный зов: если барабанщик долго не вёл воина, он сам созывает отряд барабаном.
+		_drum_call_timer -= delta
+		if _drum_call_timer <= 0.0:
+			_drum_call_timer = 25.0
+			if world != null and world.has_method("spawn_drum_call"):
+				world.spawn_drum_call(global_position, self)
 	if goblin_type != GoblinType.ARCHER and goblin_type != GoblinType.DRUMMER:
 		_pack_leader_timer -= delta
 		if _pack_leader_timer <= 0.0 or _pack_leader == null or not is_instance_valid(_pack_leader):
@@ -1279,6 +1290,7 @@ func _decide() -> void:
 			_stat("archer_joined_ally")
 		elif best_action == "follow_warrior":
 			_stat("drum_followed_warrior")
+			_drum_call_timer = 20.0
 		_last_logged_action = best_action
 		var reason := "utility"
 		if best_action == "carry": reason = "carry_target"
@@ -1976,6 +1988,31 @@ func _recalc_path() -> void:
 		_log("NAV empty_path to=%s from=%s" % [str(target_pos), str(global_position)])
 		_record_decision("path_fail", "empty_path", 0.0, null, {"to_x": target_pos.x, "to_y": target_pos.y, "from_x": global_position.x, "from_y": global_position.y})
 
+func _try_unstuck_teleport() -> bool:
+	var ally: Node2D = _find_nearest_ally(900.0)
+	if ally == null and world != null and ("king" in world) and world.king != null and is_instance_valid(world.king):
+		ally = world.king
+	if ally == null:
+		return false
+	var ang: float = randf() * TAU
+	var p: Vector2 = ally.global_position + Vector2(cos(ang), sin(ang)) * 60.0
+	if map != null and map.has_method("world_to_grid"):
+		var cell: Vector2i = map.world_to_grid(p)
+		if not map.is_walkable(cell):
+			cell = map.find_nearest_walkable(cell)
+		if cell.x >= 0:
+			p = map.grid_to_world(cell) + Vector2(float(map.tile_size) / 2.0, float(map.tile_size) / 2.0)
+	global_position = p
+	_stuck_accum_time = 0.0
+	_stuck_score = 0.0
+	_stuck_last_pos = global_position
+	_stat("goblin_unstuck_teleport")
+	if world != null and world.has_method("record_world_event"):
+		world.record_world_event("goblin_unstuck", {"goblin": goblin_name, "to_x": p.x, "to_y": p.y, "ally": str(ally.name), "state": str(state)})
+	_recalc_path()
+	return true
+
+
 func _move_along_path(delta: float) -> void:
 	if path_index >= path.size():
 		return
@@ -2005,13 +2042,17 @@ func _move_along_path(delta: float) -> void:
 		var moved := global_position.distance_to(_stuck_last_pos)
 		if moved < 1.5 and path_index < path.size() and state not in [State.ATTACKING, State.IDLE, State.CARRYING]:
 			_stuck_score += 1.0
+			_stuck_accum_time += 0.6
 			if _stuck_score >= 3.0:
 				_stuck_score = 0.0
 				_stat("stuck_events")
 				_record_decision("stuck", "no_progress", moved, null, {"x": global_position.x, "y": global_position.y, "target_x": target_pos.x, "target_y": target_pos.y, "state": str(state), "path_len": path.size(), "path_idx": path_index})
+				if _stuck_accum_time >= 45.0 and _try_unstuck_teleport():
+					return
 				_recalc_path()
 		else:
 			_stuck_score = maxf(0.0, _stuck_score - 1.0)
+			_stuck_accum_time = 0.0
 		_stuck_last_pos = global_position
 
 func _arrived_at_target() -> bool:

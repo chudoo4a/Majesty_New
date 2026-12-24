@@ -78,6 +78,9 @@ var _stuck_check_t: float = 0.0
 var _stuck_last_pos: Vector2 = Vector2.ZERO
 var _stuck_accum: float = 0.0
 var _lod_level: int = 0
+var age_sec: float = 0.0
+var _lair_heal_timer: float = 0.0
+var _lair_heal_acc: float = 0.0
 
 func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, patrol: Array[Vector2] = []) -> void:
 	map = _map
@@ -89,8 +92,8 @@ func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, 
 	hp = max_hp
 	_stuck_last_pos = global_position
 	_spar_timer = 0.0
-	_mentor_timer = randf_range(10.0, 50.0)
-	_migrate_timer = randf_range(150.0, 240.0)
+	_mentor_timer = randf_range(5.0, 15.0)
+	_migrate_timer = randf_range(35.0, 65.0)
 	_life_timer = 0.0
 	life_substate = "idle_none"
 	_sprite_tex = _load_sprite_texture()
@@ -324,14 +327,47 @@ func _find_same_type_ally(max_dist: float, min_level: int = 0) -> Node2D:
 	return best
 
 
+func _find_hoard_raid_lair(max_dist: float = 1200.0) -> Node:
+	if world == null or not world.has_method("get_lairs"):
+		return null
+	var best: Node = null
+	var best_d: float = max_dist
+	for l: Variant in world.get_lairs():
+		if not is_instance_valid(l) or not l.alive:
+			continue
+		if not ("treasure" in l) or int(l.treasure) < 30:
+			continue
+		var d: float = global_position.distance_to(l.global_position)
+		if d < best_d:
+			best_d = d
+			best = l
+	return best
+
+
 func _migrate_home() -> void:
 	if map == null or lair_id >= 0:
 		return
-	if enemy_type != EnemyType.WILD_BOAR and enemy_type != EnemyType.FOREST_SPIDER:
+	if enemy_type != EnemyType.WILD_BOAR and enemy_type != EnemyType.FOREST_SPIDER and enemy_type != EnemyType.ROAD_RAIDER:
 		return
 	var cur_biome: String = ""
 	if map.has_method("get_biome_at_world"):
 		cur_biome = str(map.get_biome_at_world(home_pos))
+	# P2.1: если рядом есть богатое логово (клад >= 30), кабан/разбойник смещается к нему за добычей.
+	if enemy_type == EnemyType.WILD_BOAR or enemy_type == EnemyType.ROAD_RAIDER:
+		var raid_lair: Node = _find_hoard_raid_lair(1200.0)
+		if raid_lair != null:
+			var to_lair: Vector2 = raid_lair.global_position - home_pos
+			if to_lair.length() > 40.0:
+				var p_raid: Vector2 = home_pos + to_lair.normalized() * randf_range(20.0, 40.0)
+				var cell_raid: Vector2i = map.world_to_grid(p_raid)
+				if map.is_walkable(cell_raid):
+					home_pos = map.grid_to_world(cell_raid) + Vector2(map.tile_size / 2.0, map.tile_size / 2.0)
+					if world != null and world.has_method("inc_stat"):
+						world.inc_stat("enemy_migration")
+						world.inc_stat("enemy_hoard_raid")
+					if world != null and world.has_method("record_world_event"):
+						world.record_world_event("enemy_migration", {"enemy": name, "x": home_pos.x, "y": home_pos.y, "reason": "hoard_raid", "lair_id": int(raid_lair.lair_id), "biome": cur_biome})
+					return
 	for _i in range(8):
 		var ang: float = randf() * TAU
 		var dist: float = randf_range(20.0, 40.0)
@@ -345,7 +381,7 @@ func _migrate_home() -> void:
 		if world != null and world.has_method("inc_stat"):
 			world.inc_stat("enemy_migration")
 		if world != null and world.has_method("record_world_event"):
-			world.record_world_event("enemy_migration", {"enemy": name, "x": home_pos.x, "y": home_pos.y})
+			world.record_world_event("enemy_migration", {"enemy": name, "x": home_pos.x, "y": home_pos.y, "reason": "roam", "biome": cur_biome})
 		return
 
 
@@ -365,20 +401,20 @@ func _update_life_systems(delta: float) -> void:
 					world.inc_stat("enemy_spar_pair")
 		else:
 			_spar_timer = 0.0
-	# Менторство: молодой монстр у логова учится у старшего того же типа
+	# Менторство: молодой монстр у логова учится у старшего того же типа (на 1+ уровня выше)
 	if lair_id >= 0 and level < 3:
 		_mentor_timer -= delta
 		if _mentor_timer <= 0.0:
-			_mentor_timer = 50.0
-			if _find_same_type_ally(home_radius * 1.5, level + 2) != null:
+			_mentor_timer = 30.0
+			if _find_same_type_ally(home_radius * 1.5, level + 1) != null:
 				gain_exp(1)
 				if world != null and world.has_method("inc_stat"):
 					world.inc_stat("enemy_mentor_tick")
-	# Миграция биомных кабанов/пауков
-	if lair_id < 0 and (enemy_type == EnemyType.WILD_BOAR or enemy_type == EnemyType.FOREST_SPIDER):
+	# Миграция биомных кабанов/пауков/разбойников
+	if lair_id < 0 and (enemy_type == EnemyType.WILD_BOAR or enemy_type == EnemyType.FOREST_SPIDER or enemy_type == EnemyType.ROAD_RAIDER):
 		_migrate_timer -= delta
 		if _migrate_timer <= 0.0:
-			_migrate_timer = randf_range(150.0, 240.0)
+			_migrate_timer = randf_range(60.0, 120.0)
 			_migrate_home()
 	# Детект застревания (не считаем сон/охрану/ожидание и оффскрин-LOD)
 	_stuck_check_t -= delta
@@ -407,8 +443,8 @@ func _pick_life_substate() -> String:
 			elif r < 0.90: return "idle_none"
 			return "socialize"
 		EnemyType.ARCHER:
-			if r < 0.30: return "train"
-			elif r < 0.45: return "hoard"
+			if r < 0.25: return "train"
+			elif r < 0.50: return "hoard"
 			elif r < 0.65: return "idle_none"
 			elif r < 0.80: return "socialize"
 			return "scavenge"
@@ -431,7 +467,7 @@ func _pick_life_substate() -> String:
 			elif r < 0.90: return "scavenge"
 			return "migrate"
 		EnemyType.ROAD_RAIDER:
-			if r < 0.25: return "hunt"
+			if r < 0.20: return "hunt"
 			elif r < 0.45: return "hoard"
 			elif r < 0.60: return "train"
 			elif r < 0.75: return "socialize"
@@ -441,11 +477,13 @@ func _pick_life_substate() -> String:
 
 
 func _start_life_substate(sub: String) -> void:
+	if sub == "hoard" and (lair_id < 0 or lair == null or not is_instance_valid(lair) or not lair.alive):
+		sub = "scavenge"
 	life_substate = sub
 	if world != null and world.has_method("inc_stat"):
 		world.inc_stat("enemy_peaceful_state_total")
 	if world != null and world.has_method("record_world_event"):
-		world.record_world_event("enemy_life_state", {"enemy": name, "substate": sub, "lair_id": lair_id})
+		world.record_world_event("enemy_life_state", {"enemy": name, "substate": sub, "lair_id": lair_id, "age": age_sec})
 	var dur: float = randf_range(4.0, 8.0)
 	match sub:
 		"rest":
@@ -467,7 +505,7 @@ func _start_life_substate(sub: String) -> void:
 			else:
 				_enter_state(EnemyState.HOME_IDLE)
 		"hoard":
-			dur = randf_range(3.0, 6.0)
+			dur = randf_range(12.0, 20.0)
 			_enter_state(EnemyState.WANDER_HOME)
 		"migrate":
 			dur = randf_range(8.0, 15.0)
@@ -496,11 +534,50 @@ func _start_life_substate(sub: String) -> void:
 		idle_timer = maxf(idle_timer, dur)
 
 
+func _try_hear_noise() -> bool:
+	if not is_smart or _noise_cd > 0.0 or world == null or not world.has_method("get_recent_noise"):
+		return false
+	if state not in [EnemyState.HOME_IDLE, EnemyState.WANDER_HOME, EnemyState.PATROL, EnemyState.GUARD, EnemyState.SLEEP]:
+		return false
+	var np: Vector2 = world.get_recent_noise(global_position, 350.0)
+	if np == Vector2.ZERO:
+		return false
+	_noise_cd = 3.0
+	last_seen_pos = np
+	life_substate = "investigate"
+	if world.has_method("inc_stat"):
+		world.inc_stat("enemy_investigate_triggered")
+	if world.has_method("record_world_event"):
+		world.record_world_event("enemy_investigate", {"enemy": name, "x": np.x, "y": np.y, "age": age_sec})
+	_enter_state(EnemyState.ALERT)
+	search_timer = 4.0
+	_go_to(np)
+	return true
+
+
+func _update_lair_healing(delta: float) -> void:
+	if _lair_heal_timer <= 0.0 or hp <= 0 or hp >= max_hp:
+		return
+	if lair == null or not is_instance_valid(lair) or not lair.alive:
+		return
+	if global_position.distance_to(lair.global_position) > 130.0:
+		return
+	_lair_heal_timer = maxf(0.0, _lair_heal_timer - delta)
+	_lair_heal_acc += float(max_hp) * 0.025 * delta
+	if _lair_heal_acc >= 1.0:
+		var amt: int = int(_lair_heal_acc)
+		_lair_heal_acc -= float(amt)
+		hp = mini(max_hp, hp + amt)
+		if world != null and world.has_method("inc_stat"):
+			world.inc_stat("lair_heal", amt)
+
+
 func _process(delta: float) -> void:
 	if not alive:
 		return
 	if world != null and world.has_method("is_sim_active") and not world.is_sim_active():
 		return
+	age_sec += delta
 	_update_lod()
 	_bob_t += delta
 	_attack_cd = maxf(0.0, _attack_cd - delta)
@@ -509,15 +586,19 @@ func _process(delta: float) -> void:
 	_retreat_cd = maxf(0.0, _retreat_cd - delta)
 	_update_passive_xp(delta)
 	_update_life_systems(delta)
+	_update_lair_healing(delta)
 	if role == "sally" and state in [EnemyState.ROAM, EnemyState.CHASE, EnemyState.ALERT]:
 		_roam_timer -= delta
 		if _roam_timer <= 0.0:
 			_finish_sally()
 			return
-	# LOD 2 (далёкий оффскрин): только таймеры/пассивный XP, без pathfinding и отрисовки;
-	# медленные idle-переходы (сон/охрана/выбор мирного занятия) всё же тикают.
+	# LOD 2 (далёкий оффскрин): только таймеры/пассивный XP, без _think, pathfinding-перецеливания и отрисовки;
+	# но _act продолжает вести уже выбранный маршрут/сон/охрану, иначе PATROL/ROAM замерзают навсегда.
+	# Умные монстры всё же слышат громкий шум рядом со своим логовом.
 	if _lod_level >= 2 and state not in [EnemyState.CHASE, EnemyState.ALERT, EnemyState.RETURN_HOME]:
-		if state in [EnemyState.HOME_IDLE, EnemyState.SLEEP, EnemyState.GUARD]:
+		if _try_hear_noise():
+			return
+		if state in [EnemyState.HOME_IDLE, EnemyState.SLEEP, EnemyState.GUARD, EnemyState.WANDER_HOME, EnemyState.PATROL, EnemyState.ROAM]:
 			_act(delta)
 		return
 	_think_timer -= delta * (1.0 if _lod_level == 0 else 0.5)
@@ -580,20 +661,8 @@ func _enter_state(new_state: EnemyState) -> void:
 
 func _think() -> void:
 	# Умные монстры реагируют на шум/следы (убийство, стимул, разрушение логова)
-	if is_smart and _noise_cd <= 0.0 and state in [EnemyState.HOME_IDLE, EnemyState.WANDER_HOME, EnemyState.PATROL, EnemyState.GUARD, EnemyState.SLEEP] and world != null and world.has_method("get_recent_noise"):
-		var np: Vector2 = world.get_recent_noise(global_position, 220.0)
-		if np != Vector2.ZERO:
-			_noise_cd = 8.0
-			last_seen_pos = np
-			life_substate = "investigate"
-			if world.has_method("inc_stat"):
-				world.inc_stat("enemy_investigate_triggered")
-			if world.has_method("record_world_event"):
-				world.record_world_event("enemy_investigate", {"enemy": name, "x": np.x, "y": np.y})
-			_enter_state(EnemyState.ALERT)
-			search_timer = 4.0
-			_go_to(np)
-			return
+	if _try_hear_noise():
+		return
 	# sense targets
 	var sensed: Node2D = _sense_target()
 	if sensed != null:
@@ -658,6 +727,11 @@ func _act(delta: float) -> void:
 				pass
 		EnemyState.WANDER_HOME, EnemyState.PATROL, EnemyState.RETURN_HOME:
 			_move_along_path(delta * (0.55 if state != EnemyState.RETURN_HOME else 0.85))
+			if state == EnemyState.WANDER_HOME and life_substate == "hoard" and lair != null and is_instance_valid(lair) and lair.alive and global_position.distance_to(lair.global_position) < 100.0:
+				if lair.has_method("add_treasure"):
+					lair.add_treasure(1)
+				_enter_state(EnemyState.HOME_IDLE)
+				return
 			if _arrived_path_end():
 				if state == EnemyState.RETURN_HOME:
 					if neutral:
@@ -668,7 +742,7 @@ func _act(delta: float) -> void:
 				else:
 					if neutral:
 						provoked = false
-					if life_substate == "hoard" and lair != null and is_instance_valid(lair) and lair.alive and global_position.distance_to(lair.global_position) < 70.0:
+					if life_substate == "hoard" and lair != null and is_instance_valid(lair) and lair.alive and global_position.distance_to(lair.global_position) < 100.0:
 						if lair.has_method("add_treasure"):
 							lair.add_treasure(1)
 					_enter_state(EnemyState.HOME_IDLE)
@@ -692,10 +766,12 @@ func _arrive_retreat() -> void:
 	_target = null
 	role = "resident"
 	_roam_timer = 0.0
+	_lair_heal_timer = 10.0
+	_lair_heal_acc = 0.0
 	if world != null and world.has_method("inc_stat"):
 		world.inc_stat("lair_retreat")
 	if world != null and world.has_method("record_world_event"):
-		world.record_world_event("lair_retreat", {"enemy": name, "lair_id": lair_id, "hp": hp, "hp_max": max_hp})
+		world.record_world_event("lair_retreat", {"enemy": name, "lair_id": lair_id, "hp": hp, "hp_max": max_hp, "age": age_sec})
 	_enter_state(_default_idle_state())
 
 func _finish_sally() -> void:
@@ -903,12 +979,15 @@ func take_damage(amount: int, attacker: Node = null) -> void:
 			state = EnemyState.CHASE
 			if is_smart and world != null and world.has_method("alert_enemies_near"):
 				world.alert_enemies_near(global_position, 160.0, attacker)
-	# Инстинкт самосохранения: вылазка отступает к логову при критическом HP
-	if hp > 0 and retreat_hp_ratio > 0.0 and _retreat_cd <= 0.0 and lair != null and is_instance_valid(lair) and lair.alive and role == "sally" and state != EnemyState.RETREAT:
-		if float(hp) <= float(max_hp) * retreat_hp_ratio:
+	# Инстинкт самосохранения: раненый монстр логова/вылазка отступает к логову при критическом HP
+	if hp > 0 and _retreat_cd <= 0.0 and lair != null and is_instance_valid(lair) and lair.alive and state != EnemyState.RETREAT and role in ["sally", "resident"]:
+		var retreat_threshold: float = 0.30 if role == "resident" else retreat_hp_ratio
+		if retreat_threshold > 0.0 and float(hp) <= float(max_hp) * retreat_threshold:
 			_enter_state(EnemyState.RETREAT)
 			if world != null and world.has_method("record_world_event"):
-				world.record_world_event("lair_retreat_start", {"enemy": name, "lair_id": lair_id, "hp": hp, "hp_max": max_hp})
+				var meta: Dictionary = {"enemy": name, "lair_id": lair_id, "hp": hp, "hp_max": max_hp, "age": age_sec, "role": role}
+				world.record_world_event("lair_retreat_start", meta)
+				world.record_world_event("enemy_retreat_to_lair", meta)
 	if hp <= 0:
 		alive = false
 		if lair != null and is_instance_valid(lair) and lair.has_method("on_enemy_unbind"):

@@ -294,6 +294,65 @@ def query_runs(args=None):
     return result
 
 
+def _collect_monster_life(conn, ids):
+    empty = {
+        'substates': {}, 'migration_biomes': {}, 'lair_treasure_avg': {},
+        'investigate_total': 0, 'investigate_per_min': 0.0,
+        'lair_social_total': 0, 'events_runs': 0,
+    }
+    if not ids:
+        return empty
+    ph = ','.join(['?'] * len(ids))
+    substates = {}
+    migr_biomes = {}
+    lair_treasure = {}
+    investigate = 0
+    social = 0
+    event_runs = set()
+    rows = conn.execute(f'''
+        SELECT run_id, event, meta_json FROM world_events
+        WHERE run_id IN ({ph}) AND event IN
+        ('enemy_life_state','enemy_migration','lair_treasure_change','enemy_investigate','lair_social')
+    ''', ids).fetchall()
+    for r in rows:
+        event_runs.add(r['run_id'])
+        try:
+            meta = json.loads(r['meta_json'] or '{}')
+        except Exception:
+            meta = {}
+        ev = r['event']
+        if ev == 'enemy_life_state':
+            sub = meta.get('substate')
+            if sub:
+                substates[sub] = substates.get(sub, 0) + 1
+        elif ev == 'enemy_migration':
+            b = meta.get('biome') or 'unknown'
+            migr_biomes[b] = migr_biomes.get(b, 0) + 1
+        elif ev == 'lair_treasure_change':
+            lid = str(meta.get('lair_id', '?'))
+            key = (r['run_id'], lid)
+            lair_treasure[key] = max(lair_treasure.get(key, 0), int(meta.get('treasure', 0) or 0))
+        elif ev == 'enemy_investigate':
+            investigate += 1
+        elif ev == 'lair_social':
+            social += 1
+    per_lair = {}
+    for (rid, lid), val in lair_treasure.items():
+        per_lair.setdefault(lid, []).append(val)
+    lair_treasure_avg = {lid: round(sum(vals) / len(vals), 1) for lid, vals in per_lair.items()}
+    total_seconds = conn.execute(f'SELECT COALESCE(SUM(seconds),0) AS s FROM runs WHERE id IN ({ph})', ids).fetchone()['s'] or 0
+    minutes = max(float(total_seconds) / 60.0, 0.001)
+    return {
+        'substates': substates,
+        'migration_biomes': migr_biomes,
+        'lair_treasure_avg': lair_treasure_avg,
+        'investigate_total': investigate,
+        'investigate_per_min': round(investigate / minutes, 3),
+        'lair_social_total': social,
+        'events_runs': len(event_runs),
+    }
+
+
 def query_summary(args=None):
     args = args or {}
     clause, vals = _run_filters(args)
@@ -313,6 +372,7 @@ def query_summary(args=None):
     policy_flows = []
     policy_examples = []
     drive_avgs = []
+    monster_life = _collect_monster_life(conn, ids)
     if ids:
         ph = ','.join(['?'] * len(ids))
         counter_avg = [dict(r) for r in conn.execute(f'''
@@ -347,6 +407,7 @@ def query_summary(args=None):
         'policy_flows': policy_flows,
         'policy_examples': policy_examples,
         'drive_avgs': drive_avgs,
+        'monster_life': monster_life,
         'filters': {k:v[0] for k,v in args.items()},
     }
 

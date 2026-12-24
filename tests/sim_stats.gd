@@ -15,6 +15,10 @@ var _state_counts := {}
 var _enemy_state_counts := {}
 var _samples := 0
 var _timeline: Array = []
+var _next_stim_at: float = 5.0
+var _next_combat_at: float = 15.0
+var _next_peace_stim_at: float = 5.0
+var assert_metrics: bool = false
 
 func _get_arg(name: String, default_val: String) -> String:
 	var env := OS.get_environment(name.to_upper())
@@ -32,6 +36,7 @@ func _init() -> void:
 	sim_seed = int(_get_arg("sim-seed", _get_arg("SIM_SEED", "12345")))
 	scenario = _get_arg("sim-scenario", _get_arg("SIM_SCENARIO", "escort"))
 	json_out = _get_arg("json", "0") in ["1","true","yes"]
+	assert_metrics = _get_arg("assert-metrics", "0") in ["1","true","yes"]
 	seed(sim_seed)
 	print("[SIM] start seed=%d seconds=%.1f scenario=%s" % [sim_seed, sim_seconds, scenario])
 
@@ -48,11 +53,14 @@ func _init() -> void:
 
 	#Headless can run far faster than 60 FPS; calibrate time_scale so game delta tracks sim elapsed 1:1.
 	# При --fixed-fps 60 шаг уже фиксирован — калибровка не нужна.
-	var fixed_fps: bool = false
-	for a in OS.get_cmdline_args():
-		if a == "--fixed-fps" or a.begins_with("--fixed-fps="):
-			fixed_fps = true
-			break
+	# ВАЖНО: движковые флаги (--fixed-fps) не попадают в OS.get_cmdline_args(),
+	# поэтому в headless-прогонах передавайте пользовательский --fixed-fps=60 после "--".
+	var fixed_fps: bool = _get_arg("fixed-fps", "0") not in ["0", "false", "no", ""]
+	if not fixed_fps:
+		for a in OS.get_cmdline_args():
+			if a == "--fixed-fps" or a.begins_with("--fixed-fps="):
+				fixed_fps = true
+				break
 	if fixed_fps:
 		Engine.time_scale = 1.0
 	else:
@@ -86,7 +94,31 @@ func _init() -> void:
 			_sample(main, elapsed)
 
 	_print_report(main, elapsed)
-	quit(0)
+	var metrics_ok: bool = _assert_metrics(main, elapsed)
+	quit(0 if metrics_ok else 1)
+
+
+func _assert_metrics(main: Node, _elapsed: float) -> bool:
+	if not assert_metrics:
+		return true
+	var st: Dictionary = main.sim_stats if "sim_stats" in main else {}
+	var ok: bool = true
+	if scenario == "mixed" and sim_seconds >= 60.0:
+		var pax: int = int(st.get("enemy_passive_xp_tick", 0))
+		var peace: int = int(st.get("enemy_peaceful_state_total", 0))
+		var stuck: int = int(st.get("enemy_stuck_detected", 0))
+		print("[SIM_ASSERT] passive_xp=%d (need>50) peaceful=%d (need>50) stuck=%d (need<5)" % [pax, peace, stuck])
+		if pax <= 50:
+			push_error("[SIM_ASSERT] enemy_passive_xp_tick <= 50")
+			ok = false
+		if peace <= 50:
+			push_error("[SIM_ASSERT] enemy_peaceful_state_total <= 50")
+			ok = false
+		if stuck >= 5:
+			push_error("[SIM_ASSERT] enemy_stuck_detected >= 5")
+			ok = false
+	print("[SIM_ASSERT] %s" % ("PASS" if ok else "FAIL"))
+	return ok
 
 func _apply_scenario(main: Node) -> void:
 	# place king target to finish by default
@@ -141,6 +173,12 @@ func _apply_scenario(main: Node) -> void:
 					gs[i].hp = maxi(5, int(gs[i].max_hp * 0.35))
 			if main.has_method("record_world_event"):
 				main.record_world_event("sim_camp", {"source": "sim"})
+		"peaceful_300":
+			# Долгая мирная жизнь: король стоит, стимулы у логова будят умных монстров.
+			main.king.clear_target()
+			main.gold += 60
+			if main.has_method("record_world_event"):
+				main.record_world_event("sim_peaceful", {"source": "sim", "seconds": sim_seconds})
 		_:
 			main.king.set_target(target)
 			if main.has_method("record_world_event"):
@@ -159,18 +197,37 @@ func _nearest_lair(main: Node, pos: Vector2) -> Node:
 			best = l
 	return best
 
+func _nearest_lair_of_type(main: Node, pos: Vector2, poi_type: String) -> Node:
+	if not main.has_method("get_lairs"):
+		return null
+	var best: Node = null
+	var best_d: float = 999999.0
+	for l: Variant in main.get_lairs():
+		if not is_instance_valid(l) or not l.alive: continue
+		if "poi_type" in l and str(l.poi_type) != poi_type: continue
+		var d: float = pos.distance_to(l.global_position)
+		if d < best_d:
+			best_d = d
+			best = l
+	return best
+
+
 func _scenario_events(main: Node, elapsed: float) -> void:
 	if not is_instance_valid(main): return
 	# periodic stimuli to observe reactions
-	if scenario in ["escort", "mixed"]:
-		if int(elapsed) % 20 == 0:
-			# place food near king
-			var p: Vector2 = main.king.global_position + Vector2(40, 0)
-			main._place_stimulus_at(p, 1)
-	if scenario == "combat":
-		if int(elapsed) % 15 == 0:
-			for i in range(2):
-				main._spawn_enemy(0, main.king.global_position + Vector2(180, -30 + i*60))
+	if scenario in ["escort", "mixed"] and elapsed >= _next_stim_at:
+		_next_stim_at += 20.0
+		var p: Vector2 = main.king.global_position + Vector2(40, 0)
+		main._place_stimulus_at(p, Stimulus.StimulusType.FOOD)
+	if scenario == "combat" and elapsed >= _next_combat_at:
+		_next_combat_at += 15.0
+		for i in range(2):
+			main._spawn_enemy(0, main.king.global_position + Vector2(180, -30 + i*60))
+	if scenario == "peaceful_300" and elapsed >= _next_peace_stim_at:
+		_next_peace_stim_at += 25.0
+		var camp_lair: Node = _nearest_lair_of_type(main, main.king.global_position, "bandit_camp")
+		if camp_lair != null:
+			main._place_stimulus_at(camp_lair.global_position + Vector2(70, 0), Stimulus.StimulusType.FOOD)
 
 func _sample(main: Node, elapsed: float) -> void:
 	_samples += 1

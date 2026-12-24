@@ -204,13 +204,29 @@ func _heal_goblins(delta: float) -> void:
 		_log_event("camp_tent_heal", {"camp_id": camp_id, "healed": healed_now})
 
 
+func _rat_pressure_mult() -> float:
+	if world == null or not ("world_pressure_level" in world):
+		return 1.0
+	var p: int = int(world.world_pressure_level)
+	if p > 0 and p % 5 == 0:
+		return 1.25
+	return 1.0
+
+
+func _effective_rat_first() -> float:
+	var base: float = float(CONFIG["rat_first"])
+	if _rat_pressure_mult() > 1.0:
+		return maxf(10.0, base - 10.0)
+	return base
+
+
 func _update_rats(delta: float) -> void:
-	if idle_time < float(CONFIG["rat_first"]):
+	if idle_time < _effective_rat_first():
 		return
 	if world == null or not world.has_method("spawn_camp_rat"):
 		return
 	# Сначала таймер: сканируем врагов только в момент реальной попытки спавна.
-	_rat_timer -= delta
+	_rat_timer -= delta * _rat_pressure_mult()
 	if _rat_timer > 0.0:
 		return
 	if get_vermin_count() >= int(CONFIG["max_rats_total"]):

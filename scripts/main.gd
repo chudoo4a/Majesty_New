@@ -54,6 +54,12 @@ var _noises: Array = []
 var _enemy_think_budget: int = ENEMY_THINK_BUDGET_PER_FRAME
 var _enemy_grid_cache: Dictionary = {}
 var _enemy_cache_timer: float = 0.0
+# P2: автоматизация реакций мира
+var _pack_raid_timer: float = 0.0
+var _pack_raid_cooldown: float = 0.0
+var _king_pressure_cd: float = 0.0
+var _recent_enemy_deaths: Array = []
+var _cascade_cd: float = 0.0
 const START_GOLD: int = 30
 # Стартовый отряд: 4 пеона, 2 воина, 2 лучника, 1 барабанщик (значения Goblin.GoblinType)
 const INITIAL_PARTY_TYPES: Array[int] = [0, 0, 0, 0, 2, 2, 4, 4, 5]
@@ -167,6 +173,16 @@ var sim_stats := {
 	"enemy_migration": 0,
 	"enemy_spar_pair": 0,
 	"enemy_mentor_tick": 0,
+	"lair_revenge_sally": 0,
+	"lair_heal": 0,
+	"goblin_unstuck_teleport": 0,
+	"drum_calls": 0,
+	"pressure_wave_enemies": 0,
+	"enemy_hoard_raid": 0,
+	"pack_raid_started": 0,
+	"king_under_pressure": 0,
+	"lair_social_event": 0,
+	"enemy_cascade_retreat": 0,
 	"camp_formed": 0,
 	"camp_broken": 0,
 	"camp_tent_heal": 0,
@@ -180,7 +196,7 @@ var decision_log: Array = []
 const DECISION_LOG_MAX := 2000
 
 func record_decision(d: Dictionary) -> void:
-	d["t"] = float(Time.get_ticks_msec()) / 1000.0
+	d["t"] = _world_time
 	decision_log.append(d)
 	# Обрезаем пачкой, а не копируем массив на каждую запись (важно для часового прогона).
 	if decision_log.size() > DECISION_LOG_MAX + 200:
@@ -190,7 +206,7 @@ var world_event_log: Array = []
 const WORLD_EVENT_LOG_MAX := 1000
 
 func record_world_event(event: String, meta: Dictionary = {}) -> void:
-	world_event_log.append({"t": float(Time.get_ticks_msec()) / 1000.0, "event": event, "meta": meta})
+	world_event_log.append({"t": _world_time, "event": event, "meta": meta})
 	if world_event_log.size() > WORLD_EVENT_LOG_MAX + 200:
 		world_event_log = world_event_log.slice(world_event_log.size() - WORLD_EVENT_LOG_MAX, world_event_log.size())
 
@@ -447,6 +463,13 @@ func _clear_poi_markers() -> void:
 		if c is PoiMarker:
 			c.queue_free()
 
+func pressure_hp_mult(level: int) -> float:
+	if level <= 0:
+		return 1.0
+	# Смягчённый рост HP врагов под давлением (P1: 0.025 -> 0.018), чтобы длинные прогоны не вымирали.
+	return 1.0 + minf(float(level) * 0.018, 1.2)
+
+
 func _spawn_enemy(type: Enemy.EnemyType, pos: Vector2) -> void:
 	sim_stats["enemy_spawned"] = int(sim_stats.get("enemy_spawned",0)) + 1
 	var e: Enemy = Enemy.new()
@@ -458,7 +481,7 @@ func _spawn_enemy(type: Enemy.EnemyType, pos: Vector2) -> void:
 	# Плавная эскалация, рассчитанная на час+: не взлетает за первые 10 минут.
 	# Множители живут в Enemy и сохраняются при level-up (_recalc_stats).
 	if world_pressure_level > 0:
-		e.hp_mult = 1.0 + minf(float(world_pressure_level) * 0.025, 1.2)
+		e.hp_mult = pressure_hp_mult(world_pressure_level)
 		e.dmg_mult = 1.0 + minf(float(world_pressure_level) * 0.012, 0.55)
 		e._recalc_stats()
 		e.hp = e.max_hp
@@ -768,7 +791,7 @@ func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> void
 	_stim_id_seq += 1
 	add_child(s)
 	stimuli.append(s)
-	record_noise(snapped, 200.0, "stimulus")
+	record_noise(snapped, 350.0, "stimulus")
 	record_world_event("place_stimulus", {"type": str(type), "x": snapped.x, "y": snapped.y, "cost": cost, "id": s.name})
 	if cost > 0:
 		gold -= cost
@@ -781,8 +804,8 @@ func _count_active_stimuli(type: Stimulus.StimulusType) -> int:
 		if not is_instance_valid(s): continue
 		if "taken" in s and s.taken: continue
 		if "stimulus_type" in s and int(s.stimulus_type) == int(type):
-			# don't count loot gold piles against player placement limit
-			if type == Stimulus.StimulusType.GOLD and ("is_loot" in s) and s.is_loot:
+			# Природные/трофейные ресурсы не считаются против лимита игрока
+			if ("is_loot" in s) and s.is_loot:
 				continue
 			n += 1
 	return n
@@ -892,7 +915,7 @@ func _place_attack_bounty_at(world_pos: Vector2) -> void:
 		stimuli.append(ls)
 		gold -= cost
 		stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
-		record_noise(lair.global_position, 200.0, "stimulus")
+		record_noise(lair.global_position, 350.0, "stimulus")
 		record_world_event("bounty_placed_lair", {"stim_id": ls.name, "lair_id": int(lair.lair_id), "name": str(lair.lair_name_ru), "gold": cost, "exp": ls.reward_exp})
 		_poke_goblins()
 		_show_note("Награда за логово «%s» назначена (%dg)" % [str(lair.lair_name_ru), cost])
@@ -921,7 +944,7 @@ func _place_attack_bounty_at(world_pos: Vector2) -> void:
 	_stim_id_seq += 1
 	add_child(s)
 	stimuli.append(s)
-	record_noise(s.global_position, 200.0, "stimulus")
+	record_noise(s.global_position, 350.0, "stimulus")
 	record_world_event("bounty_placed", {"stim_id": s.name, "enemy": str(enemy.name), "enemy_id": str(enemy.get_instance_id()), "x": s.global_position.x, "y": s.global_position.y, "gold": cost})
 	gold -= cost
 	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
@@ -957,7 +980,7 @@ func _place_explore_reward_at(world_pos: Vector2) -> void:
 	_stim_id_seq += 1
 	add_child(s)
 	stimuli.append(s)
-	record_noise(snapped, 200.0, "stimulus")
+	record_noise(snapped, 350.0, "stimulus")
 	record_world_event("explore_placed", {"stim_id": s.name, "x": snapped.x, "y": snapped.y, "cost": cost, "reward_gold": s.reward_gold, "reward_exp": s.reward_exp})
 	gold -= cost
 	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
@@ -997,6 +1020,13 @@ func _regenerate() -> void:
 	_pressure_timer = 0.0
 	_distance_progress = 0.0
 	_last_king_pos = Vector2.ZERO
+	_world_time = 0.0
+	_noises.clear()
+	_recent_enemy_deaths.clear()
+	_pack_raid_timer = 0.0
+	_pack_raid_cooldown = 0.0
+	_king_pressure_cd = 0.0
+	_cascade_cd = 0.0
 	map.map_seed = start_seed if start_seed != 0 else randi()
 	map.generate()
 	_spawn_stones()
@@ -1035,6 +1065,7 @@ func _process(delta: float) -> void:
 		_update_world_pressure(delta)
 		_update_lairs(delta)
 		_update_camp(delta)
+		_update_world_automation(delta)
 		_check_win_lose()
 	if debug_draw:
 		for g in goblins:
@@ -1094,6 +1125,7 @@ func _spawn_biome_resources() -> void:
 			s.lifetime = -1.0
 			s.radius = 240.0
 			s.amount = 1
+			s.is_loot = true
 			s.name = "ResFood_%d" % _stim_id_seq; _stim_id_seq += 1
 			add_child(s); stimuli.append(s)
 	# Травы в топи (еда/лечебный бонус)
@@ -1106,6 +1138,7 @@ func _spawn_biome_resources() -> void:
 			s.lifetime = -1.0
 			s.radius = 220.0
 			s.amount = 1
+			s.is_loot = true
 			s.name = "ResHerb_%d" % _stim_id_seq; _stim_id_seq += 1
 			add_child(s); stimuli.append(s)
 	# Золотая жила в каменистом кряже
@@ -1174,6 +1207,122 @@ func _update_lairs(delta: float) -> void:
 		if l.has_method("tick"):
 			l.tick(delta)
 
+
+func _update_world_automation(delta: float) -> void:
+	_pack_raid_cooldown = maxf(0.0, _pack_raid_cooldown - delta)
+	_king_pressure_cd = maxf(0.0, _king_pressure_cd - delta)
+	_cascade_cd = maxf(0.0, _cascade_cd - delta)
+	_update_king_pressure()
+	if _pack_raid_cooldown <= 0.0 and int(sim_stats.get("pack_formed", 0)) >= 3 and int(sim_stats.get("attack_lair_started", 0)) == 0:
+		_pack_raid_timer += delta
+		if _pack_raid_timer >= 30.0:
+			if spawn_pack_raid_target():
+				_pack_raid_timer = 0.0
+				_pack_raid_cooldown = 60.0
+	else:
+		_pack_raid_timer = 0.0
+
+
+func _update_king_pressure() -> void:
+	if king == null or not is_instance_valid(king):
+		return
+	if not ("under_attack_timer" in king):
+		return
+	if float(king.under_attack_timer) > 5.0 and _king_pressure_cd <= 0.0:
+		_king_pressure_cd = 10.0
+		inc_stat("king_under_pressure")
+		record_world_event("king_under_pressure", {"hp": king.hp, "x": king.global_position.x, "y": king.global_position.y})
+		for g: Variant in get_goblins():
+			if not is_instance_valid(g):
+				continue
+			if g.global_position.distance_to(king.global_position) <= 200.0 and ("king_loyalty_boost_timer" in g):
+				g.king_loyalty_boost_timer = maxf(float(g.king_loyalty_boost_timer), 3.0)
+
+
+func spawn_pack_raid_target() -> bool:
+	if phase != GamePhase.PLAYING or lairs.is_empty():
+		return false
+	var origin: Vector2 = king.global_position if king != null and is_instance_valid(king) else Vector2.ZERO
+	var best: Node = null
+	var best_d: float = 1200.0
+	for l: Variant in lairs:
+		if not is_instance_valid(l) or not l.alive:
+			continue
+		var has_bounty: bool = false
+		for s: Variant in stimuli:
+			if not is_instance_valid(s) or ("taken" in s and s.taken):
+				continue
+			if not ("stimulus_type" in s) or int(s.stimulus_type) != int(Stimulus.StimulusType.BOUNTY):
+				continue
+			if ("target_lair" in s) and int(s.target_lair) == int(l.lair_id):
+				has_bounty = true
+				break
+		if has_bounty:
+			continue
+		var d: float = origin.distance_to(l.global_position)
+		if d < best_d:
+			best_d = d
+			best = l
+	if best == null:
+		return false
+	var s: Stimulus = Stimulus.new()
+	s.stimulus_type = Stimulus.StimulusType.BOUNTY
+	s.global_position = best.global_position + Vector2(0, -28)
+	s.lifetime = -1.0
+	s.radius = 420.0
+	s.reward_gold = 0
+	s.reward_exp = 14
+	s.power = 1.0
+	s.target_lair = int(best.lair_id)
+	s.world = self
+	s.name = "PackRaid_%d" % _stim_id_seq
+	_stim_id_seq += 1
+	add_child(s)
+	stimuli.append(s)
+	inc_stat("pack_raid_started")
+	record_world_event("pack_raid_target", {"lair_id": int(best.lair_id), "name": str(best.lair_name_ru), "x": best.global_position.x, "y": best.global_position.y})
+	return true
+
+
+func _check_enemy_death_cascade(etype: int, pos: Vector2) -> void:
+	_recent_enemy_deaths.append({"type": etype, "pos": pos, "t": _world_time})
+	_recent_enemy_deaths = _recent_enemy_deaths.filter(func(d): return _world_time - float(d.get("t", 0.0)) <= 30.0)
+	if _cascade_cd > 0.0:
+		return
+	var near: Array = []
+	for d: Variant in _recent_enemy_deaths:
+		if int(d.get("type", -1)) == etype and pos.distance_to(d.get("pos", Vector2.ZERO)) <= 300.0:
+			near.append(d)
+	if near.size() < 4:
+		return
+	_cascade_cd = 5.0
+	_recent_enemy_deaths = _recent_enemy_deaths.filter(func(d): return not near.has(d))
+	var affected: int = 0
+	for en: Variant in get_enemies():
+		if not is_instance_valid(en):
+			continue
+		if not ("enemy_type" in en) or int(en.enemy_type) != etype:
+			continue
+		if en.global_position.distance_to(pos) > 300.0:
+			continue
+		if "state" in en and int(en.state) == Enemy.EnemyState.RETREAT:
+			continue
+		if ("lair" in en) and en.lair != null and is_instance_valid(en.lair) and en.lair.alive:
+			en._enter_state(Enemy.EnemyState.RETREAT)
+		else:
+			if "life_substate" in en:
+				en.life_substate = "investigate"
+			if "last_seen_pos" in en:
+				en.last_seen_pos = pos
+			en._enter_state(Enemy.EnemyState.ALERT)
+			if "search_timer" in en:
+				en.search_timer = 4.0
+			if en.has_method("_go_to"):
+				en._go_to(pos)
+		affected += 1
+	inc_stat("enemy_cascade_retreat")
+	record_world_event("enemy_cascade_retreat", {"type": etype, "x": pos.x, "y": pos.y, "deaths": near.size(), "affected": affected})
+
 func _spawn_pressure_wave() -> void:
 	# Spawn enemies gradually farther/stronger as pressure grows.
 	if not _can_auto_spawn_enemy():
@@ -1183,6 +1332,8 @@ func _spawn_pressure_wave() -> void:
 	var n := 1
 	if world_pressure_level >= 2: n = 2
 	if world_pressure_level >= 4: n = 3
+	var spawned_meta: Array = []
+	var biome_counts: Dictionary = {}
 	for i in n:
 		var pos := _find_pressure_spawn_pos()
 		if pos == Vector2.ZERO:
@@ -1208,6 +1359,10 @@ func _spawn_pressure_wave() -> void:
 			record_world_event("global_cap_blocked", {"enemies": get_enemies().size(), "cap": global_auto_enemy_cap(), "source": "pressure"})
 			break
 		_spawn_enemy(t, pos)
+		inc_stat("pressure_wave_enemies")
+		biome_counts[biome] = int(biome_counts.get(biome, 0)) + 1
+		spawned_meta.append({"type": str(Enemy.EnemyType.keys()[int(t)]), "biome": biome, "x": pos.x, "y": pos.y})
+	record_world_event("pressure_wave_spawned", {"level": world_pressure_level, "count": spawned_meta.size(), "biomes": biome_counts, "spawned": spawned_meta})
 	# small economy drip so player can respond
 	if world_pressure_level % 2 == 0:
 		gold += 2
@@ -1370,7 +1525,7 @@ func add_gold(amount: int) -> void:
 func on_goblin_died(g: Node, attacker: Node = null) -> void:
 	sim_stats["goblin_died"] = int(sim_stats.get("goblin_died",0)) + 1
 	if g != null and is_instance_valid(g):
-		record_noise(g.global_position, 180.0, "goblin_death")
+		record_noise(g.global_position, 300.0, "goblin_death")
 	# Убивший гоблина монстр получает опыт (долгий прогон: монстры тоже качаются)
 	if attacker != null and is_instance_valid(attacker) and attacker.has_method("gain_exp"):
 		var g_level: int = int(g.level) if "level" in g else 1
@@ -1389,9 +1544,16 @@ func on_goblin_died(g: Node, attacker: Node = null) -> void:
 
 func on_enemy_died(e: Node, killer: Node = null) -> void:
 	sim_stats["enemy_died"] = int(sim_stats.get("enemy_died",0)) + 1
+	var death_type: int = -1
+	var death_pos: Vector2 = Vector2.ZERO
 	if e != null and is_instance_valid(e):
-		record_noise(e.global_position, 180.0, "enemy_death")
+		record_noise(e.global_position, 300.0, "enemy_death")
+		if "enemy_type" in e:
+			death_type = int(e.enemy_type)
+			death_pos = e.global_position
 	enemies.erase(e)
+	if death_type >= 0:
+		_check_enemy_death_cascade(death_type, death_pos)
 	if e != null and is_instance_valid(e) and ("lair" in e) and e.lair != null and is_instance_valid(e.lair) and e.lair.has_method("on_enemy_unbind"):
 		e.lair.on_enemy_unbind(e)
 	# Крыса стоянки: анти-AFK — без золота, только 1 опыт убийце.
@@ -1426,6 +1588,7 @@ func on_enemy_died(e: Node, killer: Node = null) -> void:
 					food.lifetime = -1.0
 					food.radius = 220.0
 					food.amount = 1
+					food.is_loot = true
 					food.name = "DropFood_%d" % _stim_id_seq; _stim_id_seq += 1
 					add_child(food); stimuli.append(food)
 				Enemy.EnemyType.FOREST_SPIDER:
@@ -1895,7 +2058,7 @@ func spawn_lair_enemy(lair: Node, type: int, role: String, is_sally: bool, attac
 		e._pick_roam_target()
 	return e
 
-func promote_lair_sally(lair: Node) -> bool:
+func promote_lair_sally(lair: Node, min_count: int = 0, mode: String = "promote") -> bool:
 	if lair == null or not is_instance_valid(lair) or not lair.alive:
 		return false
 	var leader: Node = lair.get_leader() if lair.has_method("get_leader") else null
@@ -1913,7 +2076,8 @@ func promote_lair_sally(lair: Node) -> bool:
 				candidates.push_front(e)
 			else:
 				candidates.append(e)
-	var want: int = 2 if lair.get_bound_count() >= 3 else 1
+	var want: int = maxi(2 if lair.get_bound_count() >= 3 else 1, min_count)
+	want = mini(want, 4)
 	var promoted: int = 0
 	for e: Variant in candidates:
 		if promoted >= want:
@@ -1923,11 +2087,32 @@ func promote_lair_sally(lair: Node) -> bool:
 		e.roam_radius = float(lair.roam_radius) * _world_scale()
 		e.retreat_hp_ratio = float(lair.retreat_hp_ratio)
 		inc_stat("lair_sally")
-		record_world_event("lair_sally", {"lair_id": lair.lair_id, "type": str(e.enemy_type), "enemy": e.name, "bound": lair.get_bound_count(), "cap": lair.effective_bound_cap(), "mode": "promote", "leader": e == leader, "paired": want > 1})
+		record_world_event("lair_sally", {"lair_id": lair.lair_id, "type": str(e.enemy_type), "enemy": e.name, "bound": lair.get_bound_count(), "cap": lair.effective_bound_cap(), "mode": mode, "leader": e == leader, "paired": want > 1})
 		e._enter_state(Enemy.EnemyState.ROAM)
 		e._pick_roam_target()
 		promoted += 1
 	return promoted > 0
+
+
+func spawn_drum_call(pos: Vector2, source: Node = null) -> bool:
+	if phase != GamePhase.PLAYING:
+		return false
+	if _count_active_stimuli(Stimulus.StimulusType.DRUM) >= int(stim_max_active.get(Stimulus.StimulusType.DRUM, 2)):
+		return false
+	var snapped: Vector2 = _snap_world_pos(pos)
+	var s: Stimulus = Stimulus.new()
+	s.stimulus_type = Stimulus.StimulusType.DRUM
+	s.global_position = snapped
+	s.lifetime = 12.0
+	s.radius = 260.0
+	s.name = "DrumCall_%d" % _stim_id_seq
+	_stim_id_seq += 1
+	add_child(s)
+	stimuli.append(s)
+	record_noise(snapped, 350.0, "drum_call")
+	inc_stat("drum_calls")
+	record_world_event("drum_call", {"x": snapped.x, "y": snapped.y, "by": str(source.goblin_name) if source != null and is_instance_valid(source) and ("goblin_name" in source) else ""})
+	return true
 
 func on_lair_alarm(lair: Node, attacker: Node) -> void:
 	if lair == null or not is_instance_valid(lair) or not lair.alive:
@@ -1957,7 +2142,7 @@ func on_lair_destroyed(lair: Node, attacker: Node) -> void:
 	inc_stat("lair_destroyed")
 	var treasure_bonus: int = mini(int(lair.treasure), 30) if ("treasure" in lair) else 0
 	var total_gold: int = int(lair.destroy_gold) + treasure_bonus
-	record_noise(lair.global_position, 300.0, "lair_destroyed")
+	record_noise(lair.global_position, 450.0, "lair_destroyed")
 	record_world_event("lair_destroyed", {
 		"lair_id": lid, "type": lair.poi_type, "name": lname,
 		"by": str(attacker.goblin_name) if attacker != null and is_instance_valid(attacker) and ("goblin_name" in attacker) else "",

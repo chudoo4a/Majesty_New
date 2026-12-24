@@ -193,12 +193,59 @@ function renderMonsterLife(container, summary) {
     ['enemy_mentor_tick', 'Менторских тиков', 'молодые учились у старших'],
     ['enemy_migration', 'Миграций территории', 'кабаны/пауки смещали home_pos'],
     ['lair_treasure_added', 'Клад логов пополнен', 'золото, унесённое монстрами в логова'],
-    ['lair_reinforcement_up', 'Укреплений логов', 'логово усилилось за 10 минут без боя'],
+    ['lair_reinforcement_up', 'Укреплений логов', 'логово усилилось за 2 минуты без боя'],
+    ['lair_revenge_sally', 'Вылазок мести', 'укреплённое логово с кладом само повело парную/групповую вылазку'],
+    ['lair_heal', 'Лечения в логовах', 'HP, восстановленные ранеными монстрами в логове'],
+    ['goblin_unstuck_teleport', 'Авто-выдергивание гоблинов', 'гоблин 45+ с застревал и был перемещён к союзнику'],
+    ['drum_calls', 'Барабанных зовов', 'барабанщик сам созывал отряд барабаном'],
+    ['pressure_wave_enemies', 'Врагов из волн давления', 'сколько монстров пришло с волнами давления'],
+    ['enemy_hoard_raid', 'Миграций к кладу', 'кабан/разбойник сместился к богатому логову (клад ≥ 30)'],
+    ['pack_raid_started', 'Рейдов стаи на логово', 'стая сама получила цель атаковать ближайшее логово'],
+    ['king_under_pressure', 'Король под давлением', 'король под атакой дольше 5 с — охрана получает +20 loyalty'],
+    ['lair_social_event', 'Социальных событий логов', 'двое спокойных жителей общались раз в 2 минуты'],
+    ['enemy_cascade_retreat', 'Каскадных отступлений', 'после 4+ смертей одного типа рядом остальные бегут/идут проверять'],
     ['enemy_stuck_detected', 'Застреваний монстров', '60+ сек без движения в пути (сигнал бага)'],
   ];
   const hasAny = items.some(([k]) => (totals[k] || 0) > 0);
-  if (!hasAny) { container.innerHTML = '<div class="muted">Пока нет данных о мирной жизни монстров (нужны новые прогоны).</div>'; return; }
-  container.innerHTML = `<div class="cards">${items.map(([k, label, desc]) => `<div class="card"><div class="label">${esc(label)}</div><div class="value">${esc(Math.round(totals[k] || 0))}</div><div class="small muted">${esc(desc)}</div></div>`).join('')}</div>`;
+  if (!hasAny) {
+    container.innerHTML = '<div class="muted">Пока нет данных о мирной жизни монстров (нужны новые прогоны).</div>';
+  } else {
+    container.innerHTML = `<div class="cards">${items.map(([k, label, desc]) => `<div class="card"><div class="label">${esc(label)}</div><div class="value">${esc(Math.round(totals[k] || 0))}</div><div class="small muted">${esc(desc)}</div></div>`).join('')}</div>`;
+  }
+  renderMonsterCharts(el('monsterLifeCharts'), summary.monster_life || {});
+}
+
+function _barChart(title, entries, formatter) {
+  const total = entries.reduce((s, [, v]) => s + Number(v || 0), 0);
+  const rows = entries.length
+    ? entries.map(([k, v]) => {
+        const pct = total > 0 ? Math.max(2, Math.round(100 * Number(v) / total)) : 0;
+        return `<div class="mchart-row"><div class="mchart-label">${esc(k)}</div><div class="mchart-track"><div class="mchart-fill" style="width:${pct}%"></div></div><div class="mchart-val">${esc(formatter ? formatter(v) : v)}</div></div>`;
+      }).join('')
+    : '<div class="muted small">Нет данных</div>';
+  return `<div class="mchart"><div class="mchart-title">${esc(title)}</div>${rows}</div>`;
+}
+
+function renderMonsterCharts(container, life) {
+  if (!container) return;
+  const sub = Object.entries(life.substates || {}).sort((a, b) => b[1] - a[1]);
+  const biomes = Object.entries(life.migration_biomes || {}).sort((a, b) => b[1] - a[1]);
+  const lairs = Object.entries(life.lair_treasure_avg || {}).sort((a, b) => Number(b[1]) - Number(a[1]));
+  const subTotal = sub.reduce((s, [, v]) => s + Number(v || 0), 0);
+  const invTotal = Number(life.investigate_total || 0);
+  const invPerMin = Number(life.investigate_per_min || 0);
+  const invMax = Math.max(1, invTotal);
+  const invPct = Math.round(100 * invTotal / invMax);
+  const invChart = `<div class="mchart"><div class="mchart-title">Реакция на шум (investigate)</div>
+    <div class="mchart-row"><div class="mchart-label">всего</div><div class="mchart-track"><div class="mchart-fill mchart-fill-blue" style="width:${invPct}%"></div></div><div class="mchart-val">${esc(invTotal)}</div></div>
+    <div class="small muted">в среднем ${esc(invPerMin.toFixed(2))} на минуту прогонов; соц. событий логов: ${esc(Number(life.lair_social_total || 0))}</div></div>`;
+  const subFmt = v => `${v} (${subTotal > 0 ? Math.round(100 * Number(v) / subTotal) : 0}%)`;
+  container.innerHTML = `<div class="monster-charts">
+    ${_barChart('Распределение мирных занятий', sub, subFmt)}
+    ${_barChart('Миграции по биомам', biomes, v => String(v))}
+    ${_barChart('Средний клад логова (макс за прогон)', lairs, v => Number(v).toFixed(1))}
+    ${invChart}
+  </div>`;
 }
 
 function renderPolicyPaths(container, paths) {
@@ -273,10 +320,20 @@ const COUNTER_META = {
   enemy_stuck_detected: ['Монстры: застревания', 'Сколько раз монстр 60+ сек не двигался в пути (сигнал бага).'],
   enemy_investigate_triggered: ['Монстры: реакция на шум', 'Сколько раз умные монстры пошли проверять шум/следы.'],
   lair_treasure_added: ['Логова: клад пополнен', 'Сколько золота монстры унесли в клад логова.'],
-  lair_reinforcement_up: ['Логова: укрепление', 'Сколько раз логово укреплялось за 10 минут без боя.'],
+  lair_reinforcement_up: ['Логова: укрепление', 'Сколько раз логово укреплялось за 2 минуты без боя.'],
   enemy_migration: ['Монстры: миграция', 'Сколько раз кабаны/пауки смещали свою территорию.'],
   enemy_spar_pair: ['Монстры: спарринг', 'Сколько раз монстры набирались опыта в спарринге.'],
   enemy_mentor_tick: ['Монстры: менторство', 'Сколько раз молодой монстр учился у старшего.'],
+  lair_revenge_sally: ['Логова: вылазка мести', 'Сколько раз укреплённое логово с кладом само устроило вылазку.'],
+  lair_heal: ['Логова: лечение монстров', 'Сколько HP монстры восстановили, отступив в логово.'],
+  goblin_unstuck_teleport: ['Гоблины: авто-выдергивание', 'Сколько раз застрявший 45+ с гоблин был перемещён к союзнику.'],
+  drum_calls: ['Барабанщик: барабанный зов', 'Сколько раз барабанщик сам создавал стимул барабана.'],
+  pressure_wave_enemies: ['Давление: врагов в волнах', 'Сколько монстров пришло с волнами давления.'],
+  enemy_hoard_raid: ['Монстры: миграция к кладу', 'Сколько раз кабан/разбойник смещался к богатому логову за добычей.'],
+  pack_raid_started: ['Гоблины: рейд стаи', 'Сколько раз стая сама получила цель атаковать ближайшее логово.'],
+  king_under_pressure: ['Король: давление', 'Сколько раз король был под атакой дольше 5 с и охрана получала +20 loyalty.'],
+  lair_social_event: ['Логова: социальные события', 'Сколько раз двое жителей логова общались по расписанию.'],
+  enemy_cascade_retreat: ['Монстры: каскадное отступление', 'Сколько раз после серии смертей рядом остальные монстры бежали/шли проверять.'],
 };
 
 function stateName(side, code) {

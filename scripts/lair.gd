@@ -91,6 +91,8 @@ var treasure: int = 0
 var reinforcement: int = 0
 var _leader_timer: float = 0.0
 var _peace_timer: float = 0.0
+var _revenge_cd: float = 0.0
+var _social_cd: float = 0.0
 
 
 static func get_config(poi_type: String) -> Dictionary:
@@ -132,6 +134,8 @@ func setup(_map: Node, _king: Node, _world: Node, center: Vector2, id: int, seed
 	reinforcement = 0
 	_leader_timer = 0.0
 	_peace_timer = 0.0
+	_revenge_cd = 0.0
+	_social_cd = 0.0
 	name = "Lair_%d_%s" % [lair_id, poi_type]
 	if world != null and world.has_method("record_world_event"):
 		world.record_world_event("lair_created", {
@@ -174,6 +178,23 @@ func is_leader(e: Node) -> bool:
 	return e != null and is_instance_valid(e) and int(e.get_instance_id()) == leader_id
 
 
+func can_revenge() -> bool:
+	return alive and reinforcement >= 2 and treasure >= 20 and get_bound_count() >= 2
+
+
+func revenge_sally_size() -> int:
+	var n: int = 2
+	if reinforcement >= 3:
+		n += 1
+	if treasure >= 40:
+		n += 1
+	return mini(4, n)
+
+
+func can_social() -> bool:
+	return alive and reinforcement >= 1 and treasure >= 10 and get_bound_count() >= 2
+
+
 func _update_leader() -> void:
 	var l: Node = get_leader()
 	leader_id = int(l.get_instance_id()) if l != null else -1
@@ -210,16 +231,18 @@ func tick(delta: float) -> void:
 		return
 	_alarm_cd = maxf(0.0, _alarm_cd - delta)
 	_cap_log_cd = maxf(0.0, _cap_log_cd - delta)
+	_revenge_cd = maxf(0.0, _revenge_cd - delta)
+	_social_cd = maxf(0.0, _social_cd - delta)
 	_leader_timer -= delta
 	if _leader_timer <= 0.0:
 		_leader_timer = 2.0
 		_update_leader()
-	# Укрепление логова: +1 уровень за 10 минут без боя (до 3), +10% HP за уровень.
+	# Укрепление логова: +1 уровень за 2 минуты без боя (до 3), +10% HP за уровень.
 	if _alarm_cd > 0.0:
 		_peace_timer = 0.0
 	else:
 		_peace_timer += delta
-		if _peace_timer >= 600.0 and reinforcement < 3:
+		if _peace_timer >= 120.0 and reinforcement < 3:
 			_peace_timer = 0.0
 			reinforcement += 1
 			max_hp = int(round(float(max_hp) * 1.1))
@@ -228,6 +251,38 @@ func tick(delta: float) -> void:
 				world.inc_stat("lair_reinforcement_up")
 			if world != null and world.has_method("record_world_event"):
 				world.record_world_event("lair_reinforcement_up", {"lair_id": lair_id, "reinforcement": reinforcement, "max_hp": max_hp})
+	# Месть логова: укреплённое логово с кладом само устраивает парную/групповую вылазку.
+	if _revenge_cd <= 0.0 and can_revenge() and world != null and world.has_method("promote_lair_sally"):
+		if world.promote_lair_sally(self, revenge_sally_size(), "revenge"):
+			_revenge_cd = 120.0
+			if world.has_method("inc_stat"):
+				world.inc_stat("lair_revenge_sally")
+		else:
+			_revenge_cd = 5.0
+	# Социальная жизнь логова: раз в 2 минуты двое спокойных жителей общаются.
+	if _social_cd <= 0.0 and can_social() and world != null and world.has_method("get_enemies"):
+		var social_count: int = 0
+		for e: Variant in world.get_enemies():
+			if social_count >= 2:
+				break
+			if not is_instance_valid(e) or not ("lair_id" in e) or int(e.lair_id) != lair_id:
+				continue
+			if ("role" in e) and str(e.role) != "resident":
+				continue
+			if not ("state" in e) or not ("life_substate" in e):
+				continue
+			if int(e.state) in [Enemy.EnemyState.HOME_IDLE, Enemy.EnemyState.WANDER_HOME, Enemy.EnemyState.GUARD, Enemy.EnemyState.PATROL]:
+				if e.has_method("_start_life_substate"):
+					e._start_life_substate("socialize")
+					social_count += 1
+		if social_count > 0:
+			_social_cd = 120.0
+			if world.has_method("inc_stat"):
+				world.inc_stat("lair_social_event")
+			if world.has_method("record_world_event"):
+				world.record_world_event("lair_social", {"lair_id": lair_id, "count": social_count, "treasure": treasure, "reinforcement": reinforcement})
+		else:
+			_social_cd = 10.0
 	_exit_timer -= delta
 	if _exit_timer > 0.0:
 		return
