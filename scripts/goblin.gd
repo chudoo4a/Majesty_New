@@ -82,9 +82,58 @@ const MORALE_RECOVER_PER_SEC := 0.10
 const HEAL_EXIT_HP := 0.65
 const SAFE_EXTRA_MARGIN := 25.0
 const CHASE_SAFE_RADIUS := 450.0
+const CARRY_DRAIN_PER_SEC := 7.5
 var _attack_commit_cd: float = 0.0
 var personal_gold: int = 0
 var personality: String = "normal" # brave/greedy/coward
+
+# --- Таланты / ветки прокачки (каждые 3 уровня, покупаются за личные деньги) ---
+const TALENT_BRANCHES := {
+	"warrior": {
+		"name_ru": "Воитель",
+		"talents": [
+			{"id": "warrior_hard_hit", "name": "Жёсткий удар", "cost": 5, "desc": "+20% урона в ближнем бою"},
+			{"id": "warrior_crit", "name": "Критический удар", "cost": 12, "desc": "15% шанс двойного урона"},
+			{"id": "warrior_berserk", "name": "Берсерк", "cost": 20, "desc": "+30% урона при HP < 40%"},
+		],
+	},
+	"carrier": {
+		"name_ru": "Таскальщик",
+		"talents": [
+			{"id": "carrier_broad_shoulders", "name": "Широкие плечи", "cost": 5, "desc": "+25% к восстановлению мотивации"},
+			{"id": "carrier_tireless", "name": "Неустанный", "cost": 12, "desc": "-30% расход мотивации при переноске"},
+			{"id": "carrier_iron_grip", "name": "Стальной хват", "cost": 20, "desc": "Мотивация не падает ниже 10 при переноске"},
+		],
+	},
+	"scout": {
+		"name_ru": "Следопыт",
+		"talents": [
+			{"id": "scout_light_step", "name": "Лёгкая поступь", "cost": 5, "desc": "+15% скорость"},
+			{"id": "scout_keen_eye", "name": "Зоркий глаз", "cost": 12, "desc": "+25% к награде за разведку и опыту за золото"},
+			{"id": "scout_shadow", "name": "Тень в тумане", "cost": 20, "desc": "+20% скорость и -20% урон при побеге"},
+		],
+	},
+	"siege": {
+		"name_ru": "Осадник",
+		"talents": [
+			{"id": "siege_ram", "name": "Таран", "cost": 5, "desc": "+25% урона по логовам"},
+			{"id": "siege_shield_wall", "name": "Стена щитов", "cost": 12, "desc": "+15% HP и +1 броня"},
+			{"id": "siege_unbreakable", "name": "Непоколебимый", "cost": 20, "desc": "Не убегает при штурме логова, пока HP > 20%"},
+		],
+	},
+	"survivor": {
+		"name_ru": "Выживший",
+		"talents": [
+			{"id": "survivor_tough_skin", "name": "Крепкая шкура", "cost": 5, "desc": "+10 HP и +1 броня"},
+			{"id": "survivor_fast_regen", "name": "Быстрое восстановление", "cost": 12, "desc": "+50% к пассивной регенерации"},
+			{"id": "survivor_veteran", "name": "Ветеран", "cost": 20, "desc": "+15% к здоровью и урону"},
+		],
+	},
+}
+var action_history: Dictionary = {}
+var talents: Array[String] = []
+var talent_branch: String = ""
+var armor_bonus: int = 0
 
 # --- Autonomy / showoff (MVP hybrid A+B) ---
 var _roam_anchor: Vector2 = Vector2.ZERO
@@ -92,6 +141,8 @@ var _roam_timer: float = 0.0
 var _roam_cd: float = 0.0
 var _showoff_cd: float = 0.0
 var _last_logged_action: String = ""
+var policy_action: String = ""
+var policy_path: String = ""
 var _last_logged_reason: String = ""
 var _last_logged_score: float = 0.0
 var _last_logged_target: String = ""
@@ -395,11 +446,97 @@ func _apply_type_base_stats() -> void:
 		agility += 1
 
 func _recalc_stats() -> void:
-	max_hp = base_max_hp + strength * 2 + (level - 1) * 4
-	attack_damage = base_damage + int(floor(strength * 0.8)) + (level - 1)
-	move_speed = base_speed + agility * 1.8 + (level - 1) * 1.0
+	var hp_mult_t: float = 1.0
+	var hp_flat: float = 0.0
+	var dmg_mult_t: float = 1.0
+	var speed_mult_t: float = 1.0
+	armor_bonus = 0
+	if _has_talent("survivor_tough_skin"):
+		hp_flat += 10.0
+		armor_bonus += 1
+	if _has_talent("siege_shield_wall"):
+		hp_mult_t *= 1.15
+		armor_bonus += 1
+	if _has_talent("survivor_veteran"):
+		hp_mult_t *= 1.15
+		dmg_mult_t *= 1.15
+	if _has_talent("scout_light_step"):
+		speed_mult_t *= 1.15
+	if _has_talent("scout_shadow"):
+		speed_mult_t *= 1.20
+	max_hp = int(round((base_max_hp + strength * 2 + (level - 1) * 4 + hp_flat) * hp_mult_t))
+	attack_damage = int(round((base_damage + int(floor(strength * 0.8)) + (level - 1)) * dmg_mult_t))
+	move_speed = (base_speed + agility * 1.8 + (level - 1) * 1.0) * speed_mult_t
 	attack_cooldown = maxf(0.35, 0.9 - agility * 0.03 - (level - 1) * 0.02)
 	exp_to_next = 20 + (level - 1) * 15
+
+func _has_talent(id: String) -> bool:
+	return talents.has(id)
+
+func _record_action_history(action: String) -> void:
+	if action == "":
+		return
+	action_history[action] = int(action_history.get(action, 0)) + 1
+
+func _pick_talent_branch() -> String:
+	if talent_branch != "":
+		return talent_branch
+	var total: int = 0
+	for k: Variant in action_history.keys():
+		total += int(action_history[k])
+	if total <= 0:
+		return "survivor"
+	var attack_n: int = int(action_history.get("attack", 0)) + int(action_history.get("defend_self", 0))
+	var carry_n: int = int(action_history.get("carry", 0))
+	var scout_n: int = int(action_history.get("explore", 0)) + int(action_history.get("gold", 0)) + int(action_history.get("stone", 0))
+	var siege_n: int = int(action_history.get("attack_lair", 0))
+	var f_total: float = float(maxi(1, total))
+	if float(siege_n) / f_total >= 0.12:
+		return "siege"
+	if float(attack_n) / f_total >= 0.35:
+		return "warrior"
+	if float(carry_n) / f_total >= 0.30:
+		return "carrier"
+	if float(scout_n) / f_total >= 0.25:
+		return "scout"
+	return "survivor"
+
+func _maybe_pick_talent() -> bool:
+	if not alive:
+		return false
+	var next_index: int = talents.size()
+	if next_index >= 3:
+		return false
+	if level < (next_index + 1) * 3:
+		return false
+	var branch: String = _pick_talent_branch()
+	var list: Array = TALENT_BRANCHES[branch]["talents"]
+	var t: Dictionary = list[next_index]
+	var cost: int = int(t["cost"])
+	if personal_gold < cost:
+		return false
+	personal_gold -= cost
+	talent_branch = branch
+	talents.append(str(t["id"]))
+	var old_max: int = max_hp
+	_recalc_stats()
+	hp = mini(max_hp, hp + maxi(0, max_hp - old_max))
+	if world != null and world.has_method("inc_stat"):
+		world.inc_stat("talent_picked")
+	if world != null and world.has_method("record_world_event"):
+		world.record_world_event("talent_picked", {"goblin": goblin_name, "branch": branch, "talent": str(t["id"]), "cost": cost, "level": level, "personal_gold": personal_gold})
+	_log("TALENT %s branch=%s cost=%d wallet=%d" % [str(t["id"]), branch, cost, personal_gold])
+	return true
+
+func _talent_names_ru() -> String:
+	if talents.is_empty():
+		return "нет"
+	var out: Array[String] = []
+	for branch_key: Variant in TALENT_BRANCHES.keys():
+		for t: Variant in TALENT_BRANCHES[branch_key]["talents"]:
+			if talents.has(str(t["id"])):
+				out.append(str(t["name"]))
+	return ", ".join(out)
 
 func gain_exp(amount: int) -> void:
 	exp_points += amount
@@ -408,10 +545,16 @@ func gain_exp(amount: int) -> void:
 		level_up()
 
 func receive_bounty_reward(gold_amount: int, exp_amount: int, _kind: String = "") -> void:
-	personal_gold += maxi(0, gold_amount)
-	if exp_amount > 0:
-		gain_exp(exp_amount)
-	_log("REWARD kind=%s +%dg +%dexp wallet=%d" % [_kind, gold_amount, exp_amount, personal_gold])
+	var g_amt: int = maxi(0, gold_amount)
+	var e_amt: int = maxi(0, exp_amount)
+	if _has_talent("scout_keen_eye") and _kind == "explore":
+		g_amt = int(ceil(float(g_amt) * 1.25))
+		e_amt = int(ceil(float(e_amt) * 1.25))
+	personal_gold += g_amt
+	if e_amt > 0:
+		gain_exp(e_amt)
+	_maybe_pick_talent()
+	_log("REWARD kind=%s +%dg +%dexp wallet=%d" % [_kind, g_amt, e_amt, personal_gold])
 
 func level_up() -> void:
 	level += 1
@@ -423,6 +566,7 @@ func level_up() -> void:
 	var old_max: int = max_hp
 	_recalc_stats()
 	hp = min(max_hp, hp + (max_hp - old_max))
+	_maybe_pick_talent()
 
 func _process(delta: float) -> void:
 	if not alive:
@@ -466,7 +610,10 @@ func _update_passive_regen(delta: float) -> void:
 	_regen_timer -= delta
 	if _regen_timer <= 0.0:
 		_regen_timer = 1.0
-		hp = mini(max_hp, hp + maxi(1, int(ceil(max_hp * 0.04))))
+		var heal_amt: float = float(maxi(1, int(ceil(max_hp * 0.04))))
+		if _has_talent("survivor_fast_regen"):
+			heal_amt *= 1.5
+		hp = mini(max_hp, hp + int(ceil(heal_amt)))
 
 func _update_healing(delta: float) -> void:
 	if state == State.HEALING:
@@ -490,17 +637,22 @@ func _update_carry_motivation(delta: float) -> void:
 	if goblin_type == GoblinType.DRUMMER:
 		drum_inf = maxf(drum_inf, 0.6)
 		_apply_drummer_aura(delta)
+	var motiv_recover_mult: float = 1.25 if _has_talent("carrier_broad_shoulders") else 1.0
 	if drum_inf > 0.01:
-		carry_motivation += drum_inf * delta * 18.0
+		carry_motivation += drum_inf * delta * 18.0 * motiv_recover_mult
 	if whip_inf > 0.01:
-		carry_motivation += whip_inf * delta * 28.0
+		carry_motivation += whip_inf * delta * 28.0 * motiv_recover_mult
 	# Drains only when actually moving the stretcher (full crew carrying).
 	if state == State.CARRYING and king != null and is_instance_valid(king) and king.can_move():
 		var drain_mult: float = 1.0
 		if world != null and world.has_method("get_carry_drain_multiplier"):
 			drain_mult = world.get_carry_drain_multiplier()
-		carry_motivation -= delta * 10.0 * drain_mult
+		if _has_talent("carrier_tireless"):
+			drain_mult *= 0.70
+		carry_motivation -= delta * CARRY_DRAIN_PER_SEC * drain_mult
 	carry_motivation = clampf(carry_motivation, 0.0, 100.0)
+	if state == State.CARRYING and _has_talent("carrier_iron_grip"):
+		carry_motivation = maxf(carry_motivation, 10.0)
 
 func _maybe_eat_food() -> void:
 	# Eating food gives a temporary carry motivation buff.
@@ -528,6 +680,9 @@ func _maybe_eat_food() -> void:
 			_log("EAT_FOOD motiv=%.0f" % carry_motivation)
 			break
 
+func _policy_tree_active() -> bool:
+	return world != null and ("policy_tree_enabled" in world) and bool(world.policy_tree_enabled)
+
 func _decide() -> void:
 	if king == null or map == null:
 		return
@@ -543,7 +698,23 @@ func _decide() -> void:
 		_start_flee()
 		return
 
+	var policy_pref: String = ""
+	var policy_path_local: String = ""
+	if _policy_tree_active():
+		var pt: Dictionary = PolicyTree.evaluate(self)
+		policy_pref = str(pt.get("action", ""))
+		policy_path_local = str(pt.get("path", ""))
+		policy_action = policy_pref
+		policy_path = policy_path_local
+		if policy_pref == "flee" and state != State.FLEEING:
+			_start_flee()
+			return
+	else:
+		policy_action = ""
+		policy_path = ""
+
 	if state == State.CARRYING:
+		_record_action_history("carry")
 		if not is_instance_valid(king):
 			_detach_from_king()
 			return
@@ -641,6 +812,8 @@ func _decide() -> void:
 			carry_score *= 1.3
 		if goblin_type == GoblinType.ARCHER or goblin_type == GoblinType.DRUMMER:
 			carry_score *= 0.85
+		if policy_pref == "carry":
+			carry_score += 0.25
 		candidates.append({"action":"carry","score":carry_score,"reason":"carry_target"})
 		if carry_score > best_score:
 			best_score = carry_score
@@ -657,6 +830,8 @@ func _decide() -> void:
 		if not scared:
 			var dstone: float = global_position.distance_to(stone_node.global_position)
 			var stone_score: float = (1.0 - clampf(dstone / 350.0, 0.0, 1.0)) * 0.55
+			if policy_pref == "stone":
+				stone_score += 0.20
 			candidates.append({"action":"stone","score":stone_score,"reason":"gather_stone"})
 			if stone_score > best_score:
 				best_score = stone_score
@@ -679,6 +854,8 @@ func _decide() -> void:
 		# idle goblins may also grab food to be ready
 		if _free_for_self() and carry_motivation < 60.0:
 			food_seek = maxf(food_seek, (1.0 - clampf(dfood / 600.0, 0.0, 1.0)) * 0.35)
+		if policy_pref == "eat_food":
+			food_seek += 0.25
 		candidates.append({"action":"eat_food","score":food_seek,"reason":"food_or_motivation"})
 		if food_seek > best_score:
 			best_score = food_seek
@@ -696,6 +873,8 @@ func _decide() -> void:
 		if not _free_for_self() and gold_node != null and global_position.distance_to(gold_node.global_position) > 120.0:
 			score_gold2 *= 0.2
 		if personality == "greedy": score_gold2 *= 1.35
+		if policy_pref == "gold":
+			score_gold2 += 0.25
 		candidates.append({"action":"gold","score":score_gold2,"reason":"gold_nearby"})
 		if score_gold2 > best_score:
 			best_score = score_gold2; best_action = "gold"; _gather_target = gold_node
@@ -722,6 +901,8 @@ func _decide() -> void:
 		# don't wander into exploration when unsafe
 		if not _free_for_self() and dexp > 120.0:
 			explore_score *= 0.1
+		if policy_pref == "explore":
+			explore_score += 0.25
 		candidates.append({"action":"explore","score":explore_score,"reason":"explore_reward"})
 		if explore_score > best_score:
 			best_score = explore_score
@@ -744,6 +925,8 @@ func _decide() -> void:
 			# Ролевой вес: воины охотнее идут в бой, а не в переноску/сбор
 			if goblin_type == GoblinType.WARRIOR:
 				es *= 1.4
+			if policy_pref == "attack" or policy_pref == "defend_king":
+				es += 0.25
 			candidates.append({"action":"attack","score":es,"reason":"attack_plan","ratio":float(plan.get("ratio",0.0)),"required":float(plan.get("required",0.0))})
 			if es > best_score:
 				best_score = es
@@ -783,6 +966,8 @@ func _decide() -> void:
 		best_lair_plan = _best_lair_attack_plan()
 		if best_lair_plan.has("target") and best_lair_plan["target"] != null and not best_lair_plan.get("rejected", false):
 			var ls: float = float(best_lair_plan["score"]) + _bounty_bonus_for_target(best_lair_plan["target"])
+			if policy_pref == "attack_lair":
+				ls += 0.25
 			candidates.append({"action":"attack_lair","score":ls,"reason":"lair_bounty","ratio":float(best_lair_plan.get("ratio",0.0)),"required":float(best_lair_plan.get("required",0.0))})
 			if ls > best_score:
 				best_score = ls
@@ -835,6 +1020,9 @@ func _decide() -> void:
 			"hp_pct": float(hp) / float(maxi(1,max_hp)),
 			"danger_now": clampf(1.0 - (global_position.distance_to(_find_nearest_enemy().global_position) / 250.0), 0.0, 1.0) if _find_nearest_enemy() != null else 0.0,
 		}
+		if policy_pref != "":
+			extra["policy_action"] = policy_pref
+			extra["policy_path"] = policy_path_local
 		var all_slim: Array = []
 		for c in sorted_cands:
 			all_slim.append({"action": str(c.get("action","")), "score": float(c.get("score",0.0)), "reason": str(c.get("reason",""))})
@@ -857,6 +1045,7 @@ func _decide() -> void:
 		var dec_target: Variant = _attack_target if (best_action == "attack" or best_action == "attack_lair") else _gather_target
 		_record_decision(best_action, reason, best_score, dec_target, extra, alts)
 
+	_record_action_history(best_action)
 	match best_action:
 		"carry":
 			_cancel_roam()
@@ -995,6 +1184,7 @@ func _start_carry() -> void:
 func _start_flee() -> void:
 	if not alive or hp <= 0:
 		return
+	_record_action_history("flee")
 	_cancel_roam()
 	_clear_intents()
 	_detach_from_king()
@@ -1247,7 +1437,7 @@ func _on_arrived() -> void:
 			if taken_ok:
 				if world != null and world.has_method("add_gold"):
 					world.add_gold(gold_amount)
-				gain_exp(8)
+				gain_exp(10 if _has_talent("scout_keen_eye") else 8)
 				_stat("gold_picked")
 				_record_decision("pickup_gold", "gold_taken", float(gold_amount), _gather_target, {"gold": gold_amount, "stim_id": stim_id, "stim_uid": stim_uid})
 				if world != null and world.has_method("record_world_event"):
@@ -1265,6 +1455,19 @@ func _is_safe_enough() -> bool:
 	if enemy == null:
 		return true
 	return global_position.distance_to(enemy.global_position) > 140.0
+
+func _calc_outgoing_damage(target: Variant, base_dmg: int) -> int:
+	var dmg: float = float(base_dmg)
+	if _has_talent("warrior_hard_hit"):
+		dmg *= 1.20
+	if _has_talent("warrior_berserk") and float(hp) / float(maxi(1, max_hp)) < 0.40:
+		dmg *= 1.30
+	if _has_talent("warrior_crit") and randf() < 0.15:
+		dmg *= 2.0
+	if target != null and is_instance_valid(target) and not ("enemy_type" in target):
+		if _has_talent("siege_ram"):
+			dmg *= 1.25
+	return maxi(1, int(round(dmg)))
 
 func _do_attack(delta: float) -> void:
 	if _attack_target == null or not is_instance_valid(_attack_target):
@@ -1291,10 +1494,11 @@ func _do_attack(delta: float) -> void:
 			_combat_timer = 5.0
 			stones -= 1
 			if _attack_target.has_method("take_damage"):
-				_attack_target.take_damage(maxi(2, attack_damage), self)
+				var throw_dmg: int = _calc_outgoing_damage(_attack_target, maxi(2, attack_damage))
+				_attack_target.take_damage(throw_dmg, self)
 				if not ("is_camp_vermin" in _attack_target and bool(_attack_target.is_camp_vermin)):
 					gain_exp(1)
-				_record_decision("attack_hit", "throw_hit", float(maxi(2, attack_damage)), _attack_target, {"kind":"stone","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
+				_record_decision("attack_hit", "throw_hit", float(throw_dmg), _attack_target, {"kind":"stone","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
 		return
 	if d > attack_range:
 		target_pos = _attack_target.global_position
@@ -1306,15 +1510,19 @@ func _do_attack(delta: float) -> void:
 			_attack_cd = attack_cooldown
 			_combat_timer = 5.0
 			if _attack_target.has_method("take_damage"):
-				_attack_target.take_damage(attack_damage, self)
+				var melee_dmg: int = _calc_outgoing_damage(_attack_target, attack_damage)
+				_attack_target.take_damage(melee_dmg, self)
 				if not ("is_camp_vermin" in _attack_target and bool(_attack_target.is_camp_vermin)):
 					gain_exp(1) # small exp for using attack skill
-				_record_decision("attack_hit", "melee_hit", float(attack_damage), _attack_target, {"kind":"melee","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
+				_record_decision("attack_hit", "melee_hit", float(melee_dmg), _attack_target, {"kind":"melee","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
 
 func take_damage(amount: int, _attacker: Node = null) -> void:
 	if not alive:
 		return
-	var reduced: int = maxi(1, amount - armor)
+	var dmg_in: int = amount
+	if _has_talent("scout_shadow") and state == State.FLEEING:
+		dmg_in = int(ceil(float(dmg_in) * 0.80))
+	var reduced: int = maxi(1, dmg_in - (armor + armor_bonus))
 	hp -= reduced
 	_combat_timer = 5.0
 	if _attacker != null and is_instance_valid(_attacker) and ("enemy_type" in _attacker):
@@ -1584,6 +1792,8 @@ func _should_flee() -> bool:
 	elif personality == "coward":
 		flee_hp += 0.10
 		morale_flee += 0.10
+	if _has_talent("siege_unbreakable") and hp_ratio > 0.20 and state == State.ATTACKING and _attack_target != null and is_instance_valid(_attack_target) and not ("enemy_type" in _attack_target):
+		return false
 	return hp_ratio < flee_hp or _burst_damage >= float(max_hp) * FLEE_BURST_RATIO or _morale <= morale_flee
 
 func _danger_radius(e: Node) -> float:
@@ -1729,9 +1939,11 @@ func _power(att: Node, def: Node) -> float:
 	if "attack_cooldown" in att: att_cd = float(att.attack_cooldown)
 	if "hp" in att: att_hp = int(att.hp)
 	if "armor" in att: att_armor = int(att.armor)
+	if "armor_bonus" in att: att_armor += int(att.armor_bonus)
 	if "attack_range" in att: att_range = float(att.attack_range)
 	var def_armor: int = 0
 	if def != null and "armor" in def: def_armor = int(def.armor)
+	if def != null and "armor_bonus" in def: def_armor += int(def.armor_bonus)
 	var target_dist: float = 0.0
 	if def != null and is_instance_valid(def):
 		target_dist = att.global_position.distance_to(def.global_position)

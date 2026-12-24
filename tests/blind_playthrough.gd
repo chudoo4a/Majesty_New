@@ -81,14 +81,24 @@ func _init() -> void:
 	await process_frame
 	await process_frame
 	await process_frame
+	if _get_arg("policy-tree", "0") in ["1", "true", "yes"]:
+		main.policy_tree_enabled = true
 
-	# Калибруем time_scale, чтобы кадр шёл примерно как 1/60 игровой секунды.
-	var t0 := Time.get_ticks_usec()
-	await process_frame
-	await process_frame
-	var real_frame_s := float(Time.get_ticks_usec() - t0) / 2.0 / 1000000.0
-	if real_frame_s > 0.00001:
-		Engine.time_scale = clampf((1.0 / 60.0) / real_frame_s, 1.0, 60.0)
+	# При --fixed-fps 60 шаг фиксирован; иначе калибруем time_scale.
+	var fixed_fps: bool = false
+	for a in OS.get_cmdline_args():
+		if a == "--fixed-fps" or a.begins_with("--fixed-fps="):
+			fixed_fps = true
+			break
+	if fixed_fps:
+		Engine.time_scale = 1.0
+	else:
+		var t0 := Time.get_ticks_usec()
+		await process_frame
+		await process_frame
+		var real_frame_s := float(Time.get_ticks_usec() - t0) / 2.0 / 1000000.0
+		if real_frame_s > 0.00001:
+			Engine.time_scale = clampf((1.0 / 60.0) / real_frame_s, 1.0, 120.0)
 
 	goblins_spawned_total = main.get_goblins().size()
 	lairs_initial = main.get_lairs().size()

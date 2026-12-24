@@ -53,8 +53,8 @@ const BIOME_MOVE_MULT := {
 }
 const BIOME_CARRY_MULT := {
 	"meadow": 1.0,
-	"dark_forest": 0.85,
-	"bog": 0.55,
+	"dark_forest": 0.90,
+	"bog": 0.70,
 	"rocky_ridge": 0.80,
 	"old_road": 1.20,
 }

@@ -27,6 +27,8 @@ func _init() -> void:
 	_test_goblin_warrior_ai_assets()
 	_test_goblin_peon_ai_assets()
 	_test_map_and_blind_tools()
+	_test_p0_balance_and_talents()
+	_test_policy_tree()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
 	_test_enemy_multipliers_survive_levelup()
@@ -355,10 +357,95 @@ func _test_map_and_blind_tools() -> void:
 	var blind = load("res://tests/blind_playthrough.gd")
 	_assert(blind != null, "blind playthrough script loads")
 	_assert(FileAccess.file_exists("res://tests/blind_playthrough.gd"), "blind playthrough script exists")
+	var batch = load("res://tests/blind_batch.gd")
+	_assert(batch != null, "blind batch script loads")
+	_assert(FileAccess.file_exists("res://tests/blind_batch.gd"), "blind batch script exists")
+
+
+func _test_p0_balance_and_talents() -> void:
+	var M = load("res://scripts/map_generator.gd")
+	_assert(absf(float(M.BIOME_CARRY_MULT["bog"]) - 0.70) < 0.001, "P0: bog carry mult 0.70")
+	_assert(absf(float(M.BIOME_CARRY_MULT["dark_forest"]) - 0.90) < 0.001, "P0: dark forest carry mult 0.90")
+	var main_script = load("res://scripts/main.gd")
+	_assert(int(main_script.START_GOLD) == 30, "P0: start gold 30")
+	var G = load("res://scripts/goblin.gd")
+	_assert(absf(float(G.CARRY_DRAIN_PER_SEC) - 7.5) < 0.001, "P0: carry drain 7.5")
+	# Таланты: выбор ветки по истории действий, стоимость, эффект
+	var g = G.new()
+	g.alive = true
+	g.goblin_type = g.GoblinType.PEON
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	g.level = 3
+	g.action_history = {"attack": 10}
+	g.personal_gold = 10
+	var atk_before: int = g._calc_outgoing_damage(null, 10)
+	_assert(g._maybe_pick_talent() == true, "talent picked at level 3 with enough gold")
+	_assert(g.talent_branch == "warrior", "talent branch selected by action history")
+	_assert(g.talents.has("warrior_hard_hit"), "warrior tier 1 talent added")
+	_assert(g.personal_gold == 5, "talent cost deducted from personal gold")
+	_assert(g._calc_outgoing_damage(null, 10) == 12 and atk_before == 10, "warrior hard hit gives +20% damage")
+	# Не хватает золота — талант не берётся
+	var g2 = G.new()
+	g2.alive = true
+	g2.level = 3
+	g2.personal_gold = 0
+	g2.action_history = {"carry": 10}
+	_assert(g2._maybe_pick_talent() == false, "talent not picked without enough gold")
+	g2.personal_gold = 5
+	_assert(g2._maybe_pick_talent() == true and g2.talent_branch == "carrier", "carrier branch picked by carry history")
+	# Ветка сохраняется на следующих тирах
+	g2.action_history = {"attack": 100}
+	_assert(g2._pick_talent_branch() == "carrier", "chosen talent branch persists")
+	# Эффекты талантов
+	var g3 = G.new()
+	g3.alive = true
+	g3.goblin_type = g3.GoblinType.PEON
+	g3._apply_type_base_stats()
+	g3._recalc_stats()
+	var hp0: int = g3.max_hp
+	g3.talents.append("survivor_tough_skin")
+	g3._recalc_stats()
+	_assert(g3.max_hp == hp0 + 10 and g3.armor_bonus == 1, "survivor tough skin gives +10 HP and +1 armor")
+	g3.talents.append("scout_keen_eye")
+	g3.personal_gold = 0
+	g3.exp_points = 0
+	g3.exp_to_next = 9999
+	g3.receive_bounty_reward(7, 14, "explore")
+	_assert(g3.personal_gold == 9, "scout keen eye gives +25% explore gold")
+	g3.talents.clear()
+	g3.talents.append("siege_ram")
+	var dummy := Node2D.new()
+	_assert(g3._calc_outgoing_damage(dummy, 10) == 13, "siege ram gives +25% damage to lairs")
+	dummy.free()
+	g.free(); g2.free(); g3.free()
+
+
+func _test_policy_tree() -> void:
+	var PT = load("res://scripts/policy_tree.gd")
+	_assert(PT != null, "policy tree script loads")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.2}).get("action", "") == "flee", "policy: low hp -> flee")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.4, "nearest_enemy_dist": 100.0, "allies_nearby": 0}).get("action", "") == "flee", "policy: hurt + enemy close + alone -> flee")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.4, "nearest_enemy_dist": 100.0, "allies_nearby": 3, "enemy_power_ratio": 1.0}).get("action", "") == "attack", "policy: hurt + enemy close + allies -> attack")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "king_under_attack": true}).get("action", "") == "defend_king", "policy: king under attack -> defend_king")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "carry_need": 0.5, "motivation": 0.8}).get("action", "") == "carry", "policy: carry need -> carry")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "has_lair_bounty": true, "enemy_power_ratio": 1.0}).get("action", "") == "attack_lair", "policy: lair bounty -> attack_lair")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "motivation": 0.1, "food_dist": 100.0}).get("action", "") == "eat_food", "policy: low motivation + food -> eat_food")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "gold_dist": 100.0}).get("action", "") == "gold", "policy: gold nearby -> gold")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "explore_dist": 200.0}).get("action", "") == "explore", "policy: explore nearby -> explore")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "stone_dist": 100.0, "stones": 0}).get("action", "") == "stone", "policy: stone nearby -> stone")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9}).get("action", "") == "wander", "policy: default -> wander")
+	var G = load("res://scripts/goblin.gd")
+	var g = G.new()
+	g.alive = true
+	g.hp = 10
+	g.max_hp = 100
+	_assert(PT.evaluate(g).get("action", "") == "flee", "policy: evaluate() on goblin works (low hp -> flee)")
+	g.free()
 
 
 func _test_all_scripts_load() -> void:
-	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd"]:
+	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "policy_tree.gd"]:
 		var sc: Variant = load("res://scripts/" + f)
 		_assert(sc != null, "script loads: " + f)
 

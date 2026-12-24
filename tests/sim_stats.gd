@@ -41,19 +41,31 @@ func _init() -> void:
 		quit(1)
 		return
 	var main = packed.instantiate()
+	main.start_seed = sim_seed
 	root.add_child(main)
 	await process_frame
 	await process_frame
 
-	#Headless can run far faster than 60 FPS; calibrate time_scale so game delta tracks sim elapsed 1:1
-	var t0 := Time.get_ticks_usec()
-	await process_frame
-	await process_frame
-	var real_frame_s := float(Time.get_ticks_usec() - t0) / 2.0 / 1000000.0
-	if real_frame_s > 0.00001:
-		Engine.time_scale = clampf((1.0 / 60.0) / real_frame_s, 1.0, 120.0)
+	#Headless can run far faster than 60 FPS; calibrate time_scale so game delta tracks sim elapsed 1:1.
+	# При --fixed-fps 60 шаг уже фиксирован — калибровка не нужна.
+	var fixed_fps: bool = false
+	for a in OS.get_cmdline_args():
+		if a == "--fixed-fps" or a.begins_with("--fixed-fps="):
+			fixed_fps = true
+			break
+	if fixed_fps:
+		Engine.time_scale = 1.0
+	else:
+		var t0 := Time.get_ticks_usec()
+		await process_frame
+		await process_frame
+		var real_frame_s := float(Time.get_ticks_usec() - t0) / 2.0 / 1000000.0
+		if real_frame_s > 0.00001:
+			Engine.time_scale = clampf((1.0 / 60.0) / real_frame_s, 1.0, 120.0)
 
 	# setup scenario
+	if _get_arg("policy-tree", "0") in ["1", "true", "yes"]:
+		main.policy_tree_enabled = true
 	_apply_scenario(main)
 	if main.has_method("record_world_event"):
 		main.record_world_event("sim_start", {"scenario": scenario, "seed": sim_seed, "seconds": sim_seconds})
@@ -201,8 +213,9 @@ func _print_report(main: Node, elapsed: float) -> void:
 	var goblin_rows: Array = []
 	for g in main.get_goblins():
 		if not is_instance_valid(g): continue
-		print("  %s lvl=%d hp=%d/%d motiv=%.0f gold=%d state=%s" % [
-			str(g.goblin_name), int(g.level), int(g.hp), int(g.max_hp), float(g.carry_motivation), int(g.personal_gold), str(g.state)
+		print("  %s lvl=%d hp=%d/%d motiv=%.0f gold=%d state=%s talents=%d(%s)" % [
+			str(g.goblin_name), int(g.level), int(g.hp), int(g.max_hp), float(g.carry_motivation), int(g.personal_gold), str(g.state),
+			g.talents.size() if "talents" in g else 0, str(g.talent_branch) if "talent_branch" in g else ""
 		])
 		goblin_rows.append({
 			"name": str(g.goblin_name),
@@ -212,6 +225,8 @@ func _print_report(main: Node, elapsed: float) -> void:
 			"motivation": float(g.carry_motivation),
 			"personal_gold": int(g.personal_gold),
 			"state": str(g.state),
+			"talents": g.talents.size() if "talents" in g else 0,
+			"talent_branch": str(g.talent_branch) if "talent_branch" in g else "",
 		})
 	var decisions: Array = []
 	if "decision_log" in main:

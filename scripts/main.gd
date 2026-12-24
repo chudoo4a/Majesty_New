@@ -27,6 +27,7 @@ var camera: Camera2D
 var hud: CanvasLayer
 var info_label: Label
 var debug_draw: bool = true
+var policy_tree_enabled: bool = false # гибрид policy tree + Utility AI (см. scripts/policy_tree.gd)
 
 var goblins: Array = []
 var stimuli: Array = []
@@ -47,7 +48,8 @@ var goblin_spawn_costs: Dictionary = {
 var _camp_anchor_pos: Vector2 = Vector2.ZERO
 var _camp_distance_ref: float = 0.0
 const BASE_GLOBAL_AUTO_ENEMY_CAP: int = 48
-var gold: int = 20
+const START_GOLD: int = 30
+var gold: int = START_GOLD
 var _stim_id_seq: int = 1
 # World pressure (gradual difficulty, no hard timer)
 var world_pressure_level: int = 0
@@ -56,6 +58,7 @@ var _pressure_interval: float = 45.0
 var _distance_progress: float = 0.0
 var _last_king_pos: Vector2 = Vector2.ZERO
 var _ui_refresh_timer: float = 0.0
+var _cleanup_timer: float = 0.0
 var selected_goblin: Node = null
 var goblin_info_label: Label = null
 var poi_spawn_mode: String = "" # "rat_nest", "brute_den", "bandit_camp" or ""
@@ -187,6 +190,7 @@ func get_ai_config() -> Dictionary:
 		"lairs": Lair.get_config_all(),
 		"camp": Camp.get_config_all(),
 		"global_auto_enemy_cap": global_auto_enemy_cap(),
+		"policy_tree_enabled": policy_tree_enabled,
 		"pressure_interval_base": _pressure_interval,
 	}
 
@@ -371,33 +375,43 @@ func _spawn_initial_enemies() -> void:
 	_clear_poi_markers()
 	_clear_lairs()
 	_clear_camp()
-	# Поселения распределены вдоль маршрута; на выросшей карте их становится больше
+	# Поселения распределены вдоль маршрута; на выросшей карте их становится больше.
+	# Часть логов уводим вбок от прямого коридора, чтобы они были контентом для разведки,
+	# а не обязательным «коридором смерти» на пути носилок.
 	var types: Array[String] = ["rat_nest", "bandit_camp", "brute_den"]
-	var count: int = mini(12, 6 + int(round((_world_scale() - 1.0) * 6.0)))
+	var count: int = mini(10, 5 + int(round((_world_scale() - 1.0) * 5.0)))
 	for i in range(count):
-		var t: float = 0.24 + 0.62 * (float(i) / float(maxi(1, count - 1)))
-		var p: Vector2 = _find_poi_spot(t)
+		var t: float = 0.22 + 0.66 * (float(i) / float(maxi(1, count - 1)))
+		var p: Vector2 = _find_poi_spot(t, i)
 		if p != Vector2.ZERO:
 			_place_poi(types[i % types.size()], p)
 	_spawn_biome_inhabitants()
 	_spawn_biome_resources()
 
-func _find_poi_spot(t: float) -> Vector2:
+func _find_poi_spot(t: float, index: int = 0) -> Vector2:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = map.map_seed + int(t * 1000)
+	rng.seed = map.map_seed + int(t * 1000) + index * 131
 	var sc := _world_scale()
 	var start_w: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size/2.0,tile_size/2.0)
 	var finish_w: Vector2 = map.grid_to_world(map.finish_cell) + Vector2(tile_size/2.0,tile_size/2.0)
-	for attempt in range(120):
+	var route_dir: Vector2 = (finish_w - start_w).normalized()
+	var perp: Vector2 = Vector2(-route_dir.y, route_dir.x)
+	var side: float = 1.0 if (index % 2 == 0) else -1.0
+	for attempt in range(140):
 		var base: Vector2 = map.grid_to_world(map.start_cell).lerp(map.grid_to_world(map.finish_cell), t)
-		var off: Vector2 = Vector2(rng.randf_range(-300 * sc, 300 * sc), rng.randf_range(-300 * sc, 300 * sc))
+		var off: Vector2
+		if attempt < 90:
+			# Вбок от маршрута: логова стоят по обе стороны, а не все на линии движения короля.
+			off = perp * side * rng.randf_range(220.0 * sc, 440.0 * sc) + route_dir * rng.randf_range(-140.0 * sc, 140.0 * sc)
+		else:
+			off = Vector2(rng.randf_range(-320.0 * sc, 320.0 * sc), rng.randf_range(-320.0 * sc, 320.0 * sc))
 		var pos: Vector2 = _snap_world_pos(base + off)
-		if pos.distance_to(start_w) < 160 * sc:
+		if pos.distance_to(start_w) < 170 * sc:
 			continue
-		if pos.distance_to(finish_w) < 160 * sc:
+		if pos.distance_to(finish_w) < 170 * sc:
 			continue
 		# Не ставим логова слишком близко друг к другу (смягчаем радиус к концу попыток).
-		var min_sep: float = (220.0 if attempt < 80 else 140.0) * sc
+		var min_sep: float = (230.0 if attempt < 100 else 140.0) * sc
 		var too_close := false
 		for l: Variant in lairs:
 			if is_instance_valid(l) and pos.distance_to(l.global_position) < min_sep:
@@ -944,7 +958,7 @@ func _regenerate() -> void:
 		var sp := status_label.get_parent().get_parent() as CanvasItem
 		if sp: sp.visible = false
 	hud_note = ""; hud_note_timer = 0.0
-	gold = 20
+	gold = START_GOLD
 	owned_king_upgrades.clear()
 	upgrades_open = false
 	if upgrades_panel != null:
@@ -978,7 +992,10 @@ func _regenerate() -> void:
 
 func _process(delta: float) -> void:
 	_handle_camera_pan(delta)
-	_cleanup_arrays()
+	_cleanup_timer -= delta
+	if _cleanup_timer <= 0.0:
+		_cleanup_timer = 1.0
+		_cleanup_arrays()
 	_update_stim_cooldowns(delta)
 	if hud_note_timer > 0.0:
 		hud_note_timer -= delta
@@ -1621,10 +1638,14 @@ func _update_goblin_info() -> void:
 	var status_extra := ""
 	if "slow_timer" in g and float(g.slow_timer) > 0.0:
 		status_extra = "\nСтатус: ЗАМЕДЛЕН (%.1fс)" % float(g.slow_timer)
-	goblin_info_label.text = "%s — %s (ур.%d) [%s]\nHP: %d/%d  СИЛ:%d ЛОВ:%d БРОН:%d\nОпыт: %d/%d  Урон:%d  Скор:%d\nМотивация:%d  Камни:%d  Кошелёк:%dg%s\nДействие: %s\nПричина: %s\nЦель: %s\nВарианты: %s" % [
-		str(g.goblin_name), role, g.level, pers_ru, g.hp, g.max_hp, g.strength, g.agility, g.armor,
+	var talents_txt: String = str(g._talent_names_ru()) if g.has_method("_talent_names_ru") else "нет"
+	if policy_tree_enabled and "policy_path" in g and str(g.policy_path) != "":
+		status_extra += "\nПолитика: " + str(g.policy_path)
+	var eff_armor: int = int(g.armor) + int(g.armor_bonus) if "armor_bonus" in g else int(g.armor)
+	goblin_info_label.text = "%s — %s (ур.%d) [%s]\nHP: %d/%d  СИЛ:%d ЛОВ:%d БРОН:%d\nОпыт: %d/%d  Урон:%d  Скор:%d\nМотивация:%d  Камни:%d  Кошелёк:%dg%s\nТаланты: %s\nДействие: %s\nПричина: %s\nЦель: %s\nВарианты: %s" % [
+		str(g.goblin_name), role, g.level, pers_ru, g.hp, g.max_hp, g.strength, g.agility, eff_armor,
 		g.exp_points, g.exp_to_next, g.attack_damage, int(g.move_speed),
-		int(g.carry_motivation), g.stones, pg, status_extra,
+		int(g.carry_motivation), g.stones, pg, status_extra, talents_txt,
 		why, why_reason, why_target, why_cands
 	]
 	if panel: panel.visible = true
