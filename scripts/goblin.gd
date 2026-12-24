@@ -107,12 +107,11 @@ var slow_mult: float = 1.0
 var camp_heal_stop: float = 0.45 # индивидуальный порог лечения в палатке (0.30..0.55)
 var camp_heal_acc: float = 0.0   # дробный аккумулятор лечения
 
-# --- Спрайт-лист простого гоблина (peon) ---
-const PEON_SHEET_PATH := "res://assets/sprites/goblin_peon_sheet_v1.png"
-const PEON_SHEET_COLS := 4
-const PEON_SHEET_ROWS := 8
-const PEON_SPRITE_SCALE := 0.55
-var _peon_tex: Texture2D = null
+# --- Спрайт-листы гоблинов (все 6 типов, 4 направления x 8 действий) ---
+const GOBLIN_SPRITE_COLS := 4
+const GOBLIN_SPRITE_ROWS := 8
+const GOBLIN_SPRITE_SCALE := 0.55
+var _sprite_tex: Texture2D = null
 var _facing_vec: Vector2 = Vector2(0, 1)
 
 func setup(_map: Node, _king: Node, _world: Node) -> void:
@@ -126,22 +125,34 @@ func setup(_map: Node, _king: Node, _world: Node) -> void:
 	camp_heal_acc = 0.0
 	if goblin_type == GoblinType.DRUMMER:
 		stones = 5
-	if goblin_type == GoblinType.PEON:
-		_peon_tex = _load_peon_texture()
+	_sprite_tex = _load_sprite_texture()
+	if _sprite_tex != null:
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_pick_wander_target()
 
-func _load_peon_texture() -> Texture2D:
-	if ResourceLoader.exists(PEON_SHEET_PATH):
-		var res: Resource = load(PEON_SHEET_PATH)
+func _goblin_sheet_id() -> String:
+	match goblin_type:
+		GoblinType.PEON: return "goblin_peon"
+		GoblinType.CARRIER: return "goblin_carrier"
+		GoblinType.WARRIOR: return "goblin_warrior"
+		GoblinType.GATHERER: return "goblin_gatherer"
+		GoblinType.ARCHER: return "goblin_archer"
+		GoblinType.DRUMMER: return "goblin_drummer"
+	return "goblin_peon"
+
+func _load_sprite_texture() -> Texture2D:
+	var cid: String = _goblin_sheet_id()
+	var path: String = "res://assets/sprites/%s/%s_sheet.png" % [cid, cid]
+	if ResourceLoader.exists(path):
+		var res: Resource = load(path)
 		if res is Texture2D:
 			return res as Texture2D
 	var img := Image.new()
-	if img.load(ProjectSettings.globalize_path(PEON_SHEET_PATH)) == OK:
+	if img.load(ProjectSettings.globalize_path(path)) == OK:
 		return ImageTexture.create_from_image(img)
 	return null
 
-func _peon_dir_col(dirv: Vector2) -> int:
+func _sprite_dir_col(dirv: Vector2) -> int:
 	# Колонки листа: 0=вниз, 1=влево, 2=вправо, 3=вверх
 	if dirv.length_squared() < 0.0001:
 		return 0
@@ -149,7 +160,7 @@ func _peon_dir_col(dirv: Vector2) -> int:
 		return 1 if dirv.x < 0.0 else 2
 	return 0 if dirv.y >= 0.0 else 3
 
-func _peon_action_row(is_moving: bool, is_attacking: bool) -> int:
+func _sprite_action_row(is_moving: bool, is_attacking: bool) -> int:
 	# Ряды листа: 0 idle, 1 walk, 2 carry, 3 melee, 4 throw, 5 gather, 6 flee, 7 rest
 	match state:
 		State.CARRYING:
@@ -173,8 +184,8 @@ func _peon_action_row(is_moving: bool, is_attacking: bool) -> int:
 		_:
 			return 0
 
-func _draw_peon_sprite(is_moving: bool, is_attacking: bool, bob: float) -> bool:
-	if _peon_tex == null:
+func _draw_goblin_sprite(is_moving: bool, is_attacking: bool, bob: float) -> bool:
+	if _sprite_tex == null:
 		return false
 	var dirv: Vector2 = _facing_vec
 	if is_attacking and _attack_target != null and is_instance_valid(_attack_target):
@@ -183,19 +194,19 @@ func _draw_peon_sprite(is_moving: bool, is_attacking: bool, bob: float) -> bool:
 		dirv = _gather_target.global_position - global_position
 	elif is_moving and path_index < path.size():
 		dirv = path[path_index] - global_position
-	var col: int = _peon_dir_col(dirv)
-	var row: int = _peon_action_row(is_moving, is_attacking)
-	var cw: float = float(_peon_tex.get_width()) / float(PEON_SHEET_COLS)
-	var ch: float = float(_peon_tex.get_height()) / float(PEON_SHEET_ROWS)
+	var col: int = _sprite_dir_col(dirv)
+	var row: int = _sprite_action_row(is_moving, is_attacking)
+	var cw: float = float(_sprite_tex.get_width()) / float(GOBLIN_SPRITE_COLS)
+	var ch: float = float(_sprite_tex.get_height()) / float(GOBLIN_SPRITE_ROWS)
 	var src := Rect2(cw * float(col), ch * float(row), cw, ch)
 	# Точка опоры: ступни персонажа в клетке (x=32, y=57 из 64)
 	var pivot := Vector2(cw * 0.5, ch * 0.89)
 	var feet := Vector2(0.0, 6.0)
-	var scale_v := PEON_SPRITE_SCALE
+	var scale_v := GOBLIN_SPRITE_SCALE
 	# Лёгкий шаг при движении, чтобы спрайт не выглядел статичным
 	var bob_off := Vector2(0.0, -absf(sin(_bob_t * 10.0)) * 1.5) if is_moving else Vector2(0.0, bob * 0.3)
 	var dst_pos := feet + bob_off - pivot * scale_v
-	draw_texture_rect_region(_peon_tex, Rect2(dst_pos, Vector2(cw, ch) * scale_v), src, Color(1, 1, 1, 1))
+	draw_texture_rect_region(_sprite_tex, Rect2(dst_pos, Vector2(cw, ch) * scale_v), src, Color(1, 1, 1, 1))
 	return true
 
 func _apply_type_base_stats() -> void:
@@ -1861,10 +1872,8 @@ func _draw() -> void:
 	# shadow
 	draw_circle(Vector2(0, 6), 6, Color(0, 0, 0, 0.18))
 
-	var drew_peon_sprite: bool = false
-	if goblin_type == GoblinType.PEON:
-		drew_peon_sprite = _draw_peon_sprite(is_moving, is_attacking, bob)
-	if not drew_peon_sprite:
+	var drew_sprite: bool = _draw_goblin_sprite(is_moving, is_attacking, bob)
+	if not drew_sprite:
 		# legs/feet when moving
 		if is_moving:
 			draw_line(Vector2(-3, 2 + bob), Vector2(-5 + step, 7), Color(0.25,0.2,0.15), 2.0)

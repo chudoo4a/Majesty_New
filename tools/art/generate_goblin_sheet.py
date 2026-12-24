@@ -441,13 +441,13 @@ def make_cell(action, facing):
 
 def main():
     root = Path(__file__).resolve().parents[2]
-    out_dir = root / "assets" / "sprites"
+    out_dir = root / "assets" / "sprites" / "goblin_peon"
     out_dir.mkdir(parents=True, exist_ok=True)
     sheet = Image.new("RGBA", (CELL * len(COLS), CELL * len(ROWS)), (0, 0, 0, 0))
     for r, action in enumerate(ROWS):
         for c, facing in enumerate(COLS):
             sheet.paste(make_cell(action, facing), (c * CELL, r * CELL))
-    path = out_dir / "goblin_peon_sheet_v1.png"
+    path = out_dir / "goblin_peon_sheet.png"
     sheet.save(path)
     meta = {
         "name": "goblin_peon_sheet_v1",
@@ -460,7 +460,7 @@ def main():
         "transparent": True,
         "order": "row-major, column = facing, row = action",
     }
-    (out_dir / "goblin_peon_sheet_v1.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out_dir / "goblin_peon_sheet.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     # preview with grid and labels on dark background
     scale = 2
     pw = CELL * len(COLS) * scale + 80
@@ -493,9 +493,9 @@ def main():
     for r in range(len(ROWS) + 1):
         y = 30 + r * CELL * scale
         pd.line((70, y, 70 + len(COLS) * CELL * scale, y), fill=(70, 86, 72, 255), width=1)
-    prev.convert("RGB").save(out_dir / "goblin_peon_sheet_v1_preview.png")
+    prev.convert("RGB").save(out_dir / "goblin_peon_preview.png")
     print("saved", path, sheet.size)
-    print("saved preview", out_dir / "goblin_peon_sheet_v1_preview.png", prev.size)
+    print("saved preview", out_dir / "goblin_peon_preview.png", prev.size)
 
 if __name__ == "__main__":
     main()

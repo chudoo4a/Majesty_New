@@ -61,6 +61,10 @@ var _retreat_cd: float = 0.0
 var _xp_timer: float = 0.0
 var is_camp_vermin: bool = false # крыса стоянки: 0 зол. / 1 опыт (анти-AFK)
 var camp_id: int = -1
+var _sprite_tex: Texture2D = null
+var _facing_vec: Vector2 = Vector2(0, 1)
+const ENEMY_SPRITE_COLS := 4
+const ENEMY_SPRITE_ROWS := 8
 
 func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, patrol: Array[Vector2] = []) -> void:
 	map = _map
@@ -70,7 +74,94 @@ func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, 
 	patrol_points = patrol
 	_apply_type_stats()
 	hp = max_hp
+	_sprite_tex = _load_sprite_texture()
+	if _sprite_tex != null:
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_enter_state(_default_idle_state())
+
+func _enemy_sheet_id() -> String:
+	match enemy_type:
+		EnemyType.RAT: return "enemy_rat"
+		EnemyType.ARCHER: return "enemy_archer"
+		EnemyType.BRUTE: return "enemy_brute"
+		EnemyType.WILD_BOAR: return "enemy_wild_boar"
+		EnemyType.FOREST_SPIDER: return "enemy_forest_spider"
+		EnemyType.ROAD_RAIDER: return "enemy_road_raider"
+	return "enemy_rat"
+
+func _load_sprite_texture() -> Texture2D:
+	var cid: String = _enemy_sheet_id()
+	var path: String = "res://assets/sprites/%s/%s_sheet.png" % [cid, cid]
+	if ResourceLoader.exists(path):
+		var res: Resource = load(path)
+		if res is Texture2D:
+			return res as Texture2D
+	var img := Image.new()
+	if img.load(ProjectSettings.globalize_path(path)) == OK:
+		return ImageTexture.create_from_image(img)
+	return null
+
+func _sprite_dir_col(dirv: Vector2) -> int:
+	if dirv.length_squared() < 0.0001:
+		return 0
+	if absf(dirv.x) >= absf(dirv.y):
+		return 1 if dirv.x < 0.0 else 2
+	return 0 if dirv.y >= 0.0 else 3
+
+func _sprite_action_row() -> int:
+	# Ряды листа врагов: 0 idle, 1 move, 2 run, 3 attack, 4 shot, 5 sniff, 6 flee, 7 rest
+	match state:
+		EnemyState.SLEEP:
+			return 7
+		EnemyState.RETREAT:
+			return 6
+		EnemyState.CHASE:
+			if _target != null and is_instance_valid(_target):
+				var d: float = global_position.distance_to(_target.global_position)
+				if d <= attack_range + 16.0:
+					if (enemy_type == EnemyType.ARCHER or enemy_type == EnemyType.ROAD_RAIDER) and d > 42.0:
+						return 4
+					return 3
+			return 1
+		EnemyState.WANDER_HOME, EnemyState.PATROL, EnemyState.RETURN_HOME, EnemyState.ROAM, EnemyState.ALERT:
+			return 1
+		_:
+			return 0
+
+func _shadow_radius() -> float:
+	match enemy_type:
+		EnemyType.RAT: return 5.0
+		EnemyType.BRUTE: return 10.0
+		EnemyType.WILD_BOAR: return 8.0
+		EnemyType.FOREST_SPIDER: return 7.0
+		_: return 6.0
+
+func _sprite_scale() -> float:
+	match enemy_type:
+		EnemyType.FOREST_SPIDER: return 0.52
+		_: return 0.55
+
+func _draw_enemy_sprite(bob: float) -> bool:
+	if _sprite_tex == null:
+		return false
+	var dirv: Vector2 = _facing_vec
+	if state == EnemyState.CHASE and _target != null and is_instance_valid(_target):
+		dirv = _target.global_position - global_position
+	elif path_index < path.size():
+		dirv = path[path_index] - global_position
+	var col: int = _sprite_dir_col(dirv)
+	var row: int = _sprite_action_row()
+	var cw: float = float(_sprite_tex.get_width()) / float(ENEMY_SPRITE_COLS)
+	var ch: float = float(_sprite_tex.get_height()) / float(ENEMY_SPRITE_ROWS)
+	var src := Rect2(cw * float(col), ch * float(row), cw, ch)
+	var pivot := Vector2(cw * 0.5, ch * 0.89)
+	var feet := Vector2(0.0, 5.0)
+	var s: float = _sprite_scale()
+	var moving_row: bool = row in [1, 2, 6]
+	var bob_off := Vector2(0.0, -absf(sin(_bob_t * 8.0)) * 1.5) if moving_row else Vector2(0.0, bob * 0.25)
+	var dst_pos := feet + bob_off - pivot * s
+	draw_texture_rect_region(_sprite_tex, Rect2(dst_pos, Vector2(cw, ch) * s), src, Color(1, 1, 1, 1))
+	return true
 
 func _default_idle_state() -> EnemyState:
 	match enemy_type:
@@ -477,9 +568,13 @@ func _move_along_path(delta: float) -> void:
 	var step: float = move_speed * biome_mult * delta
 	if dist <= step:
 		global_position = next
+		if to_next.length_squared() > 0.0001:
+			_facing_vec = to_next.normalized()
 		path_index += 1
 	else:
-		global_position += to_next.normalized() * step
+		var move_dir: Vector2 = to_next.normalized()
+		_facing_vec = move_dir
+		global_position += move_dir * step
 
 func _arrived_path_end() -> bool:
 	return path_index >= path.size()
@@ -613,57 +708,61 @@ func _draw() -> void:
 			var f_dbg := ThemeDB.fallback_font
 			if f_dbg != null:
 				draw_string(f_dbg, Vector2(-14, -20), "L%d:%s lv%d" % [lair_id, role.substr(0, 3), level], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1.0,0.8,0.5,0.8))
-	match enemy_type:
-		EnemyType.RAT:
-			draw_circle(Vector2(0, 4), 6, Color(0,0,0,0.15))
-			draw_circle(Vector2(0, 0 + bob), 6, Color(0.45, 0.35, 0.35))
-			draw_circle(Vector2(6, -1 + bob), 3, Color(0.5, 0.4, 0.4))
-			draw_circle(Vector2(-4, -4 + bob), 2, Color(0.55, 0.4, 0.4))
-			draw_circle(Vector2(4, -4 + bob), 2, Color(0.55, 0.4, 0.4))
-			draw_circle(Vector2(1, -1 + bob), 1, Color(1,0.2,0.2))
-		EnemyType.ARCHER:
-			draw_circle(Vector2(0, 5), 6, Color(0,0,0,0.15))
-			draw_circle(Vector2(0, 0 + bob), 7, Color(0.5, 0.45, 0.25))
-			draw_circle(Vector2(0, -9 + bob), 4, Color(0.75, 0.6, 0.45))
-			var aim := 2.0 if is_alert else 0.0
-			draw_arc(Vector2(7, -2 + bob), 7, -1.2 + aim*0.05, 1.2 + aim*0.05, 10, Color(0.6, 0.35, 0.15), 2.0)
-			draw_line(Vector2(7, -9 + bob), Vector2(7, 5 + bob), Color(0.9,0.9,0.85), 1.0)
-		EnemyType.BRUTE:
-			draw_circle(Vector2(0, 6), 9, Color(0,0,0,0.18))
-			draw_circle(Vector2(0, -1 + bob), 10, Color(0.45, 0.25, 0.25))
-			draw_circle(Vector2(0, -13 + bob), 6, Color(0.55, 0.35, 0.3))
-			draw_line(Vector2(-4,-17+bob), Vector2(-8,-24+bob), Color(0.9,0.85,0.7), 2.0)
-			draw_line(Vector2(4,-17+bob), Vector2(8,-24+bob), Color(0.9,0.85,0.7), 2.0)
-			draw_line(Vector2(10, 4+bob), Vector2(14, -14+bob), Color(0.45,0.3,0.15), 3.0)
-			draw_circle(Vector2(14, -15+bob), 4, Color(0.4,0.3,0.25))
-			if state == EnemyState.SLEEP:
-				var fontz := ThemeDB.fallback_font
-				if fontz != null:
-					draw_string(fontz, Vector2(8, -20), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.9,0.9,1.0,0.8))
-		EnemyType.WILD_BOAR:
-			draw_circle(Vector2(0, 4+bob), 8, Color(0,0,0,0.15))
-			draw_rect(Rect2(-10, -4 + bob, 20, 10), Color(0.35,0.25,0.2))
-			draw_circle(Vector2(8, -1 + bob), 4, Color(0.45,0.34,0.28))
-			draw_line(Vector2(11, -2+bob), Vector2(15, -4+bob), Color(0.9,0.9,0.85), 1.5)
-			draw_line(Vector2(11, 2+bob), Vector2(15, 4+bob), Color(0.9,0.9,0.85), 1.5)
-			if not provoked:
-				draw_circle(Vector2(0, -14+bob), 2.0, Color(0.5,0.9,0.4,0.7))
-		EnemyType.FOREST_SPIDER:
-			draw_circle(Vector2(0, 2+bob), 6, Color(0.18,0.16,0.18))
-			draw_circle(Vector2(0, -4+bob), 4, Color(0.25,0.2,0.25))
-			for i in range(4):
-				var sx := -8 + i*5
-				draw_line(Vector2(sx, 2+bob), Vector2(sx-3, 8+bob), Color(0.2,0.18,0.2), 1.2)
-				draw_line(Vector2(sx, 2+bob), Vector2(sx+3, 8+bob), Color(0.2,0.18,0.2), 1.2)
-			draw_circle(Vector2(-2, -5+bob), 1, Color(0.8,0.2,0.2))
-			draw_circle(Vector2(2, -5+bob), 1, Color(0.8,0.2,0.2))
-		EnemyType.ROAD_RAIDER:
-			draw_circle(Vector2(0, 5), 6, Color(0,0,0,0.15))
-			draw_circle(Vector2(0, 0 + bob), 7, Color(0.45, 0.4, 0.35))
-			draw_circle(Vector2(0, -9 + bob), 4, Color(0.7, 0.55, 0.4))
-			draw_line(Vector2(-8,-2+bob), Vector2(-12,-10+bob), Color(0.5,0.35,0.2), 2.0)
-			draw_line(Vector2(8,-2+bob), Vector2(12,-10+bob), Color(0.5,0.35,0.2), 2.0)
-			draw_arc(Vector2(7, -2 + bob), 7, -1.2, 1.2, 10, Color(0.55, 0.35, 0.18), 2.0)
+	if _sprite_tex != null:
+		draw_circle(Vector2(0, 4), _shadow_radius(), Color(0, 0, 0, 0.16))
+		_draw_enemy_sprite(bob)
+	else:
+		match enemy_type:
+			EnemyType.RAT:
+				draw_circle(Vector2(0, 4), 6, Color(0,0,0,0.15))
+				draw_circle(Vector2(0, 0 + bob), 6, Color(0.45, 0.35, 0.35))
+				draw_circle(Vector2(6, -1 + bob), 3, Color(0.5, 0.4, 0.4))
+				draw_circle(Vector2(-4, -4 + bob), 2, Color(0.55, 0.4, 0.4))
+				draw_circle(Vector2(4, -4 + bob), 2, Color(0.55, 0.4, 0.4))
+				draw_circle(Vector2(1, -1 + bob), 1, Color(1,0.2,0.2))
+			EnemyType.ARCHER:
+				draw_circle(Vector2(0, 5), 6, Color(0,0,0,0.15))
+				draw_circle(Vector2(0, 0 + bob), 7, Color(0.5, 0.45, 0.25))
+				draw_circle(Vector2(0, -9 + bob), 4, Color(0.75, 0.6, 0.45))
+				var aim := 2.0 if is_alert else 0.0
+				draw_arc(Vector2(7, -2 + bob), 7, -1.2 + aim*0.05, 1.2 + aim*0.05, 10, Color(0.6, 0.35, 0.15), 2.0)
+				draw_line(Vector2(7, -9 + bob), Vector2(7, 5 + bob), Color(0.9,0.9,0.85), 1.0)
+			EnemyType.BRUTE:
+				draw_circle(Vector2(0, 6), 9, Color(0,0,0,0.18))
+				draw_circle(Vector2(0, -1 + bob), 10, Color(0.45, 0.25, 0.25))
+				draw_circle(Vector2(0, -13 + bob), 6, Color(0.55, 0.35, 0.3))
+				draw_line(Vector2(-4,-17+bob), Vector2(-8,-24+bob), Color(0.9,0.85,0.7), 2.0)
+				draw_line(Vector2(4,-17+bob), Vector2(8,-24+bob), Color(0.9,0.85,0.7), 2.0)
+				draw_line(Vector2(10, 4+bob), Vector2(14, -14+bob), Color(0.45,0.3,0.15), 3.0)
+				draw_circle(Vector2(14, -15+bob), 4, Color(0.4,0.3,0.25))
+				if state == EnemyState.SLEEP:
+					var fontz := ThemeDB.fallback_font
+					if fontz != null:
+						draw_string(fontz, Vector2(8, -20), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.9,0.9,1.0,0.8))
+			EnemyType.WILD_BOAR:
+				draw_circle(Vector2(0, 4+bob), 8, Color(0,0,0,0.15))
+				draw_rect(Rect2(-10, -4 + bob, 20, 10), Color(0.35,0.25,0.2))
+				draw_circle(Vector2(8, -1 + bob), 4, Color(0.45,0.34,0.28))
+				draw_line(Vector2(11, -2+bob), Vector2(15, -4+bob), Color(0.9,0.9,0.85), 1.5)
+				draw_line(Vector2(11, 2+bob), Vector2(15, 4+bob), Color(0.9,0.9,0.85), 1.5)
+				if not provoked:
+					draw_circle(Vector2(0, -14+bob), 2.0, Color(0.5,0.9,0.4,0.7))
+			EnemyType.FOREST_SPIDER:
+				draw_circle(Vector2(0, 2+bob), 6, Color(0.18,0.16,0.18))
+				draw_circle(Vector2(0, -4+bob), 4, Color(0.25,0.2,0.25))
+				for i in range(4):
+					var sx := -8 + i*5
+					draw_line(Vector2(sx, 2+bob), Vector2(sx-3, 8+bob), Color(0.2,0.18,0.2), 1.2)
+					draw_line(Vector2(sx, 2+bob), Vector2(sx+3, 8+bob), Color(0.2,0.18,0.2), 1.2)
+				draw_circle(Vector2(-2, -5+bob), 1, Color(0.8,0.2,0.2))
+				draw_circle(Vector2(2, -5+bob), 1, Color(0.8,0.2,0.2))
+			EnemyType.ROAD_RAIDER:
+				draw_circle(Vector2(0, 5), 6, Color(0,0,0,0.15))
+				draw_circle(Vector2(0, 0 + bob), 7, Color(0.45, 0.4, 0.35))
+				draw_circle(Vector2(0, -9 + bob), 4, Color(0.7, 0.55, 0.4))
+				draw_line(Vector2(-8,-2+bob), Vector2(-12,-10+bob), Color(0.5,0.35,0.2), 2.0)
+				draw_line(Vector2(8,-2+bob), Vector2(12,-10+bob), Color(0.5,0.35,0.2), 2.0)
+				draw_arc(Vector2(7, -2 + bob), 7, -1.2, 1.2, 10, Color(0.55, 0.35, 0.18), 2.0)
 	if is_alert:
 		draw_circle(Vector2(0, -30 + bob), 2.5, Color(1.0,0.3,0.2,0.9))
 	if is_moving:

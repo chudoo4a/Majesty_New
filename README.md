@@ -21,7 +21,8 @@ MVP, активная настройка ИИ и мира:
 - [x] Прогрессия: уровень/опыт гоблинов и монстров (с потолком), улучшения короля
 - [x] Нарастающее давление мира без ограничения времени, масштабирование под крупные карты
 - [x] Инспектор «почему он это делает», режим отладки, логи решений и событий
-- [x] Автотесты (94/94), headless-симуляция и локальный веб-дашборд аналитики
+- [x] Спрайт-листы всех персонажей (6 типов гоблинов, 6 врагов, король) в отдельных папках `assets/sprites/<id>/` и отрисовка юнитов по ним
+- [x] Автотесты (128/128), headless-симуляция и локальный веб-дашборд аналитики
 
 ## Запуск
 
@@ -80,8 +81,10 @@ scripts/goblin.gd             — Utility AI, личности, мотиваци
 scripts/enemy.gd              — ИИ врагов, типы, способности, привязка к логову, прокачка, отладка
 scripts/lair.gd               — логова: HP, пул привязанных, вылазки, тревога, разрушение
 scripts/camp.gd               — стоянка: палатки лечения, кучи мусора, крысы лагеря
-assets/sprites/               — спрайт-лист гоблина-пеона (4 направления × 8 действий)
-tools/art/generate_goblin_sheet.py — генератор пиксель-арт спрайт-листа
+assets/sprites/<id>/          — папки персонажей: goblin_peon, goblin_carrier, goblin_warrior, goblin_gatherer, goblin_archer, goblin_drummer, enemy_rat, enemy_archer, enemy_brute, enemy_wild_boar, enemy_forest_spider, enemy_road_raider, king
+                                внутри: <id>_sheet.png (RGBA), <id>_sheet.json (сетка/ряды), <id>_preview.png
+tools/art/generate_all_sprites.py — генератор спрайт-листов всех персонажей (пиксель-арт, Pillow)
+tools/art/generate_goblin_sheet.py — базовый генератор гоблина-пеона
 scripts/stimulus.gd           — стимулы и награды (включая награду за логово)
 scripts/poi_marker.gd         — маркеры логов/интереса
 tests/run_tests.gd            — автотесты GDScript

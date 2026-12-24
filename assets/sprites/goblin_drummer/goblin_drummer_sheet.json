@@ -1,6 +1,6 @@
 {
-  "name": "goblin_peon_sheet_v1",
-  "author": "procedural pixel art fallback (AI image providers unavailable: billing/security policy)",
+  "name": "goblin_drummer",
+  "style": "procedural pixel art (consistent project style)",
   "cell": [
     64,
     64
@@ -25,7 +25,11 @@
     4,
     8
   ],
-  "pivot": "bottom-center (x=32, y=57)",
+  "pivot": "bottom-center",
+  "pivot_ratio": [
+    0.5,
+    0.89
+  ],
   "transparent": true,
   "order": "row-major, column = facing, row = action"
 }

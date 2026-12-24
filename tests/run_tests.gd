@@ -252,26 +252,43 @@ func _test_camp_vermin_enemy_flags() -> void:
 
 
 func _test_peon_sheet_asset() -> void:
-	var path := "res://assets/sprites/goblin_peon_sheet_v1.png"
-	_assert(ResourceLoader.exists(path), "peon sprite sheet exists")
-	var tex: Variant = load(path)
-	_assert(tex is Texture2D, "peon sprite sheet loads as texture")
-	if tex is Texture2D:
-		_assert(tex.get_width() == 256, "peon sheet width 4x64")
-		_assert(tex.get_height() == 512, "peon sheet height 8x64")
-		var g = load("res://scripts/goblin.gd").new()
-		g.goblin_type = g.GoblinType.PEON
-		_assert(g._peon_dir_col(Vector2(0, 1)) == 0, "sprite dir down col 0")
-		_assert(g._peon_dir_col(Vector2(-1, 0)) == 1, "sprite dir left col 1")
-		_assert(g._peon_dir_col(Vector2(1, 0)) == 2, "sprite dir right col 2")
-		_assert(g._peon_dir_col(Vector2(0, -1)) == 3, "sprite dir up col 3")
-		g.state = g.State.CARRYING
-		_assert(g._peon_action_row(true, false) == 2, "carry maps to row 2")
-		g.state = g.State.FLEEING
-		_assert(g._peon_action_row(true, false) == 6, "flee maps to row 6")
-		g.state = g.State.HEALING
-		_assert(g._peon_action_row(false, false) == 7, "heal maps to rest row 7")
-		g.free()
+	var sheets: Dictionary = {
+		"goblin_peon": [256, 512], "goblin_carrier": [256, 512], "goblin_warrior": [256, 512],
+		"goblin_gatherer": [256, 512], "goblin_archer": [256, 512], "goblin_drummer": [256, 512],
+		"enemy_archer": [256, 512], "enemy_road_raider": [256, 512], "enemy_brute": [320, 640],
+		"enemy_rat": [256, 512], "enemy_wild_boar": [256, 512], "enemy_forest_spider": [256, 512],
+		"king": [256, 256],
+	}
+	for cid: String in sheets.keys():
+		var path: String = "res://assets/sprites/%s/%s_sheet.png" % [cid, cid]
+		var tex: Variant = load(path) if ResourceLoader.exists(path) else null
+		_assert(tex is Texture2D, "sprite sheet loads: " + cid)
+		if tex is Texture2D:
+			_assert(tex.get_width() == int(sheets[cid][0]) and tex.get_height() == int(sheets[cid][1]), "sprite sheet size: " + cid)
+	var g = load("res://scripts/goblin.gd").new()
+	for gt: int in [g.GoblinType.PEON, g.GoblinType.CARRIER, g.GoblinType.WARRIOR, g.GoblinType.GATHERER, g.GoblinType.ARCHER, g.GoblinType.DRUMMER]:
+		g.goblin_type = gt
+		var sid: String = g._goblin_sheet_id()
+		_assert(ResourceLoader.exists("res://assets/sprites/%s/%s_sheet.png" % [sid, sid]), "goblin type sheet mapped: " + sid)
+	g.goblin_type = g.GoblinType.PEON
+	_assert(g._sprite_dir_col(Vector2(0, 1)) == 0, "sprite dir down col 0")
+	_assert(g._sprite_dir_col(Vector2(-1, 0)) == 1, "sprite dir left col 1")
+	_assert(g._sprite_dir_col(Vector2(1, 0)) == 2, "sprite dir right col 2")
+	_assert(g._sprite_dir_col(Vector2(0, -1)) == 3, "sprite dir up col 3")
+	g.state = g.State.CARRYING
+	_assert(g._sprite_action_row(true, false) == 2, "carry maps to row 2")
+	g.state = g.State.FLEEING
+	_assert(g._sprite_action_row(true, false) == 6, "flee maps to row 6")
+	g.state = g.State.HEALING
+	_assert(g._sprite_action_row(false, false) == 7, "heal maps to rest row 7")
+	g.free()
+	var E = load("res://scripts/enemy.gd")
+	var e = E.new()
+	for et: int in [E.EnemyType.RAT, E.EnemyType.ARCHER, E.EnemyType.BRUTE, E.EnemyType.WILD_BOAR, E.EnemyType.FOREST_SPIDER, E.EnemyType.ROAD_RAIDER]:
+		e.enemy_type = et
+		var eid: String = e._enemy_sheet_id()
+		_assert(ResourceLoader.exists("res://assets/sprites/%s/%s_sheet.png" % [eid, eid]), "enemy type sheet mapped: " + eid)
+	e.free()
 
 
 func _test_all_scripts_load() -> void:

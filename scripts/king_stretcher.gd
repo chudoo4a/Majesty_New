@@ -32,6 +32,66 @@ var debug_draw: bool = true
 var slots: Array = [null, null, null, null] # each is Node or null
 
 var _bob_t: float = 0.0
+var _sprite_tex: Texture2D = null
+var _facing_vec: Vector2 = Vector2(0, 1)
+const KING_SPRITE_COLS := 4
+const KING_SPRITE_ROWS := 4
+
+func _load_king_sprite() -> void:
+	var path := "res://assets/sprites/king/king_sheet.png"
+	if ResourceLoader.exists(path):
+		var res: Resource = load(path)
+		if res is Texture2D:
+			_sprite_tex = res as Texture2D
+	if _sprite_tex == null:
+		var img := Image.new()
+		if img.load(ProjectSettings.globalize_path(path)) == OK:
+			_sprite_tex = ImageTexture.create_from_image(img)
+	if _sprite_tex != null:
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+func _king_dir_col(dirv: Vector2) -> int:
+	if dirv.length_squared() < 0.0001:
+		return 0
+	if absf(dirv.x) >= absf(dirv.y):
+		return 1 if dirv.x < 0.0 else 2
+	return 0 if dirv.y >= 0.0 else 3
+
+func _king_action_row() -> int:
+	if under_attack_timer > 0.0:
+		return 2 # hurt
+	if has_target and attached_carriers >= carriers_needed:
+		return 1 # move
+	return 0 # idle
+
+func _draw_king_sprite(bob: float) -> bool:
+	if _sprite_tex == null:
+		return false
+	var dirv: Vector2 = _facing_vec
+	if has_target:
+		if path_index < path.size():
+			dirv = path[path_index] - global_position
+		elif global_position.distance_to(target_position) > 1.0:
+			dirv = target_position - global_position
+	var col: int = _king_dir_col(dirv)
+	var row: int = _king_action_row()
+	var cw: float = float(_sprite_tex.get_width()) / float(KING_SPRITE_COLS)
+	var ch: float = float(_sprite_tex.get_height()) / float(KING_SPRITE_ROWS)
+	var src := Rect2(cw * float(col), ch * float(row), cw, ch)
+	var pivot := Vector2(cw * 0.5, ch * 0.89)
+	var anchor := Vector2(0.0, 12.0 + bob * 0.3)
+	var dst_pos := anchor - pivot
+	draw_texture_rect_region(_sprite_tex, Rect2(dst_pos, Vector2(cw, ch)), src, Color(1, 1, 1, 1))
+	return true
+
+func _draw_king_handles() -> void:
+	var handles := get_handle_local_positions()
+	for i in range(handles.size()):
+		var hpos: Vector2 = handles[i]
+		var occupied := slots[i] != null
+		var hcol := Color(0.3, 0.9, 0.4, 0.9) if occupied else Color(0.8, 0.8, 0.8, 0.5)
+		draw_circle(hpos, 3.5, hcol)
+		draw_arc(hpos, 3.5, 0, TAU, 12, Color(0.1, 0.1, 0.1, 0.6), 1.0)
 
 func _log(msg: String) -> void:
 	var main_node := get_parent()
@@ -234,6 +294,8 @@ func _process(delta: float) -> void:
 	var next := path[path_index]
 	var to_next := next - global_position
 	var dist := to_next.length()
+	if to_next.length_squared() > 0.0001:
+		_facing_vec = to_next.normalized()
 	var boost: float = 1.35 if speed_boost_timer > 0.0 else 1.0
 	var biome_mult := 1.0
 	if map != null and map.has_method("get_carry_mult_at_world"):
@@ -276,58 +338,65 @@ func _draw() -> void:
 	# Shadow
 	draw_circle(Vector2(0, 10 + bob * 0.2), 26, Color(0, 0, 0, 0.18))
 
-	# Stretcher poles
-	var pole_color := Color(0.55, 0.38, 0.2)
-	var pole_dark := Color(0.4, 0.26, 0.14)
-	draw_rect(Rect2(-34, -10 + bob, 68, 4), pole_color)
-	draw_rect(Rect2(-34, 10 + bob, 68, 4), pole_color)
-	draw_rect(Rect2(-34, -10 + bob, 68, 1), pole_dark)
-	draw_rect(Rect2(-34, 10 + bob, 68, 1), pole_dark)
-	for x_off: int in [-20, 0, 20]:
-		draw_rect(Rect2(x_off - 6, -10 + bob, 12, 24), Color(0.62, 0.44, 0.24))
-		draw_rect(Rect2(x_off - 6, -10 + bob, 12, 24), Color(0.35, 0.22, 0.12), false, 1.0)
+	if _sprite_tex == null:
+		_load_king_sprite()
+	if _sprite_tex != null:
+		_draw_king_sprite(bob)
+		_draw_king_handles()
+	else:
 
-	# Handles (6 positions)
-	var handles := get_handle_local_positions()
-	for i in range(handles.size()):
-		var hpos: Vector2 = handles[i]
-		var occupied := slots[i] != null
-		var hcol := Color(0.3, 0.9, 0.4, 0.9) if occupied else Color(0.8, 0.8, 0.8, 0.5)
-		draw_circle(hpos, 3.5, hcol)
-		draw_arc(hpos, 3.5, 0, TAU, 12, Color(0.1, 0.1, 0.1, 0.6), 1.0)
+		# Stretcher poles
+		var pole_color := Color(0.55, 0.38, 0.2)
+		var pole_dark := Color(0.4, 0.26, 0.14)
+		draw_rect(Rect2(-34, -10 + bob, 68, 4), pole_color)
+		draw_rect(Rect2(-34, 10 + bob, 68, 4), pole_color)
+		draw_rect(Rect2(-34, -10 + bob, 68, 1), pole_dark)
+		draw_rect(Rect2(-34, 10 + bob, 68, 1), pole_dark)
+		for x_off: int in [-20, 0, 20]:
+			draw_rect(Rect2(x_off - 6, -10 + bob, 12, 24), Color(0.62, 0.44, 0.24))
+			draw_rect(Rect2(x_off - 6, -10 + bob, 12, 24), Color(0.35, 0.22, 0.12), false, 1.0)
 
-	# Pillows pile
-	draw_circle(Vector2(-6, 2 + bob), 12, Color(0.65, 0.2, 0.25))
-	draw_circle(Vector2(7, 3 + bob), 11, Color(0.5, 0.2, 0.55))
-	draw_circle(Vector2(0, -4 + bob), 12, Color(0.75, 0.25, 0.3))
-	draw_circle(Vector2(4, -8 + bob), 9, Color(0.6, 0.18, 0.45))
-	draw_circle(Vector2(-8, -6 + bob), 8, Color(0.7, 0.3, 0.3))
+		# Handles (6 positions)
+		var handles := get_handle_local_positions()
+		for i in range(handles.size()):
+			var hpos: Vector2 = handles[i]
+			var occupied := slots[i] != null
+			var hcol := Color(0.3, 0.9, 0.4, 0.9) if occupied else Color(0.8, 0.8, 0.8, 0.5)
+			draw_circle(hpos, 3.5, hcol)
+			draw_arc(hpos, 3.5, 0, TAU, 12, Color(0.1, 0.1, 0.1, 0.6), 1.0)
 
-	# Fat goblin king body
-	var skin := Color(0.45, 0.68, 0.28)
-	var skin_dark := Color(0.32, 0.5, 0.2)
-	draw_circle(Vector2(0, -6 + bob), 14, skin)
-	draw_circle(Vector2(0, -2 + bob), 13, skin)
-	draw_circle(Vector2(0, -22 + bob), 9, skin)
-	draw_circle(Vector2(-10, -22 + bob), 4, skin_dark)
-	draw_circle(Vector2(10, -22 + bob), 4, skin_dark)
-	draw_circle(Vector2(-10, -22 + bob), 2.2, Color(0.55, 0.45, 0.25))
-	draw_circle(Vector2(10, -22 + bob), 2.2, Color(0.55, 0.45, 0.25))
-	var crown_col := Color(0.95, 0.78, 0.2)
-	var crown_pts := PackedVector2Array([
-		Vector2(-8, -28 + bob), Vector2(-8, -36 + bob), Vector2(-4, -31 + bob),
-		Vector2(0, -38 + bob), Vector2(4, -31 + bob), Vector2(8, -36 + bob), Vector2(8, -28 + bob),
-	])
-	draw_colored_polygon(crown_pts, crown_col)
-	draw_polyline(crown_pts, Color(0.7, 0.5, 0.1), 1.5)
-	draw_circle(Vector2(0, -33 + bob), 1.8, Color(0.9, 0.2, 0.2))
-	draw_circle(Vector2(-5, -32 + bob), 1.2, Color(0.2, 0.5, 0.9))
-	draw_circle(Vector2(5, -32 + bob), 1.2, Color(0.2, 0.8, 0.3))
-	draw_circle(Vector2(-3, -23 + bob), 1.8, Color(1, 1, 0.9))
-	draw_circle(Vector2(3, -23 + bob), 1.8, Color(1, 1, 0.9))
-	draw_circle(Vector2(-2.5, -22.7 + bob), 0.9, Color(0.1, 0.1, 0.1))
-	draw_circle(Vector2(3.5, -22.7 + bob), 0.9, Color(0.1, 0.1, 0.1))
-	draw_arc(Vector2(0, -18 + bob), 3.5, 0.1, PI - 0.1, 8, Color(0.25, 0.15, 0.1), 1.5)
+		# Pillows pile
+		draw_circle(Vector2(-6, 2 + bob), 12, Color(0.65, 0.2, 0.25))
+		draw_circle(Vector2(7, 3 + bob), 11, Color(0.5, 0.2, 0.55))
+		draw_circle(Vector2(0, -4 + bob), 12, Color(0.75, 0.25, 0.3))
+		draw_circle(Vector2(4, -8 + bob), 9, Color(0.6, 0.18, 0.45))
+		draw_circle(Vector2(-8, -6 + bob), 8, Color(0.7, 0.3, 0.3))
+
+		# Fat goblin king body
+		var skin := Color(0.45, 0.68, 0.28)
+		var skin_dark := Color(0.32, 0.5, 0.2)
+		draw_circle(Vector2(0, -6 + bob), 14, skin)
+		draw_circle(Vector2(0, -2 + bob), 13, skin)
+		draw_circle(Vector2(0, -22 + bob), 9, skin)
+		draw_circle(Vector2(-10, -22 + bob), 4, skin_dark)
+		draw_circle(Vector2(10, -22 + bob), 4, skin_dark)
+		draw_circle(Vector2(-10, -22 + bob), 2.2, Color(0.55, 0.45, 0.25))
+		draw_circle(Vector2(10, -22 + bob), 2.2, Color(0.55, 0.45, 0.25))
+		var crown_col := Color(0.95, 0.78, 0.2)
+		var crown_pts := PackedVector2Array([
+			Vector2(-8, -28 + bob), Vector2(-8, -36 + bob), Vector2(-4, -31 + bob),
+			Vector2(0, -38 + bob), Vector2(4, -31 + bob), Vector2(8, -36 + bob), Vector2(8, -28 + bob),
+		])
+		draw_colored_polygon(crown_pts, crown_col)
+		draw_polyline(crown_pts, Color(0.7, 0.5, 0.1), 1.5)
+		draw_circle(Vector2(0, -33 + bob), 1.8, Color(0.9, 0.2, 0.2))
+		draw_circle(Vector2(-5, -32 + bob), 1.2, Color(0.2, 0.5, 0.9))
+		draw_circle(Vector2(5, -32 + bob), 1.2, Color(0.2, 0.8, 0.3))
+		draw_circle(Vector2(-3, -23 + bob), 1.8, Color(1, 1, 0.9))
+		draw_circle(Vector2(3, -23 + bob), 1.8, Color(1, 1, 0.9))
+		draw_circle(Vector2(-2.5, -22.7 + bob), 0.9, Color(0.1, 0.1, 0.1))
+		draw_circle(Vector2(3.5, -22.7 + bob), 0.9, Color(0.1, 0.1, 0.1))
+		draw_arc(Vector2(0, -18 + bob), 3.5, 0.1, PI - 0.1, 8, Color(0.25, 0.15, 0.1), 1.5)
 
 	# Carrier count bar
 	var ratio := carrier_ratio()
