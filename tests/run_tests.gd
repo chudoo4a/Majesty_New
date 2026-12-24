@@ -31,6 +31,7 @@ func _init() -> void:
 	_test_policy_tree()
 	_test_archer_drummer_ai_and_range()
 	_test_flee_escort_and_party()
+	_test_monster_life_and_passive_xp()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
 	_test_enemy_multipliers_survive_levelup()
@@ -582,6 +583,48 @@ func _test_flee_escort_and_party() -> void:
 	stone.free()
 
 
+func _test_monster_life_and_passive_xp() -> void:
+	var E = load("res://scripts/enemy.gd")
+	var e = E.new()
+	e.enemy_type = E.EnemyType.RAT
+	e._apply_type_stats()
+	e.level = 1
+	e.lair_id = -1
+	var r_stray: float = e.passive_xp_rate()
+	e.lair_id = 1
+	var r_lair: float = e.passive_xp_rate()
+	_assert(r_lair < r_stray, "passive xp: lair-bound learns faster than stray")
+	e.level = 4
+	var r_lvl4: float = e.passive_xp_rate()
+	_assert(r_lvl4 > r_lair, "passive xp: diminishing returns with level")
+	e.lair_id = -1
+	var allowed: Array = ["hunt", "scavenge", "idle_none", "socialize", "train", "hoard", "rest", "spar", "mark", "migrate", "investigate"]
+	var sub_ok: bool = true
+	for _i in range(10):
+		if not allowed.has(e._pick_life_substate()):
+			sub_ok = false
+	_assert(sub_ok, "life substate is valid for rat")
+	e.free()
+	# Логово: клад, укрепление, лидер
+	var L = load("res://scripts/lair.gd")
+	var l = L.new()
+	l.alive = true
+	l.lair_id = 5
+	l.add_treasure(10)
+	_assert(l.treasure == 10, "lair treasure accumulates")
+	l.add_treasure(100)
+	_assert(l.treasure == 50, "lair treasure capped at 50")
+	l.reinforcement = 2
+	_assert(l.effective_defense_allowance() == l.defense_allowance + 1, "lair reinforcement boosts defense allowance")
+	l.reinforcement = 0
+	var hp_before: int = l.max_hp
+	l.tick(600.0)
+	_assert(l.reinforcement == 1 and l.max_hp > hp_before, "lair reinforces after 10 minutes of peace")
+	l.leader_id = 12345
+	_assert(l.is_leader(null) == false, "lair is_leader handles null")
+	l.free()
+
+
 func _test_all_scripts_load() -> void:
 	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "policy_tree.gd"]:
 		var sc: Variant = load("res://scripts/" + f)
@@ -594,7 +637,7 @@ func _test_biome_idle_fallback() -> void:
 		e.enemy_type = t
 		e.state = E.EnemyState.HOME_IDLE
 		e._next_idle_state()
-		_assert(e.state == E.EnemyState.WANDER_HOME, "biome inhabitant leaves HOME_IDLE: type %d" % t)
+		_assert(e.state != E.EnemyState.HOME_IDLE, "biome inhabitant leaves HOME_IDLE: type %d" % t)
 		e.free()
 
 func _test_enemy_multipliers_survive_levelup() -> void:

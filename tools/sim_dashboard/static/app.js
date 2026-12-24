@@ -181,6 +181,26 @@ function renderSocialStats(container, summary) {
   container.innerHTML = `<div class="cards">${items.map(([k, label, desc]) => `<div class="card"><div class="label">${esc(label)}</div><div class="value">${esc(totals[k] || 0)}</div><div class="small muted">${esc(desc)}</div></div>`).join('')}</div>`;
 }
 
+function renderMonsterLife(container, summary) {
+  if (!container) return;
+  const totals = {};
+  for (const c of (summary.counter_avg || [])) totals[c.name] = Number(c.sum_value || 0);
+  const items = [
+    ['enemy_peaceful_state_total', 'Мирных занятий монстров', 'охота/отдых/тренировка/спарринг/метка/миграция'],
+    ['enemy_passive_xp_tick', 'Тиков пассивного опыта', 'неспешное накопление XP вне боя'],
+    ['enemy_investigate_triggered', 'Реакций на шум', 'умные монстры пошли проверять шум/следы'],
+    ['enemy_spar_pair', 'Спаррингов', 'монстры набирались опыта в спарринге'],
+    ['enemy_mentor_tick', 'Менторских тиков', 'молодые учились у старших'],
+    ['enemy_migration', 'Миграций территории', 'кабаны/пауки смещали home_pos'],
+    ['lair_treasure_added', 'Клад логов пополнен', 'золото, унесённое монстрами в логова'],
+    ['lair_reinforcement_up', 'Укреплений логов', 'логово усилилось за 10 минут без боя'],
+    ['enemy_stuck_detected', 'Застреваний монстров', '60+ сек без движения в пути (сигнал бага)'],
+  ];
+  const hasAny = items.some(([k]) => (totals[k] || 0) > 0);
+  if (!hasAny) { container.innerHTML = '<div class="muted">Пока нет данных о мирной жизни монстров (нужны новые прогоны).</div>'; return; }
+  container.innerHTML = `<div class="cards">${items.map(([k, label, desc]) => `<div class="card"><div class="label">${esc(label)}</div><div class="value">${esc(Math.round(totals[k] || 0))}</div><div class="small muted">${esc(desc)}</div></div>`).join('')}</div>`;
+}
+
 function renderPolicyPaths(container, paths) {
   if (!container) return;
   const rows = (paths || []);
@@ -248,6 +268,15 @@ const COUNTER_META = {
   pack_formed: ['Стай сформировано', 'Сколько раз гоблины выбирали держаться вместе с лидером стаи.'],
   archer_joined_ally: ['Лучников присоединилось к союзнику', 'Сколько раз лучник в опасности шёл к ближайшему гоблину.'],
   drum_followed_warrior: ['Барабанщик пошёл за воином', 'Сколько раз барабанщик переходил к своему воину для поддержки.'],
+  enemy_passive_xp_tick: ['Монстры: пассивный опыт', 'Сколько тиков мирного накопления опыта сработало у монстров.'],
+  enemy_peaceful_state_total: ['Монстры: мирные занятия', 'Сколько раз монстры выбирали охоту/отдых/тренировку/спарринг/метку/миграцию.'],
+  enemy_stuck_detected: ['Монстры: застревания', 'Сколько раз монстр 60+ сек не двигался в пути (сигнал бага).'],
+  enemy_investigate_triggered: ['Монстры: реакция на шум', 'Сколько раз умные монстры пошли проверять шум/следы.'],
+  lair_treasure_added: ['Логова: клад пополнен', 'Сколько золота монстры унесли в клад логова.'],
+  lair_reinforcement_up: ['Логова: укрепление', 'Сколько раз логово укреплялось за 10 минут без боя.'],
+  enemy_migration: ['Монстры: миграция', 'Сколько раз кабаны/пауки смещали свою территорию.'],
+  enemy_spar_pair: ['Монстры: спарринг', 'Сколько раз монстры набирались опыта в спарринге.'],
+  enemy_mentor_tick: ['Монстры: менторство', 'Сколько раз молодой монстр учился у старшего.'],
 };
 
 function stateName(side, code) {
@@ -588,6 +617,7 @@ async function refresh() {
   renderPolicyExamples(el('policyExamples'), summary.policy_examples || [], POLICY_FILTER);
   renderDrives(el('driveBars'), summary.drive_avgs || []);
   renderSocialStats(el('socialStats'), summary);
+  renderMonsterLife(el('monsterLife'), summary);
   renderDecisionReasons(summary);
   const bad = (summary.decision_reasons||[]).filter(r => ['no_attack','detach','flee','path_fail','dead','damage_taken','attack_hit'].includes(String(r.action)));
   el('whyNot').innerHTML = bad.length ? `<table><thead><tr><th>Событие/отказ</th><th>Причина</th><th>Кол-во</th><th>Средний score</th></tr></thead><tbody>${bad.map(r=>`<tr><td>${esc(r.action)}</td><td>${esc(r.reason)}</td><td>${esc(r.n)}</td><td>${num(r.avg_score,2)}</td></tr>`).join('')}</tbody></table>` : '<div class="muted">Явных отказов/срывов не зафиксировано (или мало данных).</div>';

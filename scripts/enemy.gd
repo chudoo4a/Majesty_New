@@ -67,6 +67,18 @@ const ENEMY_SPRITE_COLS := 4
 const ENEMY_SPRITE_ROWS := 8
 const PASSIVE_XP_INTERVAL := 35.0
 
+# --- Мирная жизнь вне агро-зоны ---
+var life_substate: String = "idle_none"
+var _life_timer: float = 0.0
+var _noise_cd: float = 0.0
+var _spar_timer: float = 0.0
+var _mentor_timer: float = 0.0
+var _migrate_timer: float = 0.0
+var _stuck_check_t: float = 0.0
+var _stuck_last_pos: Vector2 = Vector2.ZERO
+var _stuck_accum: float = 0.0
+var _lod_level: int = 0
+
 func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, patrol: Array[Vector2] = []) -> void:
 	map = _map
 	king = _king
@@ -75,6 +87,12 @@ func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, 
 	patrol_points = patrol
 	_apply_type_stats()
 	hp = max_hp
+	_stuck_last_pos = global_position
+	_spar_timer = 0.0
+	_mentor_timer = randf_range(10.0, 50.0)
+	_migrate_timer = randf_range(150.0, 240.0)
+	_life_timer = 0.0
+	life_substate = "idle_none"
 	_sprite_tex = _load_sprite_texture()
 	if _sprite_tex != null:
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -224,33 +242,294 @@ func _recalc_stats() -> void:
 	attack_cooldown = maxf(0.3, _base_attack_cooldown - agility * 0.02)
 	exp_reward = _base_exp_reward + (level - 1) * 5
 
+func passive_xp_rate() -> float:
+	var base_interval: float = 45.0
+	match enemy_type:
+		EnemyType.RAT: base_interval = 30.0
+		EnemyType.ARCHER: base_interval = 45.0
+		EnemyType.BRUTE: base_interval = 60.0
+		EnemyType.WILD_BOAR: base_interval = 40.0
+		EnemyType.FOREST_SPIDER: base_interval = 35.0
+		EnemyType.ROAD_RAIDER: base_interval = 50.0
+	if lair_id >= 0:
+		base_interval *= 0.75
+	if lair != null and is_instance_valid(lair) and lair.has_method("is_leader") and lair.is_leader(self):
+		base_interval *= 0.5
+	base_interval *= 1.0 + 0.2 * float(maxi(0, level - 1))
+	if world != null and "world_pressure_level" in world:
+		base_interval *= maxf(0.5, 1.0 - float(world.world_pressure_level) * 0.02)
+	return maxf(5.0, base_interval)
+
+
+func passive_xp_amount() -> int:
+	return 1
+
+
+func _update_passive_xp(delta: float) -> void:
+	if is_camp_vermin:
+		return
+	_xp_timer += delta
+	var interval: float = passive_xp_rate()
+	if _xp_timer >= interval:
+		_xp_timer = 0.0
+		var before: int = level
+		gain_exp(passive_xp_amount())
+		if world != null and world.has_method("inc_stat"):
+			world.inc_stat("enemy_passive_xp_tick")
+		if level > before and world != null and world.has_method("record_world_event"):
+			world.record_world_event("enemy_level_up_passive", {"enemy": name, "level": level, "lair_id": lair_id})
+
+
+func _update_lod() -> void:
+	var cam_pos: Vector2 = global_position
+	if world != null:
+		if "camera" in world and world.camera != null and is_instance_valid(world.camera):
+			cam_pos = world.camera.global_position
+		elif king != null and is_instance_valid(king):
+			cam_pos = king.global_position
+	var d: float = global_position.distance_to(cam_pos)
+	if d > 800.0:
+		_lod_level = 2
+	elif d > 500.0:
+		_lod_level = 1
+	else:
+		_lod_level = 0
+	if state in [EnemyState.CHASE, EnemyState.ALERT]:
+		_lod_level = 0
+
+
+func _find_same_type_ally(max_dist: float, min_level: int = 0) -> Node2D:
+	if world == null or not world.has_method("get_enemies"):
+		return null
+	var best: Node2D = null
+	var best_d: float = max_dist
+	var list: Array = []
+	if world.has_method("get_enemies_near"):
+		list = world.get_enemies_near(global_position, max_dist)
+	else:
+		list = world.get_enemies()
+	for e: Variant in list:
+		if not is_instance_valid(e) or e == self:
+			continue
+		if "alive" in e and not e.alive:
+			continue
+		if "enemy_type" in e and int(e.enemy_type) != int(enemy_type):
+			continue
+		if int(e.level) < min_level:
+			continue
+		var d: float = global_position.distance_to((e as Node2D).global_position)
+		if d < best_d:
+			best_d = d
+			best = e
+	return best
+
+
+func _migrate_home() -> void:
+	if map == null or lair_id >= 0:
+		return
+	if enemy_type != EnemyType.WILD_BOAR and enemy_type != EnemyType.FOREST_SPIDER:
+		return
+	var cur_biome: String = ""
+	if map.has_method("get_biome_at_world"):
+		cur_biome = str(map.get_biome_at_world(home_pos))
+	for _i in range(8):
+		var ang: float = randf() * TAU
+		var dist: float = randf_range(20.0, 40.0)
+		var p: Vector2 = home_pos + Vector2(cos(ang), sin(ang)) * dist
+		var cell: Vector2i = map.world_to_grid(p)
+		if not map.is_walkable(cell):
+			continue
+		if cur_biome != "" and map.has_method("get_biome_at_world") and str(map.get_biome_at_world(p)) != cur_biome:
+			continue
+		home_pos = map.grid_to_world(cell) + Vector2(map.tile_size / 2.0, map.tile_size / 2.0)
+		if world != null and world.has_method("inc_stat"):
+			world.inc_stat("enemy_migration")
+		if world != null and world.has_method("record_world_event"):
+			world.record_world_event("enemy_migration", {"enemy": name, "x": home_pos.x, "y": home_pos.y})
+		return
+
+
+func _update_life_systems(delta: float) -> void:
+	_noise_cd = maxf(0.0, _noise_cd - delta)
+	if _life_timer > 0.0:
+		_life_timer = maxf(0.0, _life_timer - delta)
+	# Спарринг: два монстра одного типа рядом набираются опыта
+	if life_substate == "spar":
+		var ally: Node2D = _find_same_type_ally(home_radius * 1.5)
+		if ally != null:
+			_spar_timer += delta
+			if _spar_timer >= 12.0:
+				_spar_timer = 0.0
+				gain_exp(1)
+				if world != null and world.has_method("inc_stat"):
+					world.inc_stat("enemy_spar_pair")
+		else:
+			_spar_timer = 0.0
+	# Менторство: молодой монстр у логова учится у старшего того же типа
+	if lair_id >= 0 and level < 3:
+		_mentor_timer -= delta
+		if _mentor_timer <= 0.0:
+			_mentor_timer = 50.0
+			if _find_same_type_ally(home_radius * 1.5, level + 2) != null:
+				gain_exp(1)
+				if world != null and world.has_method("inc_stat"):
+					world.inc_stat("enemy_mentor_tick")
+	# Миграция биомных кабанов/пауков
+	if lair_id < 0 and (enemy_type == EnemyType.WILD_BOAR or enemy_type == EnemyType.FOREST_SPIDER):
+		_migrate_timer -= delta
+		if _migrate_timer <= 0.0:
+			_migrate_timer = randf_range(150.0, 240.0)
+			_migrate_home()
+	# Детект застревания (не считаем сон/охрану/ожидание и оффскрин-LOD)
+	_stuck_check_t -= delta
+	if _stuck_check_t <= 0.0:
+		_stuck_check_t = 1.0
+		if _lod_level < 2 and state in [EnemyState.WANDER_HOME, EnemyState.PATROL, EnemyState.ROAM, EnemyState.RETURN_HOME, EnemyState.ALERT]:
+			if global_position.distance_to(_stuck_last_pos) < 2.0:
+				_stuck_accum += 1.0
+				if _stuck_accum >= 60.0:
+					_stuck_accum = 0.0
+					if world != null and world.has_method("inc_stat"):
+						world.inc_stat("enemy_stuck_detected")
+					if world != null and world.has_method("record_world_event"):
+						world.record_world_event("enemy_stuck", {"enemy": name, "x": global_position.x, "y": global_position.y, "state": str(state)})
+			else:
+				_stuck_accum = 0.0
+				_stuck_last_pos = global_position
+
+
+func _pick_life_substate() -> String:
+	var r: float = randf()
+	match enemy_type:
+		EnemyType.RAT:
+			if r < 0.60: return "hunt"
+			elif r < 0.80: return "scavenge"
+			elif r < 0.90: return "idle_none"
+			return "socialize"
+		EnemyType.ARCHER:
+			if r < 0.30: return "train"
+			elif r < 0.45: return "hoard"
+			elif r < 0.65: return "idle_none"
+			elif r < 0.80: return "socialize"
+			return "scavenge"
+		EnemyType.BRUTE:
+			if r < 0.40: return "rest"
+			elif r < 0.65: return "train"
+			elif r < 0.85: return "spar"
+			elif r < 0.95: return "idle_none"
+			return "socialize"
+		EnemyType.WILD_BOAR:
+			if r < 0.40: return "hunt"
+			elif r < 0.60: return "mark"
+			elif r < 0.75: return "rest"
+			elif r < 0.90: return "migrate"
+			return "idle_none"
+		EnemyType.FOREST_SPIDER:
+			if r < 0.35: return "hunt"
+			elif r < 0.60: return "mark"
+			elif r < 0.75: return "idle_none"
+			elif r < 0.90: return "scavenge"
+			return "migrate"
+		EnemyType.ROAD_RAIDER:
+			if r < 0.25: return "hunt"
+			elif r < 0.45: return "hoard"
+			elif r < 0.60: return "train"
+			elif r < 0.75: return "socialize"
+			elif r < 0.90: return "scavenge"
+			return "idle_none"
+	return "idle_none"
+
+
+func _start_life_substate(sub: String) -> void:
+	life_substate = sub
+	if world != null and world.has_method("inc_stat"):
+		world.inc_stat("enemy_peaceful_state_total")
+	if world != null and world.has_method("record_world_event"):
+		world.record_world_event("enemy_life_state", {"enemy": name, "substate": sub, "lair_id": lair_id})
+	var dur: float = randf_range(4.0, 8.0)
+	match sub:
+		"rest":
+			dur = randf_range(10.0, 25.0)
+			_enter_state(EnemyState.SLEEP)
+		"train":
+			dur = randf_range(12.0, 20.0)
+			if enemy_type == EnemyType.WILD_BOAR or enemy_type == EnemyType.FOREST_SPIDER or enemy_type == EnemyType.ROAD_RAIDER:
+				_enter_state(EnemyState.WANDER_HOME)
+			else:
+				_enter_state(EnemyState.HOME_IDLE)
+		"spar":
+			dur = randf_range(6.0, 12.0)
+			_enter_state(EnemyState.HOME_IDLE)
+		"socialize":
+			dur = randf_range(4.0, 10.0)
+			if enemy_type == EnemyType.WILD_BOAR or enemy_type == EnemyType.FOREST_SPIDER or enemy_type == EnemyType.ROAD_RAIDER:
+				_enter_state(EnemyState.WANDER_HOME)
+			else:
+				_enter_state(EnemyState.HOME_IDLE)
+		"hoard":
+			dur = randf_range(3.0, 6.0)
+			_enter_state(EnemyState.WANDER_HOME)
+		"migrate":
+			dur = randf_range(8.0, 15.0)
+			_enter_state(EnemyState.WANDER_HOME)
+		"hunt", "scavenge", "mark":
+			dur = randf_range(8.0, 15.0)
+			_enter_state(EnemyState.WANDER_HOME)
+		_:
+			dur = randf_range(3.0, 6.0)
+			if enemy_type == EnemyType.ARCHER:
+				if state == EnemyState.PATROL:
+					_enter_state(EnemyState.GUARD)
+				else:
+					_enter_state(EnemyState.PATROL)
+			elif enemy_type == EnemyType.BRUTE:
+				if state == EnemyState.SLEEP:
+					_enter_state(EnemyState.WANDER_HOME)
+				elif state == EnemyState.WANDER_HOME:
+					_enter_state(EnemyState.GUARD)
+				else:
+					_enter_state(EnemyState.SLEEP)
+			else:
+				_enter_state(EnemyState.WANDER_HOME)
+	_life_timer = dur
+	if state in [EnemyState.HOME_IDLE, EnemyState.SLEEP, EnemyState.GUARD]:
+		idle_timer = maxf(idle_timer, dur)
+
+
 func _process(delta: float) -> void:
 	if not alive:
 		return
 	if world != null and world.has_method("is_sim_active") and not world.is_sim_active():
 		return
+	_update_lod()
 	_bob_t += delta
 	_attack_cd = maxf(0.0, _attack_cd - delta)
 	idle_timer = maxf(0.0, idle_timer - delta)
 	search_timer = maxf(0.0, search_timer - delta)
 	_retreat_cd = maxf(0.0, _retreat_cd - delta)
-	# Монстры логова со временем набираются опыта, пока логово/мир живёт.
-	if lair_id >= 0 and not is_camp_vermin:
-		_xp_timer += delta
-		if _xp_timer >= PASSIVE_XP_INTERVAL:
-			_xp_timer = 0.0
-			gain_exp(1)
+	_update_passive_xp(delta)
+	_update_life_systems(delta)
 	if role == "sally" and state in [EnemyState.ROAM, EnemyState.CHASE, EnemyState.ALERT]:
 		_roam_timer -= delta
 		if _roam_timer <= 0.0:
 			_finish_sally()
 			return
-	_think_timer -= delta
+	# LOD 2 (далёкий оффскрин): только таймеры/пассивный XP, без pathfinding и отрисовки;
+	# медленные idle-переходы (сон/охрана/выбор мирного занятия) всё же тикают.
+	if _lod_level >= 2 and state not in [EnemyState.CHASE, EnemyState.ALERT, EnemyState.RETURN_HOME]:
+		if state in [EnemyState.HOME_IDLE, EnemyState.SLEEP, EnemyState.GUARD]:
+			_act(delta)
+		return
+	_think_timer -= delta * (1.0 if _lod_level == 0 else 0.5)
 	if _think_timer <= 0.0:
-		_think_timer = randf_range(0.3, 0.6)
-		_think()
+		_think_timer = randf_range(0.3, 0.6) if _lod_level == 0 else 1.5
+		if world != null and world.has_method("request_enemy_think") and not world.request_enemy_think():
+			_think_timer = 0.1
+		else:
+			_think()
 	_act(delta)
-	queue_redraw()
+	if _lod_level == 0:
+		queue_redraw()
 
 func _enter_state(new_state: EnemyState) -> void:
 	var prev := state
@@ -272,7 +551,7 @@ func _enter_state(new_state: EnemyState) -> void:
 			"motivation": 0.0,
 			"danger": 0.0,
 			"dist_target": global_position.distance_to(_target.global_position) if _target != null and is_instance_valid(_target) else 0.0,
-			"extra": {"pos_x": global_position.x, "pos_y": global_position.y, "state": str(new_state)},
+			"extra": {"pos_x": global_position.x, "pos_y": global_position.y, "state": str(new_state), "life_substate": life_substate},
 		})
 	match state:
 		EnemyState.HOME_IDLE:
@@ -285,7 +564,10 @@ func _enter_state(new_state: EnemyState) -> void:
 			idle_timer = randf_range(0.5, 1.0)
 			search_timer = 2.0
 		EnemyState.WANDER_HOME:
-			_pick_home_wander_target()
+			if life_substate == "hoard" and lair != null and is_instance_valid(lair) and lair.alive:
+				_go_to(lair.global_position)
+			else:
+				_pick_home_wander_target()
 		EnemyState.PATROL:
 			_pick_patrol_target()
 		EnemyState.RETURN_HOME:
@@ -297,6 +579,21 @@ func _enter_state(new_state: EnemyState) -> void:
 				_go_to(home_pos)
 
 func _think() -> void:
+	# Умные монстры реагируют на шум/следы (убийство, стимул, разрушение логова)
+	if is_smart and _noise_cd <= 0.0 and state in [EnemyState.HOME_IDLE, EnemyState.WANDER_HOME, EnemyState.PATROL, EnemyState.GUARD, EnemyState.SLEEP] and world != null and world.has_method("get_recent_noise"):
+		var np: Vector2 = world.get_recent_noise(global_position, 220.0)
+		if np != Vector2.ZERO:
+			_noise_cd = 8.0
+			last_seen_pos = np
+			life_substate = "investigate"
+			if world.has_method("inc_stat"):
+				world.inc_stat("enemy_investigate_triggered")
+			if world.has_method("record_world_event"):
+				world.record_world_event("enemy_investigate", {"enemy": name, "x": np.x, "y": np.y})
+			_enter_state(EnemyState.ALERT)
+			search_timer = 4.0
+			_go_to(np)
+			return
 	# sense targets
 	var sensed: Node2D = _sense_target()
 	if sensed != null:
@@ -371,6 +668,9 @@ func _act(delta: float) -> void:
 				else:
 					if neutral:
 						provoked = false
+					if life_substate == "hoard" and lair != null and is_instance_valid(lair) and lair.alive and global_position.distance_to(lair.global_position) < 70.0:
+						if lair.has_method("add_treasure"):
+							lair.add_treasure(1)
 					_enter_state(EnemyState.HOME_IDLE)
 		EnemyState.CHASE:
 			_chase_and_attack(delta)
@@ -433,27 +733,7 @@ func _pick_roam_target() -> void:
 	_go_to(center)
 
 func _next_idle_state() -> void:
-	match enemy_type:
-		EnemyType.RAT:
-			_enter_state(EnemyState.WANDER_HOME)
-		EnemyType.BRUTE:
-			if state == EnemyState.SLEEP:
-				_enter_state(EnemyState.WANDER_HOME)
-			elif state == EnemyState.WANDER_HOME:
-				_enter_state(EnemyState.GUARD)
-			else:
-				_enter_state(EnemyState.SLEEP)
-		EnemyType.ARCHER:
-			if state == EnemyState.GUARD:
-				_enter_state(EnemyState.PATROL)
-			elif state == EnemyState.PATROL:
-				_enter_state(EnemyState.GUARD)
-			else:
-				_enter_state(EnemyState.PATROL)
-		_:
-			# Обитатели биомов (кабан, паук, дорожный разбойник) и прочие:
-			# без этой ветки они застревали в HOME_IDLE с нулевым таймером.
-			_enter_state(EnemyState.WANDER_HOME)
+	_start_life_substate(_pick_life_substate())
 
 func _pick_home_wander_target() -> void:
 	if map == null:

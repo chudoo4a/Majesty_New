@@ -86,6 +86,11 @@ var last_attacker: Node = null
 var _exit_timer: float = 120.0
 var _alarm_cd: float = 0.0
 var _cap_log_cd: float = 0.0
+var leader_id: int = -1
+var treasure: int = 0
+var reinforcement: int = 0
+var _leader_timer: float = 0.0
+var _peace_timer: float = 0.0
 
 
 static func get_config(poi_type: String) -> Dictionary:
@@ -122,6 +127,11 @@ func setup(_map: Node, _king: Node, _world: Node, center: Vector2, id: int, seed
 	max_hp = int(cfg.get("max_hp", 80)) + mini(40, pressure * 2)
 	hp = max_hp
 	_exit_timer = exit_interval * rng.randf_range(0.55, 1.0)
+	leader_id = -1
+	treasure = 0
+	reinforcement = 0
+	_leader_timer = 0.0
+	_peace_timer = 0.0
 	name = "Lair_%d_%s" % [lair_id, poi_type]
 	if world != null and world.has_method("record_world_event"):
 		world.record_world_event("lair_created", {
@@ -135,6 +145,51 @@ func effective_bound_cap() -> int:
 	var pressure: int = int(world.world_pressure_level) if world != null and ("world_pressure_level" in world) else 0
 	# Поселения усиливаются постепенно за часовой прогон, но не бесконечно
 	return bound_cap + mini(2, int(pressure / 4))
+
+
+func effective_defense_allowance() -> int:
+	return defense_allowance + (1 if reinforcement >= 2 else 0)
+
+
+func get_leader() -> Node:
+	if world == null or not world.has_method("get_enemies"):
+		return null
+	var best: Node = null
+	var best_score: float = -1.0
+	for e: Variant in world.get_enemies():
+		if not is_instance_valid(e):
+			continue
+		if not ("lair_id" in e) or int(e.lair_id) != lair_id:
+			continue
+		if "alive" in e and not e.alive:
+			continue
+		var sc: float = float(e.level) * 10.0 + float(e.hp) / float(maxi(1, int(e.max_hp)))
+		if sc > best_score:
+			best_score = sc
+			best = e
+	return best
+
+
+func is_leader(e: Node) -> bool:
+	return e != null and is_instance_valid(e) and int(e.get_instance_id()) == leader_id
+
+
+func _update_leader() -> void:
+	var l: Node = get_leader()
+	leader_id = int(l.get_instance_id()) if l != null else -1
+
+
+func add_treasure(amount: int) -> void:
+	if not alive or amount <= 0:
+		return
+	var before: int = treasure
+	treasure = mini(50, treasure + amount)
+	var added: int = treasure - before
+	if added > 0:
+		if world != null and world.has_method("inc_stat"):
+			world.inc_stat("lair_treasure_added", added)
+		if world != null and world.has_method("record_world_event"):
+			world.record_world_event("lair_treasure_change", {"lair_id": lair_id, "treasure": treasure, "added": added})
 
 
 func get_bound_count() -> int:
@@ -155,6 +210,24 @@ func tick(delta: float) -> void:
 		return
 	_alarm_cd = maxf(0.0, _alarm_cd - delta)
 	_cap_log_cd = maxf(0.0, _cap_log_cd - delta)
+	_leader_timer -= delta
+	if _leader_timer <= 0.0:
+		_leader_timer = 2.0
+		_update_leader()
+	# Укрепление логова: +1 уровень за 10 минут без боя (до 3), +10% HP за уровень.
+	if _alarm_cd > 0.0:
+		_peace_timer = 0.0
+	else:
+		_peace_timer += delta
+		if _peace_timer >= 600.0 and reinforcement < 3:
+			_peace_timer = 0.0
+			reinforcement += 1
+			max_hp = int(round(float(max_hp) * 1.1))
+			hp = max_hp
+			if world != null and world.has_method("inc_stat"):
+				world.inc_stat("lair_reinforcement_up")
+			if world != null and world.has_method("record_world_event"):
+				world.record_world_event("lair_reinforcement_up", {"lair_id": lair_id, "reinforcement": reinforcement, "max_hp": max_hp})
 	_exit_timer -= delta
 	if _exit_timer > 0.0:
 		return
@@ -197,6 +270,7 @@ func on_enemy_unbind(_e: Node) -> void:
 func take_damage(amount: int, attacker: Node = null) -> void:
 	if not alive:
 		return
+	_peace_timer = 0.0
 	var reduced: int = maxi(1, amount)
 	hp = maxi(0, hp - reduced)
 	last_attacker = attacker
