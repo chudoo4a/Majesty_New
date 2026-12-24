@@ -15,7 +15,9 @@ var taken: bool = false
 var reward_gold: int = 0
 var reward_exp: int = 0
 var target_enemy: Node = null
+var target_lair: int = -1
 var is_loot: bool = false
+var world: Node = null
 
 func take() -> bool:
 	if taken:
@@ -36,12 +38,21 @@ func _process(delta: float) -> void:
 			queue_free()
 			return
 	# Attached attack bounty follows target
-	if stimulus_type == StimulusType.BOUNTY and target_enemy != null:
-		if is_instance_valid(target_enemy):
-			global_position = target_enemy.global_position + Vector2(0, -18)
-		else:
-			# target dead/invalid; keep marker in place (will be handled) or remove
-			target_enemy = null
+	if stimulus_type == StimulusType.BOUNTY:
+		if target_lair >= 0 and world != null and world.has_method("get_lairs"):
+			var found: Node = null
+			for l: Variant in world.get_lairs():
+				if is_instance_valid(l) and int(l.lair_id) == target_lair and l.alive:
+					found = l
+					break
+			if found != null:
+				global_position = found.global_position + Vector2(0, -28)
+		elif target_enemy != null:
+			if is_instance_valid(target_enemy):
+				global_position = target_enemy.global_position + Vector2(0, -18)
+			else:
+				# target dead/invalid; keep marker in place (will be handled) or remove
+				target_enemy = null
 	queue_redraw()
 
 func _draw() -> void:
@@ -88,6 +99,8 @@ func _draw() -> void:
 			draw_arc(Vector2(0, 0), 10, 0, TAU, 18, Color(0.7, 0.45, 0.05), 2.0)
 			draw_line(Vector2(-4, -4), Vector2(4, 4), Color(0.7, 0.1, 0.1), 2.0)
 			draw_line(Vector2(4, -4), Vector2(-4, 4), Color(0.7, 0.1, 0.1), 2.0)
+			if target_lair >= 0:
+				draw_arc(Vector2(0, 0), 14, 0, TAU, 20, Color(1.0, 0.4, 0.2, 0.8), 2.0)
 			if reward_gold > 0:
 				var f := ThemeDB.fallback_font
 				if f != null:

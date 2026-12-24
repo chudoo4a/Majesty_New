@@ -1,0 +1,237 @@
+extends PoiMarker
+
+class_name Lair
+
+## Живое логово: здоровье, пул привязанных монстров, периодические вылазки,
+## тревожная защита и награда за разрушение.
+## Тайминги рассчитаны на долгий прогон (час и более) и крупные карты.
+
+const CONFIG := {
+	"rat_nest": {
+		"name_ru": "Гнездо крыс",
+		"strength": 2,
+		"enemy_type": Enemy.EnemyType.RAT,
+		"base_bound": 3,
+		"bound_cap": 5,
+		"defense_allowance": 2,
+		"exit_interval": 120.0,
+		"roam_radius": 620.0,
+		"sally_duration": 110.0,
+		"retreat_hp_ratio": 0.18,
+		"level_cap": 5,
+		"max_hp": 80,
+		"destroy_gold": 25,
+		"destroy_exp": 20,
+	},
+	"bandit_camp": {
+		"name_ru": "Лагерь лучников",
+		"strength": 4,
+		"enemy_type": Enemy.EnemyType.ARCHER,
+		"base_bound": 2,
+		"bound_cap": 4,
+		"defense_allowance": 2,
+		"exit_interval": 160.0,
+		"roam_radius": 760.0,
+		"sally_duration": 130.0,
+		"retreat_hp_ratio": 0.20,
+		"level_cap": 6,
+		"max_hp": 120,
+		"destroy_gold": 40,
+		"destroy_exp": 35,
+	},
+	"brute_den": {
+		"name_ru": "Логово громилы",
+		"strength": 7,
+		"enemy_type": Enemy.EnemyType.BRUTE,
+		"base_bound": 1,
+		"bound_cap": 3,
+		"defense_allowance": 1,
+		"exit_interval": 210.0,
+		"roam_radius": 540.0,
+		"sally_duration": 95.0,
+		"retreat_hp_ratio": 0.22,
+		"level_cap": 8,
+		"max_hp": 180,
+		"destroy_gold": 60,
+		"destroy_exp": 55,
+	},
+}
+
+var lair_id: int = -1
+var lair_name_ru: String = "Логово"
+var strength: int = 2
+var max_hp: int = 80
+var hp: int = 80
+var alive: bool = true
+var destroyed_rewarded: bool = false
+
+var base_bound: int = 1
+var bound_cap: int = 3
+var defense_allowance: int = 1
+var exit_interval: float = 120.0
+var exit_enemy_type: int = Enemy.EnemyType.RAT
+var roam_radius: float = 600.0
+var sally_duration: float = 110.0
+var retreat_hp_ratio: float = 0.2
+var level_cap: int = 5
+var destroy_gold: int = 25
+var destroy_exp: int = 20
+
+var map: Node = null
+var king: Node = null
+var world: Node = null
+var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var last_attacker: Node = null
+
+var _exit_timer: float = 120.0
+var _alarm_cd: float = 0.0
+var _cap_log_cd: float = 0.0
+
+
+static func get_config(poi_type: String) -> Dictionary:
+	return CONFIG.get(poi_type, {})
+
+
+static func get_config_all() -> Dictionary:
+	return CONFIG.duplicate(true)
+
+
+func setup(_map: Node, _king: Node, _world: Node, center: Vector2, id: int, seed_val: int) -> void:
+	map = _map
+	king = _king
+	world = _world
+	lair_id = id
+	global_position = center
+	rng.seed = seed_val
+	var cfg: Dictionary = CONFIG.get(poi_type, CONFIG["rat_nest"])
+	lair_name_ru = str(cfg.get("name_ru", "Логово"))
+	strength = int(cfg.get("strength", 2))
+	base_bound = int(cfg.get("base_bound", 1))
+	bound_cap = int(cfg.get("bound_cap", 3))
+	defense_allowance = int(cfg.get("defense_allowance", 1))
+	exit_interval = float(cfg.get("exit_interval", 120.0))
+	exit_enemy_type = int(cfg.get("enemy_type", Enemy.EnemyType.RAT))
+	roam_radius = float(cfg.get("roam_radius", 600.0))
+	sally_duration = float(cfg.get("sally_duration", 110.0))
+	retreat_hp_ratio = float(cfg.get("retreat_hp_ratio", 0.2))
+	level_cap = int(cfg.get("level_cap", 5))
+	destroy_gold = int(cfg.get("destroy_gold", 25))
+	destroy_exp = int(cfg.get("destroy_exp", 20))
+	# Позже появившиеся логова уже учитывают давление мира
+	var pressure: int = int(world.world_pressure_level) if world != null and ("world_pressure_level" in world) else 0
+	max_hp = int(cfg.get("max_hp", 80)) + mini(40, pressure * 2)
+	hp = max_hp
+	_exit_timer = exit_interval * rng.randf_range(0.55, 1.0)
+	name = "Lair_%d_%s" % [lair_id, poi_type]
+	if world != null and world.has_method("record_world_event"):
+		world.record_world_event("lair_created", {
+			"lair_id": lair_id, "type": poi_type, "name": lair_name_ru,
+			"hp": hp, "base_bound": base_bound, "bound_cap": bound_cap,
+			"x": global_position.x, "y": global_position.y,
+		})
+
+
+func effective_bound_cap() -> int:
+	var pressure: int = int(world.world_pressure_level) if world != null and ("world_pressure_level" in world) else 0
+	# Поселения усиливаются постепенно за часовой прогон, но не бесконечно
+	return bound_cap + mini(2, int(pressure / 4))
+
+
+func get_bound_count() -> int:
+	if world == null or not world.has_method("get_enemies"):
+		return 0
+	var n: int = 0
+	for e: Variant in world.get_enemies():
+		if not is_instance_valid(e): continue
+		if "lair_id" in e and int(e.lair_id) == lair_id:
+			n += 1
+	return n
+
+
+func tick(delta: float) -> void:
+	if not alive:
+		return
+	if world != null and world.has_method("is_sim_active") and not world.is_sim_active():
+		return
+	_alarm_cd = maxf(0.0, _alarm_cd - delta)
+	_cap_log_cd = maxf(0.0, _cap_log_cd - delta)
+	_exit_timer -= delta
+	if _exit_timer > 0.0:
+		return
+	_exit_timer = exit_interval
+	if world != null and world.has_method("spawn_lair_enemy"):
+		world.spawn_lair_enemy(self, exit_enemy_type, "sally", true)
+
+
+func can_spawn_more() -> bool:
+	return alive and get_bound_count() < effective_bound_cap()
+
+
+func notify_cap_blocked(reason: String) -> void:
+	if _cap_log_cd > 0.0:
+		return
+	_cap_log_cd = 10.0
+	if world != null and world.has_method("record_world_event"):
+		world.record_world_event(reason, {"lair_id": lair_id, "type": poi_type, "bound": get_bound_count(), "cap": effective_bound_cap()})
+
+
+func on_enemy_unbind(_e: Node) -> void:
+	# Счётчик привязки вычисляется по живым врагам, кэш не нужен
+	pass
+
+
+func take_damage(amount: int, attacker: Node = null) -> void:
+	if not alive:
+		return
+	var reduced: int = maxi(1, amount)
+	hp = maxi(0, hp - reduced)
+	last_attacker = attacker
+	var main_node := get_parent()
+	if main_node != null and main_node.has_method("spawn_damage_number"):
+		main_node.spawn_damage_number(global_position + Vector2(0, -22), reduced, Color(1.0, 0.55, 0.25))
+	if world != null and world.has_method("record_decision"):
+		world.record_decision({
+			"unit_name": lair_name_ru,
+			"unit_type": str(lair_id),
+			"unit_id": str(get_instance_id()),
+			"team": "lair",
+			"action": "lair_hit",
+			"prev_action": "",
+			"target": str(attacker.goblin_name) if attacker != null and is_instance_valid(attacker) and ("goblin_name" in attacker) else "",
+			"reason": "hit",
+			"score": float(reduced),
+			"hp": hp,
+			"hp_max": max_hp,
+			"motivation": 0.0,
+			"danger": 0.0,
+			"dist_target": 0.0,
+			"extra": {"lair_id": lair_id, "type": poi_type, "hp_before": hp + reduced, "hp_after": hp},
+		})
+	if world != null and world.has_method("inc_stat"):
+		world.inc_stat("lair_hit")
+	if world != null and world.has_method("on_lair_alarm"):
+		world.on_lair_alarm(self, attacker)
+	if hp <= 0:
+		alive = false
+		poi_type = "destroyed"
+		if world != null and world.has_method("on_lair_destroyed"):
+			world.on_lair_destroyed(self, attacker)
+		queue_redraw()
+
+
+func _draw() -> void:
+	super._draw()
+	if not alive:
+		return
+	var w: float = 34.0
+	var hp_ratio: float = clampf(float(hp) / float(maxi(1, max_hp)), 0.0, 1.0)
+	draw_rect(Rect2(-w / 2.0, -24.0, w, 4.0), Color(0.1, 0.08, 0.08, 0.85))
+	draw_rect(Rect2(-w / 2.0, -24.0, w * hp_ratio, 4.0), Color(0.85, 0.25, 0.2, 0.95))
+	var f := ThemeDB.fallback_font
+	if f != null:
+		var bound_txt := "%s %d/%d" % [lair_name_ru, get_bound_count(), effective_bound_cap()]
+		draw_string(f, Vector2(-36.0, -29.0), bound_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.92, 0.75, 0.9))
+	var dbg: bool = bool(world.debug_draw) if world != null and ("debug_draw" in world) else false
+	if dbg:
+		var scale_f: float = maxf(1.0, float(map.map_width) / 64.0) if map != null and ("map_width" in map) else 1.0
+		draw_arc(Vector2.ZERO, roam_radius * scale_f, 0, TAU, 48, Color(0.9, 0.35, 0.35, 0.10), 1.0)

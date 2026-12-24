@@ -8,10 +8,10 @@ function esc(s) { return String(s ?? '').replaceAll('&','&amp;').replaceAll('<',
 function num(v, d=0) { const n = Number(v); return Number.isFinite(n) ? n.toFixed(d) : '0'; }
 
 const ACTION_RU = {
-  wander:'Бродит',carry:'Идёт к носилкам',carry_attach:'Взялся за носилки',detach:'Бросил носилки',attack:'Атакует',attack_hit:'Попадание',no_attack:'Не атакует',flee:'Бежит',heal:'Лечится',eat_food:'Идёт за едой',gold:'Идёт за золотом',stone:'Ищет камни',pickup_gold:'Подобрал золото',explore:'Идёт к флагу',claim_explore:'Забрал награду',rally:'К барабану',drummer:'Барабанит',defend_king:'Защищает короля',path_fail:'Нет пути',stuck:'Застрял',damage_taken:'Получил урон',dead:'Погиб'
+  wander:'Бродит',carry:'Идёт к носилкам',carry_attach:'Взялся за носилки',detach:'Бросил носилки',attack:'Атакует',attack_hit:'Попадание',no_attack:'Не атакует',flee:'Бежит',heal:'Лечится',eat_food:'Идёт за едой',gold:'Идёт за золотом',stone:'Ищет камни',pickup_gold:'Подобрал золото',explore:'Идёт к флагу',claim_explore:'Забрал награду',rally:'К барабану',drummer:'Барабанит',defend_king:'Защищает короля',attack_lair:'Атакует логово',lair_hit:'Удар по логову',path_fail:'Нет пути',stuck:'Застрял',damage_taken:'Получил урон',dead:'Погиб'
 };
 const REASON_RU = {
-  default:'обычное блуждание',carry_target:'есть цель переноски',at_stretcher:'дошёл до носилок',no_target:'нет цели',no_motivation:'нет мотивации',defend_king:'король под угрозой',attack_plan:'выгодная цель',no_target_ratio:'нет выгодной цели',too_risky_ratio:'слишком рискованно',out_of_range:'вне радиуса',plan_rejected:'план отклонён',gather_stone:'нужны камни',food_or_motivation:'еда/мотивация',gold_nearby:'видит золото',explore_reward:'видит флаг',reward_taken:'награда получена',gold_taken:'золото подобрано',empty_path:'путь не найден',no_progress:'нет прогресса',melee_hit:'удар',throw_hit:'бросок камня',hit:'получил удар',killed:'погиб',state_transition:'смена состояния'
+  default:'обычное блуждание',carry_target:'есть цель переноски',at_stretcher:'дошёл до носилок',no_target:'нет цели',no_motivation:'нет мотивации',defend_king:'король под угрозой',attack_plan:'выгодная цель',no_target_ratio:'нет выгодной цели',too_risky_ratio:'слишком рискованно',out_of_range:'вне радиуса',plan_rejected:'план отклонён',gather_stone:'нужны камни',food_or_motivation:'еда/мотивация',gold_nearby:'видит золото',explore_reward:'видит флаг',reward_taken:'награда получена',gold_taken:'золото подобрано',empty_path:'путь не найден',no_progress:'нет прогресса',melee_hit:'удар',throw_hit:'бросок камня',hit:'получил удар',killed:'погиб',state_transition:'смена состояния',lair_bounty:'награда за логово',defend_lair:'защита логова',lair_destroyed:'логова разрушено'
 };
 function ruAction(a){ return ACTION_RU[a] || a || ''; }
 function ruReason(r){ return REASON_RU[r] || r || ''; }
@@ -37,6 +37,8 @@ const ENEMY_STATES = {
   '5': { name: 'Тревога', desc: 'Что-то заметил, проверяет/ищет цель.' },
   '6': { name: 'Преследует', desc: 'Активно гонится за целью.' },
   '7': { name: 'Возвращается домой', desc: 'Потерял цель/вышел за поводок и идёт обратно.' },
+  '8': { name: 'Вылазка из логова', desc: 'Привязанный монстр скитается вокруг логова в поисках добычи (до конца времени вылазки).' },
+  '9': { name: 'Отступает в логово', desc: 'Раненый монстр вылазки убегает обратно в логово восстанавливаться.' },
 };
 
 const COUNTER_META = {
@@ -52,6 +54,17 @@ const COUNTER_META = {
   stuck_events: ['Застревания (детект)', 'Юнит не продвигался по пути; сработала автоперепрокладка.'],
   reward_claimed: ['Наград получено', 'Сколько наград реально забрали (убийство/разведка).'],
   gold_picked: ['Подобрано золота', 'Сколько раз подняли золото (в казну).'],
+  lair_sally: ['Вылазок из логов', 'Сколько привязанных монстров вышло на охоту по таймеру.'],
+  lair_defender_spawn: ['Защитников логов', 'Сколько монстров вышло по тревоге при атаке на логово.'],
+  lair_alarm: ['Тревог в логах', 'Сколько раз срабатывала тревога (кд 12 с на логово).'],
+  lair_hit: ['Ударов по логам', 'Сколько раз гоблины били по логову.'],
+  lair_retreat: ['Отступлений в лог', 'Сколько вылазок вернулись в логово при низком HP или по таймеру.'],
+  lair_destroyed: ['Разрушено логов', 'Сколько логов уничтожено (клад + личная награда + выплата баунти).'],
+  enemy_level_up: ['Прокачек врагов', 'Сколько раз монстры повысили уровень за часовой прогон.'],
+  lair_cap_blocked: ['Отказов по лимиту логова', 'Попытка спавна отклонена: пул привязанных заполнен.'],
+  global_cap_blocked: ['Отказов по общему лимиту', 'Попытка спавна отклонена: достигнут общий кап врагов.'],
+  attack_lair_started: ['Начато штурмов логов', 'Сколько раз гоблины выбрали атаку логова по награде.'],
+  bounty_lair_claimed: ['Наград за логово выплачено', 'Сколько баунти на логово успешно выплачено.'],
 };
 
 function stateName(side, code) {

@@ -20,7 +20,7 @@
 
 ### `world_event_log` (до 1000 записей)
 
-`sim_start`, `set_target/clear_target`, размещение/отмена/усиление/получение наград, `carry_attach/detach/progress`, `king_arrived/unreachable/path_fail`, улучшения, победа/поражение, волны давления.
+`sim_start`, `set_target/clear_target`, размещение/отмена/усиление/получение наград, `carry_attach/detach/progress`, `king_arrived/unreachable/path_fail`, улучшения, победа/поражение, волны давления, а также события логов: `lair_created`, `lair_populated`, `lair_sally`, `lair_alarm`, `lair_defender_spawn`, `lair_retreat_start`, `lair_retreat`, `lair_destroyed`, `bounty_placed_lair`, `bounty_claimed_lair`, `enemy_level_up`, `*_cap_blocked`.
 
 ### `[SIM_JSON]` (`tests/sim_stats.gd`)
 
@@ -55,7 +55,7 @@ python3 server.py          # Windows: run_dashboard.bat
 
 ## Как тюнить по данным
 
-1. Запустить симуляцию с фиксированным сидом и сценарием до/после правки.
+1. Запустить симуляцию с фиксированным сидом и сценарием до/после правки (`mixed`, `lair`, `long_run`, `escort`, `idle`, `combat`; для `lair` и `long_run` рекомендуется 120–220 с).
 2. Загрузить оба прогона в дашборд и сравнить счётчики (`carry_attached`, `attack_started`, `flee_started`, `no_attack`, `goblin_died`).
 3. В «Почему не X» посмотреть, какое действие часто проигрывало и с каким отрывом; по фильтру юнита/причины найти конкретный момент.
 4. Менять константы в `goblin.gd` / `main.gd` и фиксировать изменения в `config` прогона.

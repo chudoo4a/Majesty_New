@@ -332,12 +332,21 @@ func _decide() -> void:
 		if _should_flee():
 			_start_flee()
 			return
-		var keep_plan: Dictionary = _best_attack_plan(false)
-		if keep_plan.has("target") and keep_plan["target"] == _attack_target and not keep_plan.get("rejected", false):
-			var r_keep: float = float(keep_plan.get("ratio", 0.0))
-			var req_keep: float = float(keep_plan.get("required", ATTACK_RATIO_REQUIRED))
-			if r_keep >= req_keep - HOLD_RATIO_MARGIN or _attack_commit_cd > 0.0:
-				return
+		if "lair_id" in _attack_target and not ("enemy_type" in _attack_target):
+			# Атака логова держится, пока жива награда и план остаётся выгодным
+			var lair_plan: Dictionary = _best_lair_attack_plan()
+			if _has_lair_bounty(int(_attack_target.lair_id)) and lair_plan.has("target") and lair_plan["target"] == _attack_target and not lair_plan.get("rejected", false):
+				var r_lair: float = float(lair_plan.get("ratio", 0.0))
+				var req_lair: float = float(lair_plan.get("required", ATTACK_RATIO_REQUIRED))
+				if r_lair >= req_lair - HOLD_RATIO_MARGIN or _attack_commit_cd > 0.0:
+					return
+		else:
+			var keep_plan: Dictionary = _best_attack_plan(false)
+			if keep_plan.has("target") and keep_plan["target"] == _attack_target and not keep_plan.get("rejected", false):
+				var r_keep: float = float(keep_plan.get("ratio", 0.0))
+				var req_keep: float = float(keep_plan.get("required", ATTACK_RATIO_REQUIRED))
+				if r_keep >= req_keep - HOLD_RATIO_MARGIN or _attack_commit_cd > 0.0:
+					return
 		# target lost/bad: disengage
 		_attack_target = null
 		state = State.WANDER
@@ -504,6 +513,20 @@ func _decide() -> void:
 					_stat("no_attack")
 					_record_decision("no_attack", reason, ratio_v, ne, {"dist": global_position.distance_to(ne.global_position), "hp": hp, "hp_max": max_hp, "motivation": carry_motivation, "ratio": ratio_v, "required": req_v, "allies": allies_v, "enemy_power": enemy_power_v})
 
+	# --- Штурм логова (только если игрок назначил награду за логово) ---
+	var best_lair_plan: Dictionary = {}
+	if world != null and world.has_method("get_lairs") and _engage_lock_cd <= 0.0:
+		best_lair_plan = _best_lair_attack_plan()
+		if best_lair_plan.has("target") and best_lair_plan["target"] != null and not best_lair_plan.get("rejected", false):
+			var ls: float = float(best_lair_plan["score"]) + _bounty_bonus_for_target(best_lair_plan["target"])
+			candidates.append({"action":"attack_lair","score":ls,"reason":"lair_bounty","ratio":float(best_lair_plan.get("ratio",0.0)),"required":float(best_lair_plan.get("required",0.0))})
+			if ls > best_score:
+				best_score = ls
+				best_action = "attack_lair"
+				_attack_target = best_lair_plan["target"]
+		elif best_lair_plan.get("rejected", false):
+			candidates.append({"action":"attack_lair_rejected","score":float(best_lair_plan.get("ratio",0.0)),"reason":"too_risky_ratio","ratio":float(best_lair_plan.get("ratio",0.0)),"required":float(best_lair_plan.get("required",0.0))})
+
 	# Idle autonomy: roam/explore when free
 	if best_action == "wander" and _free_for_self():
 		if _roam_timer <= 0.0 and _roam_cd <= 0.0:
@@ -526,6 +549,7 @@ func _decide() -> void:
 		elif best_action == "gold": reason = "gold_nearby"
 		elif best_action == "explore": reason = "explore_reward"
 		elif best_action == "stone": reason = "gather_stone"
+		elif best_action == "attack_lair": reason = "lair_bounty"
 		# pick top alternatives (excluding chosen action when possible)
 		var sorted_cands := candidates.duplicate()
 		sorted_cands.sort_custom(func(a,b): return float(a.get("score",0.0)) > float(b.get("score",0.0)))
@@ -557,7 +581,15 @@ func _decide() -> void:
 			extra["required"] = float(p2.get("required", 0.0))
 			extra["allies"] = int(p2.get("allies", 0))
 			extra["enemy_power"] = float(p2.get("enemy_power", 0.0))
-		_record_decision(best_action, reason, best_score, _attack_target if best_action=="attack" else _gather_target, extra, alts)
+		elif best_action == "attack_lair" and _attack_target != null and is_instance_valid(_attack_target):
+			extra["ratio"] = float(best_lair_plan.get("ratio", 0.0))
+			extra["required"] = float(best_lair_plan.get("required", 0.0))
+			extra["allies"] = int(best_lair_plan.get("allies", 0))
+			extra["enemy_power"] = float(best_lair_plan.get("enemy_power", 0.0))
+			extra["lair_id"] = int(_attack_target.lair_id) if ("lair_id" in _attack_target) else -1
+			extra["lair_hp"] = int(_attack_target.hp) if ("hp" in _attack_target) else -1
+		var dec_target: Variant = _attack_target if (best_action == "attack" or best_action == "attack_lair") else _gather_target
+		_record_decision(best_action, reason, best_score, dec_target, extra, alts)
 
 	match best_action:
 		"carry":
@@ -603,6 +635,15 @@ func _decide() -> void:
 				var req_v: float = float(p.get("required", 0.0))
 				_log("ATTACK target=%s ratio=%.2f req=%.2f hp=%d/%d motiv=%.0f" % [str(_attack_target.name), ratio_v, req_v, hp, max_hp, carry_motivation])
 				_stat("attack_started")
+		"attack_lair":
+			_cancel_roam()
+			_clear_intents()
+			state = State.ATTACKING
+			_attack_commit_cd = ATTACK_COMMIT_TIME
+			if _attack_target != null and is_instance_valid(_attack_target):
+				var pl: Dictionary = _best_lair_attack_plan()
+				_log("ATTACK_LAIR target=%s ratio=%.2f req=%.2f hp=%d/%d" % [str(_attack_target.name), float(pl.get("ratio", 0.0)), float(pl.get("required", 0.0)), hp, max_hp])
+				_stat("attack_lair_started")
 		_:
 			_clear_intents()
 			if state != State.WANDER and state != State.MOVE_TO_TARGET and state != State.GUARDING:
@@ -772,6 +813,8 @@ func _entity_name(node: Variant) -> String:
 		return "stim:" + str(node.stimulus_type) + ":" + str((node as Node).name)
 	if "enemy_type" in node:
 		return "enemy:" + str(node.enemy_type) + ":" + str((node as Node).name)
+	if "lair_id" in node and "lair_name_ru" in node:
+		return "lair:" + str(node.lair_id) + ":" + str(node.lair_name_ru)
 	if node is Node:
 		return str((node as Node).name)
 	return str(node)
@@ -1030,7 +1073,7 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 		_record_decision("dead", "killed", 0.0, _attacker, {"by": str(_attacker.name) if _attacker != null and is_instance_valid(_attacker) else ""})
 		_detach_from_king()
 		if world != null and world.has_method("on_goblin_died"):
-			world.on_goblin_died(self)
+			world.on_goblin_died(self, _attacker)
 		queue_free()
 		return
 	_on_damage_taken(reduced)
@@ -1477,9 +1520,21 @@ func _bounty_bonus_for_target(target: Node) -> float:
 		return 0.0
 	if world == null or not world.has_method("get_stimuli"):
 		return 0.0
+	var target_lair_id: int = -1
+	if "lair_id" in target and not ("enemy_type" in target):
+		target_lair_id = int(target.lair_id)
 	for s: Variant in world.get_stimuli("bounty"):
 		if not is_instance_valid(s): continue
-		if "target_enemy" in s and s.target_enemy == target:
+		if "taken" in s and s.taken: continue
+		if target_lair_id >= 0:
+			if "target_lair" in s and int(s.target_lair) == target_lair_id:
+				var bl := 0.50
+				if "reward_gold" in s: bl += clampf(float(s.reward_gold) / 40.0, 0.0, 0.35)
+				if "power" in s: bl += float(s.power) * 0.05
+				if personality == "greedy": bl += 0.12
+				if personality == "brave": bl += 0.06
+				return bl
+		elif "target_enemy" in s and s.target_enemy == target:
 			var b := 0.45
 			if "reward_gold" in s: b += clampf(float(s.reward_gold) / 40.0, 0.0, 0.35)
 			if "power" in s: b += float(s.power) * 0.05
@@ -1487,6 +1542,60 @@ func _bounty_bonus_for_target(target: Node) -> float:
 			if personality == "brave": b += 0.06
 			return b
 	return 0.0
+
+func _has_lair_bounty(lair_id: int) -> bool:
+	if lair_id < 0 or world == null or not world.has_method("get_stimuli"):
+		return false
+	for s: Variant in world.get_stimuli("bounty"):
+		if is_instance_valid(s) and not ("taken" in s and s.taken) and ("target_lair" in s) and int(s.target_lair) == lair_id:
+			return true
+	return false
+
+func _best_lair_attack_plan() -> Dictionary:
+	if world == null or not world.has_method("get_lairs"):
+		return {}
+	var king_pos: Vector2 = king.global_position if king != null and is_instance_valid(king) else global_position
+	var best: Dictionary = {}
+	var best_rejected: Dictionary = {}
+	for l: Variant in world.get_lairs():
+		if not is_instance_valid(l) or not l.alive: continue
+		var bonus: float = _bounty_bonus_for_target(l)
+		if bonus <= 0.0: continue
+		var d_me: float = global_position.distance_to(l.global_position)
+		var d_king: float = king_pos.distance_to(l.global_position)
+		if d_me > AGGRO_SEE_RADIUS * 2.4 and d_king > 600.0:
+			continue
+		# Сила логова: привязанные защитники вокруг + прочность самого логова
+		var enemy_power: float = maxf(12.0, float(l.hp) * 0.28)
+		for e: Variant in world.get_enemies():
+			if not is_instance_valid(e): continue
+			if "alive" in e and not e.alive: continue
+			if "lair_id" in e and int(e.lair_id) == int(l.lair_id) and l.global_position.distance_to(e.global_position) <= 240.0:
+				enemy_power += _power(e, self)
+		var ally_power: float = _power(self, l)
+		var ally_count: int = 0
+		for g: Variant in world.get_goblins():
+			if ally_count >= MAX_ALLY_COUNT: break
+			if not _ally_ready(g): continue
+			if g.global_position.distance_to(global_position) > ALLY_JOIN_RADIUS:
+				continue
+			ally_power += _power(g, l)
+			ally_count += 1
+		var required: float = calc_required_attack_ratio(1.0, false)
+		var ratio: float = ally_power / maxf(enemy_power, 1.0)
+		if ratio < required:
+			var rej_score := ratio - required
+			if not best_rejected.has("score") or rej_score > float(best_rejected.get("score", -999.0)):
+				best_rejected = {"target": l, "ratio": ratio, "required": required, "allies": ally_count, "enemy_power": enemy_power, "score": rej_score, "rejected": true}
+			continue
+		var proximity: float = 1.0 - clampf((d_me - attack_range) / 500.0, 0.0, 1.0)
+		var confidence: float = clampf((ratio - required) / 0.8, 0.0, 1.0)
+		var ls: float = proximity * (0.30 + 0.90 * confidence) * _role_aggression() + 0.60 + ally_count * 0.05
+		if ls > float(best.get("score", -999.0)):
+			best = {"target": l, "score": ls, "ratio": ratio, "required": required, "allies": ally_count, "enemy_power": enemy_power}
+	if best.is_empty() and not best_rejected.is_empty():
+		return best_rejected
+	return best
 
 func _best_attack_plan(defend_king: bool) -> Dictionary:
 	var best: Dictionary = {}

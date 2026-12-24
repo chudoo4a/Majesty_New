@@ -3,7 +3,7 @@ extends Node2D
 class_name Enemy
 
 enum EnemyType { RAT, ARCHER, BRUTE, WILD_BOAR, FOREST_SPIDER, ROAD_RAIDER }
-enum EnemyState { HOME_IDLE, WANDER_HOME, SLEEP, PATROL, GUARD, ALERT, CHASE, RETURN_HOME }
+enum EnemyState { HOME_IDLE, WANDER_HOME, SLEEP, PATROL, GUARD, ALERT, CHASE, RETURN_HOME, ROAM, RETREAT }
 
 @export var enemy_type: EnemyType = EnemyType.RAT
 @export var move_speed: float = 55.0
@@ -44,6 +44,20 @@ var last_seen_pos: Vector2 = Vector2.ZERO
 var is_smart: bool = false
 var search_timer: float = 0.0
 var alive: bool = true
+
+# --- Привязка к логову, вылазки и собственная прокачка ---
+var lair: Node = null
+var lair_id: int = -1
+var role: String = "stray" # resident / sally / defender / stray
+var roam_radius: float = 0.0
+var sally_duration: float = 0.0
+var retreat_hp_ratio: float = 0.0
+var level_cap: int = 2
+var exp_points: int = 0
+var exp_to_next: int = 18
+var exp_to_next_base: int = 18
+var _roam_timer: float = 0.0
+var _retreat_cd: float = 0.0
 
 func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, patrol: Array[Vector2] = []) -> void:
 	map = _map
@@ -119,6 +133,12 @@ func _process(delta: float) -> void:
 	_attack_cd = maxf(0.0, _attack_cd - delta)
 	idle_timer = maxf(0.0, idle_timer - delta)
 	search_timer = maxf(0.0, search_timer - delta)
+	_retreat_cd = maxf(0.0, _retreat_cd - delta)
+	if role == "sally" and state in [EnemyState.ROAM, EnemyState.CHASE, EnemyState.ALERT]:
+		_roam_timer -= delta
+		if _roam_timer <= 0.0:
+			_finish_sally()
+			return
 	_think_timer -= delta
 	if _think_timer <= 0.0:
 		_think_timer = randf_range(0.3, 0.6)
@@ -164,6 +184,11 @@ func _enter_state(new_state: EnemyState) -> void:
 			_pick_patrol_target()
 		EnemyState.RETURN_HOME:
 			_go_to(home_pos)
+		EnemyState.RETREAT:
+			if lair != null and is_instance_valid(lair) and lair.alive:
+				_go_to(lair.global_position)
+			else:
+				_go_to(home_pos)
 
 func _think() -> void:
 	# sense targets
@@ -171,7 +196,7 @@ func _think() -> void:
 	if sensed != null:
 		_target = sensed
 		last_seen_pos = sensed.global_position
-		if state in [EnemyState.HOME_IDLE, EnemyState.WANDER_HOME, EnemyState.SLEEP, EnemyState.PATROL, EnemyState.GUARD, EnemyState.RETURN_HOME]:
+		if state in [EnemyState.HOME_IDLE, EnemyState.WANDER_HOME, EnemyState.SLEEP, EnemyState.PATROL, EnemyState.GUARD, EnemyState.RETURN_HOME, EnemyState.ROAM]:
 			if is_smart:
 				_enter_state(EnemyState.ALERT)
 				if world != null and world.has_method("alert_enemies_near"):
@@ -190,12 +215,19 @@ func _think() -> void:
 			else:
 				_enter_state(EnemyState.RETURN_HOME)
 
-	# leash
-	if state == EnemyState.CHASE and global_position.distance_to(home_pos) > leash_radius:
-		var allow_overleash := (enemy_type == EnemyType.BRUTE and _target != null and is_instance_valid(_target) and _target == king and global_position.distance_to(king.global_position) < 120.0)
-		if not allow_overleash:
-			_target = null
-			_enter_state(EnemyState.RETURN_HOME)
+	# leash (вылазки ограничиваются радиусом скитания вокруг логова, не домашним поводком)
+	if state == EnemyState.CHASE:
+		var effective_leash := leash_radius
+		if role == "sally" and roam_radius > 0.0:
+			effective_leash = roam_radius
+		if global_position.distance_to(home_pos) > effective_leash:
+			var allow_overleash := (enemy_type == EnemyType.BRUTE and _target != null and is_instance_valid(_target) and _target == king and global_position.distance_to(king.global_position) < 120.0)
+			if not allow_overleash:
+				_target = null
+				if role == "sally" and roam_radius > 0.0:
+					_finish_sally()
+				else:
+					_enter_state(EnemyState.RETURN_HOME)
 
 func _act(delta: float) -> void:
 	match state:
@@ -236,6 +268,63 @@ func _act(delta: float) -> void:
 					_enter_state(EnemyState.HOME_IDLE)
 		EnemyState.CHASE:
 			_chase_and_attack(delta)
+		EnemyState.ROAM:
+			if _arrived_path_end():
+				_pick_roam_target()
+			_move_along_path(delta)
+		EnemyState.RETREAT:
+			_move_along_path(delta)
+			if lair != null and is_instance_valid(lair) and lair.alive:
+				if global_position.distance_to(lair.global_position) < 36.0:
+					_arrive_retreat()
+			else:
+				if _arrived_path_end():
+					_arrive_retreat()
+
+func _arrive_retreat() -> void:
+	_retreat_cd = 15.0
+	_target = null
+	role = "resident"
+	_roam_timer = 0.0
+	if world != null and world.has_method("inc_stat"):
+		world.inc_stat("lair_retreat")
+	if world != null and world.has_method("record_world_event"):
+		world.record_world_event("lair_retreat", {"enemy": name, "lair_id": lair_id, "hp": hp, "hp_max": max_hp})
+	_enter_state(_default_idle_state())
+
+func _finish_sally() -> void:
+	_target = null
+	role = "resident"
+	_roam_timer = 0.0
+	if lair != null and is_instance_valid(lair) and lair.alive:
+		_enter_state(EnemyState.RETURN_HOME)
+	else:
+		home_pos = global_position
+		leash_radius = 340.0
+		_enter_state(EnemyState.HOME_IDLE)
+
+func _pick_roam_target() -> void:
+	if map == null:
+		return
+	var center: Vector2 = lair.global_position if lair != null and is_instance_valid(lair) and lair.alive else home_pos
+	var r: float = roam_radius if roam_radius > 0.0 else leash_radius
+	var toward_king: Vector2 = Vector2.ZERO
+	if king != null and is_instance_valid(king):
+		var dir: Vector2 = king.global_position - center
+		if dir.length() > 1.0:
+			toward_king = dir.normalized()
+	for _i in range(16):
+		var base: Vector2 = center
+		if toward_king != Vector2.ZERO and randf() < 0.65:
+			base = center + toward_king * r * randf_range(0.35, 0.9)
+		var p: Vector2 = base + Vector2(randf_range(-r * 0.25, r * 0.25), randf_range(-r * 0.25, r * 0.25))
+		if center.distance_to(p) > r:
+			p = center + (p - center).normalized() * r
+		var cell: Vector2i = map.world_to_grid(p)
+		if map.is_walkable(cell):
+			_go_to(map.grid_to_world(cell) + Vector2(map.tile_size / 2.0, map.tile_size / 2.0))
+			return
+	_go_to(center)
 
 func _next_idle_state() -> void:
 	match enemy_type:
@@ -276,7 +365,9 @@ func _pick_patrol_target() -> void:
 	_go_to(patrol_points[patrol_idx])
 
 func _sense_target() -> Node2D:
-	# calm vs alert range
+	if state == EnemyState.RETREAT:
+		return null
+	# вылазка охотится на полный радиус, домашний сторож — на приглушённый
 	var r: float = aggro_range
 	if state in [EnemyState.HOME_IDLE, EnemyState.WANDER_HOME, EnemyState.SLEEP, EnemyState.PATROL, EnemyState.GUARD, EnemyState.RETURN_HOME]:
 		r = aggro_range * 0.7
@@ -414,12 +505,20 @@ func take_damage(amount: int, attacker: Node = null) -> void:
 	if attacker != null and is_instance_valid(attacker):
 		last_seen_pos = attacker.global_position
 		_target = attacker
-		if state in [EnemyState.HOME_IDLE, EnemyState.WANDER_HOME, EnemyState.SLEEP, EnemyState.PATROL, EnemyState.GUARD, EnemyState.RETURN_HOME]:
+		if state in [EnemyState.HOME_IDLE, EnemyState.WANDER_HOME, EnemyState.SLEEP, EnemyState.PATROL, EnemyState.GUARD, EnemyState.RETURN_HOME, EnemyState.ROAM]:
 			state = EnemyState.CHASE
 			if is_smart and world != null and world.has_method("alert_enemies_near"):
 				world.alert_enemies_near(global_position, 160.0, attacker)
+	# Инстинкт самосохранения: вылазка отступает к логову при критическом HP
+	if hp > 0 and retreat_hp_ratio > 0.0 and _retreat_cd <= 0.0 and lair != null and is_instance_valid(lair) and lair.alive and role == "sally" and state != EnemyState.RETREAT:
+		if float(hp) <= float(max_hp) * retreat_hp_ratio:
+			_enter_state(EnemyState.RETREAT)
+			if world != null and world.has_method("record_world_event"):
+				world.record_world_event("lair_retreat_start", {"enemy": name, "lair_id": lair_id, "hp": hp, "hp_max": max_hp})
 	if hp <= 0:
 		alive = false
+		if lair != null and is_instance_valid(lair) and lair.has_method("on_enemy_unbind"):
+			lair.on_enemy_unbind(self)
 		if world != null and world.has_method("record_decision"):
 			world.record_decision({
 				"unit_name": name,
@@ -445,6 +544,33 @@ func take_damage(amount: int, attacker: Node = null) -> void:
 			world.on_enemy_died(self, attacker)
 		queue_free()
 
+func gain_exp(amount: int) -> void:
+	if amount <= 0:
+		return
+	if level >= level_cap:
+		return
+	exp_points += amount
+	var leveled := false
+	while exp_points >= exp_to_next and level < level_cap:
+		exp_points -= exp_to_next
+		level += 1
+		_recalc_stats()
+		hp = mini(max_hp, hp + 3)
+		exp_to_next = maxi(10, int(ceil(float(exp_to_next_base) * (1.0 + 0.45 * float(level - 1)))))
+		leveled = true
+		if world != null and world.has_method("inc_stat"):
+			world.inc_stat("enemy_level_up")
+		if world != null and world.has_method("record_world_event"):
+			world.record_world_event("enemy_level_up", {"enemy": name, "enemy_id": str(get_instance_id()), "level": level, "lair_id": lair_id})
+	if level >= level_cap:
+		exp_points = mini(exp_points, maxi(0, exp_to_next - 1))
+	if leveled:
+		_log("[ENEMY] level_up %s level=%d cap=%d" % [name, level, level_cap])
+
+func _log(msg: String) -> void:
+	if world != null and world.has_method("_log"):
+		world._log(msg)
+
 func _is_debug_draw() -> bool:
 	if world != null and "debug_draw" in world:
 		return bool(world.debug_draw)
@@ -463,6 +589,12 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, leash_radius, 0, TAU, 40, Color(0.8,0.5,0.5,0.08), 1.0)
 		var home_local := to_local(home_pos)
 		draw_line(Vector2.ZERO, home_local, Color(0.8,0.5,0.5,0.12), 1.0)
+		if role == "sally" and roam_radius > 0.0:
+			draw_arc(to_local(home_pos), roam_radius, 0, TAU, 48, Color(1.0,0.3,0.3,0.10), 1.0)
+		if lair_id >= 0:
+			var f_dbg := ThemeDB.fallback_font
+			if f_dbg != null:
+				draw_string(f_dbg, Vector2(-14, -20), "L%d:%s lv%d" % [lair_id, role.substr(0, 3), level], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1.0,0.8,0.5,0.8))
 	match enemy_type:
 		EnemyType.RAT:
 			draw_circle(Vector2(0, 4), 6, Color(0,0,0,0.15))

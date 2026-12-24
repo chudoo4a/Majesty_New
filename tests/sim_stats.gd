@@ -45,6 +45,14 @@ func _init() -> void:
 	await process_frame
 	await process_frame
 
+	#Headless can run far faster than 60 FPS; calibrate time_scale so game delta tracks sim elapsed 1:1
+	var t0 := Time.get_ticks_usec()
+	await process_frame
+	await process_frame
+	var real_frame_s := float(Time.get_ticks_usec() - t0) / 2.0 / 1000000.0
+	if real_frame_s > 0.00001:
+		Engine.time_scale = clampf((1.0 / 60.0) / real_frame_s, 1.0, 120.0)
+
 	# setup scenario
 	_apply_scenario(main)
 	if main.has_method("record_world_event"):
@@ -95,10 +103,39 @@ func _apply_scenario(main: Node) -> void:
 				main.record_world_event("set_target", {"x": target.x, "y": target.y, "source": "sim"})
 			for i in range(3):
 				main._spawn_enemy(0, start + Vector2(160 + i*30, -40 + 30*i))
+		"lair":
+			main.king.clear_target()
+			main.gold += 60
+			for i in range(4):
+				main._spawn_goblin(0, start + Vector2(randf_range(-40, 40), randf_range(-40, 40)))
+			var lair: Node = _nearest_lair(main, start)
+			if lair != null:
+				main._place_attack_bounty_at(lair.global_position)
+				if main.has_method("record_world_event"):
+					main.record_world_event("sim_lair_target", {"lair_id": lair.lair_id, "type": lair.poi_type, "hp": lair.hp})
+		"long_run":
+			# Поздняя фаза часового прогона: проверяем капы, прокачку и стабильность
+			main.world_pressure_level = 24
+			main.king.set_target(target)
+			if main.has_method("record_world_event"):
+				main.record_world_event("sim_long_run", {"pressure": main.world_pressure_level, "cap": main.global_auto_enemy_cap(), "set_target": [target.x, target.y], "source": "sim"})
 		_:
 			main.king.set_target(target)
 			if main.has_method("record_world_event"):
 				main.record_world_event("set_target", {"x": target.x, "y": target.y, "source": "sim"})
+
+func _nearest_lair(main: Node, pos: Vector2) -> Node:
+	if not main.has_method("get_lairs"):
+		return null
+	var best: Node = null
+	var best_d: float = 999999.0
+	for l: Variant in main.get_lairs():
+		if not is_instance_valid(l) or not l.alive: continue
+		var d: float = pos.distance_to(l.global_position)
+		if d < best_d:
+			best_d = d
+			best = l
+	return best
 
 func _scenario_events(main: Node, elapsed: float) -> void:
 	if not is_instance_valid(main): return

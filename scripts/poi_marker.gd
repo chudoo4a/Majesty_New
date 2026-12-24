@@ -26,5 +26,10 @@ func _draw() -> void:
 			# fire
 			draw_circle(Vector2(-2, 10), 4, Color(0.9,0.45,0.15,0.9))
 			draw_circle(Vector2(-2, 8), 2.5, Color(1.0,0.8,0.2,0.9))
+		"destroyed":
+			draw_circle(Vector2(0, 2), 13, Color(0.22, 0.20, 0.19, 0.75))
+			for i in range(4):
+				var a := float(i) * TAU / 4.0 + 0.4
+				draw_rect(Rect2(cos(a)*7 - 3, sin(a)*5 - 2, 6, 4), Color(0.38, 0.35, 0.32, 0.9))
 		_:
 			draw_circle(Vector2(0,0), 8, Color(0.5,0.2,0.2,0.8))

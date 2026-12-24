@@ -18,6 +18,9 @@ func _init() -> void:
 	_test_attack_ratio_thresholds()
 	_test_bounty_reward_pickup()
 	_test_explore_reward_claim()
+	_test_lair_config_and_bound_cap()
+	_test_enemy_lair_states_and_exp()
+	_test_stimulus_lair_bounty()
 	print("[TEST] Done. passed=%d failed=%d" % [_passed, _failed])
 	if _failed > 0:
 		quit(1)
@@ -166,3 +169,45 @@ func _test_explore_reward_claim() -> void:
 	_assert(g.personal_gold == 5, "explore reward gives personal gold")
 	_assert(g.exp_points == 10 or g.level > 1, "explore reward gives exp")
 	g.free()
+
+func _test_lair_config_and_bound_cap() -> void:
+	var L = load("res://scripts/lair.gd")
+	var all_cfg: Dictionary = L.get_config_all()
+	_assert(all_cfg.size() >= 3, "lair config has 3 settlement types")
+	var rat: Dictionary = L.get_config("rat_nest")
+	_assert(rat["bound_cap"] >= rat["base_bound"], "rat nest cap >= base bound")
+	_assert(rat["exit_interval"] >= 100.0, "lair exit interval tuned for long runs")
+	_assert(rat["max_hp"] >= 60, "rat nest hp sized for settlement assault")
+	var l = L.new()
+	l.poi_type = "rat_nest"
+	l.setup(null, null, null, Vector2.ZERO, 7, 12345)
+	_assert(l.lair_id == 7, "lair id assigned")
+	_assert(l.hp == l.max_hp, "lair starts at full hp")
+	_assert(l.get_bound_count() == 0, "bound count computed from live enemies")
+	_assert(l.can_spawn_more(), "empty lair can spawn")
+	_assert(l.lair_name_ru != "", "lair has russian name")
+	l.take_damage(10)
+	_assert(l.hp == l.max_hp - 10, "lair takes damage")
+	l.take_damage(l.max_hp)
+	_assert(not l.alive, "lair dies at zero hp")
+	l.free()
+
+func _test_enemy_lair_states_and_exp() -> void:
+	var E = load("res://scripts/enemy.gd")
+	_assert(int(E.EnemyState.ROAM) == 8, "ROAM appended at enum index 8")
+	_assert(int(E.EnemyState.RETREAT) == 9, "RETREAT appended at enum index 9")
+	var e = E.new()
+	e.level_cap = 2
+	e.exp_to_next_base = 10
+	e.exp_to_next = 10
+	e.gain_exp(100)
+	_assert(e.level == 2, "enemy exp capped by level_cap")
+	_assert(e.exp_points < e.exp_to_next, "enemy exp does not overflow cap")
+	e.free()
+
+func _test_stimulus_lair_bounty() -> void:
+	var s = load("res://scripts/stimulus.gd").new()
+	_assert(s.target_lair == -1, "stimulus has no lair target by default")
+	s.target_lair = 7
+	_assert(s.target_lair == 7, "stimulus can target lair")
+	s.free()
