@@ -216,7 +216,7 @@ func _apply_type_stats() -> void:
 	_recalc_stats()
 
 func _recalc_stats() -> void:
-	var raw_hp: float = float(_base_max_hp + strength * 1 + (level - 1) * 3)
+	var raw_hp: float = float(_base_max_hp + strength * 1 + (level - 1) * 2)
 	var raw_dmg: float = float(_base_attack_damage + int(floor(strength * 0.5)) + (level - 1))
 	max_hp = maxi(1, int(round(raw_hp * maxf(0.05, hp_mult))))
 	attack_damage = maxi(1, int(round(raw_dmg * maxf(0.05, dmg_mult))))

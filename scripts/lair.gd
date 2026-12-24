@@ -86,6 +86,8 @@ var last_attacker: Node = null
 var _exit_timer: float = 120.0
 var _alarm_cd: float = 0.0
 var _cap_log_cd: float = 0.0
+var _alarm_flash: float = 0.0
+var _alarm_anim_t: float = 0.0
 
 
 static func get_config(poi_type: String) -> Dictionary:
@@ -154,6 +156,10 @@ func tick(delta: float) -> void:
 	if world != null and world.has_method("is_sim_active") and not world.is_sim_active():
 		return
 	_alarm_cd = maxf(0.0, _alarm_cd - delta)
+	if _alarm_flash > 0.0:
+		_alarm_flash = maxf(0.0, _alarm_flash - delta)
+		_alarm_anim_t += delta
+		queue_redraw()
 	_cap_log_cd = maxf(0.0, _cap_log_cd - delta)
 	_exit_timer -= delta
 	if _exit_timer > 0.0:
@@ -192,6 +198,13 @@ func notify_cap_blocked(reason: String) -> void:
 func on_enemy_unbind(_e: Node) -> void:
 	# Счётчик привязки вычисляется по живым врагам, кэш не нужен
 	pass
+
+
+func trigger_alarm_visual() -> void:
+	# Визуальный сигнал тревоги: пульсирующее кольцо и «!» над логовом
+	_alarm_flash = 3.5
+	_alarm_anim_t = 0.0
+	queue_redraw()
 
 
 func take_damage(amount: int, attacker: Node = null) -> void:
@@ -249,3 +262,13 @@ func _draw() -> void:
 	if dbg:
 		var scale_f: float = maxf(1.0, float(map.map_width) / 64.0) if map != null and ("map_width" in map) else 1.0
 		draw_arc(Vector2.ZERO, roam_radius * scale_f, 0, TAU, 48, Color(0.9, 0.35, 0.35, 0.10), 1.0)
+	if _alarm_flash > 0.0:
+		var pulse: float = 0.5 + 0.5 * sin(_alarm_anim_t * 10.0)
+		var alpha: float = clampf(_alarm_flash / 1.0, 0.0, 1.0)
+		draw_arc(Vector2.ZERO, 24.0 + pulse * 8.0, 0, TAU, 32, Color(1.0, 0.2, 0.15, 0.85 * alpha), 2.5)
+		draw_arc(Vector2.ZERO, 32.0 + pulse * 6.0, 0, TAU, 32, Color(1.0, 0.45, 0.2, 0.35 * alpha), 1.5)
+		var f2 := ThemeDB.fallback_font
+		if f2 != null:
+			var mark_col := Color(1.0, 0.85 + 0.15 * pulse, 0.2, alpha)
+			draw_circle(Vector2(0.0, -44.0 - pulse * 3.0), 9.0, Color(0.55, 0.05, 0.05, 0.85 * alpha))
+			draw_string(f2, Vector2(-3.0, -39.5 - pulse * 3.0), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, mark_col)

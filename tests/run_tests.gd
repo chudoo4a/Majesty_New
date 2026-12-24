@@ -194,6 +194,10 @@ func _test_lair_config_and_bound_cap() -> void:
 	_assert(l.get_bound_count() == 0, "bound count computed from live enemies")
 	_assert(l.can_spawn_more(), "empty lair can spawn")
 	_assert(l.lair_name_ru != "", "lair has russian name")
+	l.trigger_alarm_visual()
+	_assert(l._alarm_flash > 0.0, "lair alarm visual triggers")
+	l.tick(4.0)
+	_assert(l._alarm_flash == 0.0, "lair alarm visual decays")
 	l.take_damage(10)
 	_assert(l.hp == l.max_hp - 10, "lair takes damage")
 	l.take_damage(l.max_hp)
@@ -212,6 +216,15 @@ func _test_enemy_lair_states_and_exp() -> void:
 	_assert(e.level == 2, "enemy exp capped by level_cap")
 	_assert(e.exp_points < e.exp_to_next, "enemy exp does not overflow cap")
 	e.free()
+	var e2 = E.new()
+	e2.enemy_type = E.EnemyType.RAT
+	e2.level = 1
+	e2._recalc_stats()
+	var hp_l1: int = e2.max_hp
+	e2.level = 2
+	e2._recalc_stats()
+	_assert(e2.max_hp - hp_l1 == 2, "enemy hp per level softened to +2")
+	e2.free()
 
 func _test_stimulus_lair_bounty() -> void:
 	var s = load("res://scripts/stimulus.gd").new()
