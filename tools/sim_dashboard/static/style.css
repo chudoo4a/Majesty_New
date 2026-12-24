@@ -64,3 +64,19 @@ button.secondary:hover { background:#4a515c; }
 .pleaf-explore { background:#1c3538; border-color:#4aa8b0; color:#d2f7fa; }
 .pleaf-stone { background:#2a2d33; border-color:#7b8492; color:#e2e7ee; }
 .pleaf-wander { background:#252a31; border-color:#4a5563; color:#d7dde5; }
+.ptype-safety .pcond { border-color:#a84a4a; background:#2c1a1c; }
+.ptype-loyalty .pcond { border-color:#b89a4a; background:#2c2718; }
+.ptype-social .pcond { border-color:#4a8ab8; background:#182430; }
+.ptype-needs .pcond { border-color:#4fa35a; background:#182a1c; }
+.ptype-badge { display:inline-block; font-size:9px; text-transform:uppercase; letter-spacing:.04em; padding:1px 5px; border-radius:4px; margin-right:6px; background:rgba(255,255,255,.12); color:#f0f4f8; vertical-align:middle; }
+.ptype-legend { display:inline-block; margin-left:10px; padding:2px 8px; border-radius:6px; font-size:11px; border:1px solid var(--line); }
+.ptype-legend.ptype-safety { border-color:#a84a4a; color:#ffd6d6; }
+.ptype-legend.ptype-loyalty { border-color:#b89a4a; color:#fff4c2; }
+.ptype-legend.ptype-social { border-color:#4a8ab8; color:#d6e8ff; }
+.ptype-legend.ptype-needs { border-color:#4fa35a; color:#d6ffdc; }
+.pneeds-leaves { display:flex; flex-wrap:wrap; gap:6px; max-width:620px; }
+.pneeds-leaves .pleaf { min-width:130px; cursor:pointer; }
+.pleaf { cursor:pointer; transition:transform .08s ease, box-shadow .08s ease; }
+.pleaf:hover { transform:translateY(-1px); box-shadow:0 0 0 2px rgba(255,255,255,.18); }
+.pleaf.active { box-shadow:0 0 0 2px #fff; }
+.pbranch .pbadge { min-width:58px; text-align:center; }

@@ -151,10 +151,29 @@ def ingest_run(payload):
     return run_id
 
 
-def _collect_policy_paths(rows):
+def _collect_policy(rows):
     agg = {}
+    flows = {}
+    examples = []
     for row in rows:
-        raw = row[0] if isinstance(row, (tuple, list, sqlite3.Row)) else row
+        if isinstance(row, sqlite3.Row):
+            raw = row['extra_json']
+            unit_name = row['unit_name'] if 'unit_name' in row.keys() else ''
+            unit_type = row['unit_type'] if 'unit_type' in row.keys() else ''
+            t_val = row['t'] if 't' in row.keys() else 0.0
+            action = row['action'] if 'action' in row.keys() else ''
+            reason = row['reason'] if 'reason' in row.keys() else ''
+        elif isinstance(row, (tuple, list)):
+            raw = row[0]
+            unit_name = row[1] if len(row) > 1 else ''
+            unit_type = row[2] if len(row) > 2 else ''
+            t_val = row[3] if len(row) > 3 else 0.0
+            action = row[4] if len(row) > 4 else ''
+            reason = row[5] if len(row) > 5 else ''
+        else:
+            raw = row
+            unit_name = unit_type = action = reason = ''
+            t_val = 0.0
         try:
             ex = json.loads(raw or '{}')
         except Exception:
@@ -164,8 +183,58 @@ def _collect_policy_paths(rows):
         if not act and not path:
             continue
         key = (act, path)
-        agg[key] = agg.get(key, 0) + 1
-    return [{'action': k[0], 'path': k[1], 'n': v} for k, v in sorted(agg.items(), key=lambda kv: (-kv[1], kv[0]))]
+        entry = agg.setdefault(key, {
+            'action': act, 'path': path, 'n': 0,
+            'weight_sum': 0.0, 'conf_sum': 0.0,
+            'reason': str(ex.get('policy_reason', '') or ''),
+        })
+        entry['n'] += 1
+        entry['weight_sum'] += float(ex.get('policy_weight', 0.0) or 0.0)
+        entry['conf_sum'] += float(ex.get('policy_confidence', 0.0) or 0.0)
+        for tr in (ex.get('policy_trace') or []):
+            if not isinstance(tr, dict):
+                continue
+            node = str(tr.get('node', '') or '')
+            if not node:
+                continue
+            nf = flows.setdefault(node, {'node': node, 'type': str(tr.get('type', '') or ''), 'yes': 0, 'no': 0, 'leaves': {}})
+            br = str(tr.get('branch', '') or '')
+            if br == 'yes':
+                nf['yes'] += 1
+            elif br == 'no':
+                nf['no'] += 1
+            elif br:
+                nf['leaves'][br] = int(nf['leaves'].get(br, 0)) + 1
+        if len(examples) < 80:
+            examples.append({
+                't': float(t_val or 0.0),
+                'unit_name': str(unit_name or ''),
+                'unit_type': str(unit_type or ''),
+                'action': str(action or ''),
+                'reason': str(reason or ''),
+                'policy_action': act,
+                'policy_path': path,
+                'weight': float(ex.get('policy_weight', 0.0) or 0.0),
+                'confidence': float(ex.get('policy_confidence', 0.0) or 0.0),
+                'policy_reason': str(ex.get('policy_reason', '') or ''),
+                'alternatives': ex.get('policy_alternatives') or [],
+                'personality': str(ex.get('personality', '') or ''),
+            })
+    paths = []
+    for key, v in sorted(agg.items(), key=lambda kv: (-kv[1]['n'], kv[0])):
+        n = max(1, int(v['n']))
+        paths.append({
+            'action': v['action'], 'path': v['path'], 'n': int(v['n']),
+            'avg_weight': round(v['weight_sum'] / n, 3),
+            'avg_confidence': round(v['conf_sum'] / n, 3),
+            'reason': v['reason'],
+        })
+    flow_list = sorted(flows.values(), key=lambda x: x['node'])
+    return {'paths': paths, 'flows': flow_list, 'examples': examples}
+
+
+def _collect_policy_paths(rows):
+    return _collect_policy(rows)['paths']
 
 
 def _run_filters(args):
@@ -218,6 +287,8 @@ def query_summary(args=None):
     state_totals = []
     decision_reasons = []
     policy_paths = []
+    policy_flows = []
+    policy_examples = []
     if ids:
         ph = ','.join(['?'] * len(ids))
         counter_avg = [dict(r) for r in conn.execute(f'''
@@ -231,9 +302,12 @@ def query_summary(args=None):
             FROM decision_events WHERE run_id IN ({ph})
             GROUP BY action, reason ORDER BY n DESC LIMIT 50''', ids).fetchall()]
         policy_rows = conn.execute(f'''
-            SELECT extra_json FROM decision_events
-            WHERE run_id IN ({ph}) AND extra_json LIKE '%policy_%' ''', ids).fetchall()
-        policy_paths = _collect_policy_paths(policy_rows)
+            SELECT extra_json, unit_name, unit_type, t, action, reason FROM decision_events
+            WHERE run_id IN ({ph}) AND extra_json LIKE '%policy_%' ORDER BY id DESC LIMIT 2000''', ids).fetchall()
+        pdata = _collect_policy(policy_rows)
+        policy_paths = pdata['paths']
+        policy_flows = pdata['flows']
+        policy_examples = pdata['examples']
     conn.close()
     return {
         'runs': runs,
@@ -242,6 +316,8 @@ def query_summary(args=None):
         'state_totals': state_totals,
         'decision_reasons': decision_reasons,
         'policy_paths': policy_paths,
+        'policy_flows': policy_flows,
+        'policy_examples': policy_examples,
         'filters': {k:v[0] for k,v in args.items()},
     }
 
@@ -262,8 +338,13 @@ def query_run(run_id):
     item['decision_reasons'] = [dict(x) for x in conn.execute('''
         SELECT action, reason, COUNT(*) as n, AVG(score) as avg_score
         FROM decision_events WHERE run_id=? GROUP BY action, reason ORDER BY n DESC LIMIT 100''', (run_id,)).fetchall()]
-    item['policy_paths'] = _collect_policy_paths(conn.execute('''
-        SELECT extra_json FROM decision_events WHERE run_id=? AND extra_json LIKE '%policy_%' ''', (run_id,)).fetchall())
+    policy_rows = conn.execute('''
+        SELECT extra_json, unit_name, unit_type, t, action, reason FROM decision_events
+        WHERE run_id=? AND extra_json LIKE '%policy_%' ORDER BY id DESC LIMIT 1000''', (run_id,)).fetchall()
+    pdata = _collect_policy(policy_rows)
+    item['policy_paths'] = pdata['paths']
+    item['policy_flows'] = pdata['flows']
+    item['policy_examples'] = pdata['examples']
     try:
         raw = json.loads(item.get('raw_json') or '{}')
         item['timeline'] = raw.get('timeline', [])

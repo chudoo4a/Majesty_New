@@ -753,10 +753,14 @@ func _decide() -> void:
 
 	var policy_pref: String = ""
 	var policy_path_local: String = ""
+	var policy_result: Dictionary = {}
+	var policy_trace: Array = []
 	if _policy_tree_active():
 		var pt: Dictionary = PolicyTree.evaluate(self)
+		policy_result = pt
 		policy_pref = str(pt.get("action", ""))
 		policy_path_local = str(pt.get("path", ""))
+		policy_trace = pt.get("trace", [])
 		policy_action = policy_pref
 		policy_path = policy_path_local
 		if policy_pref == "flee" and state != State.FLEEING:
@@ -837,7 +841,16 @@ func _decide() -> void:
 	if _should_escort_king():
 		_record_action_history("escort")
 		if _last_logged_action != "escort":
-			_record_decision("escort", "king_moving", 0.5, king, {"carry_need": _carry_need_factor()})
+			var escort_extra: Dictionary = {"carry_need": _carry_need_factor()}
+			if policy_pref == "escort":
+				escort_extra["policy_action"] = policy_pref
+				escort_extra["policy_path"] = policy_path_local
+				escort_extra["policy_weight"] = float(policy_result.get("weight", 0.0))
+				escort_extra["policy_confidence"] = float(policy_result.get("confidence", 0.0))
+				escort_extra["policy_reason"] = str(policy_result.get("reason", ""))
+				escort_extra["policy_alternatives"] = policy_result.get("alternatives", [])
+				escort_extra["policy_trace"] = policy_trace
+			_record_decision("escort", "king_moving", 0.5, king, escort_extra)
 		if state != State.GUARDING or path.is_empty():
 			_start_escort_king()
 		return
@@ -1084,6 +1097,11 @@ func _decide() -> void:
 		if policy_pref != "":
 			extra["policy_action"] = policy_pref
 			extra["policy_path"] = policy_path_local
+			extra["policy_weight"] = float(policy_result.get("weight", 0.0))
+			extra["policy_confidence"] = float(policy_result.get("confidence", 0.0))
+			extra["policy_reason"] = str(policy_result.get("reason", ""))
+			extra["policy_alternatives"] = policy_result.get("alternatives", [])
+			extra["policy_trace"] = policy_trace
 		var all_slim: Array = []
 		for c in sorted_cands:
 			all_slim.append({"action": str(c.get("action","")), "score": float(c.get("score",0.0)), "reason": str(c.get("reason",""))})
@@ -1408,6 +1426,7 @@ func _record_decision(action: String, reason: String, score: float, target: Vari
 	extra["pos_y"] = global_position.y
 	extra["state"] = str(state)
 	extra["target_id"] = target_id
+	extra["personality"] = personality
 	if not alts.is_empty():
 		var slim: Array = []
 		for c in alts:

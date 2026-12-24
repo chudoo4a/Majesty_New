@@ -1,14 +1,27 @@
 extends RefCounted
 class_name PolicyTree
 
-## Гибридное дерево решений (policy tree) в стиле Witch Policy Tree.
-## Дерево выбирает приоритетное действие по наблюдаемым признакам,
-## а Utility AI гоблина получает бонус к соответствующему кандидату.
-## Листья: flee, defend_king, carry, attack_lair, attack, eat_food, gold, explore, stone, wander.
-## Расширение листьев (deliver_safe/deliver_danger/deposit/revive_safe/snipe) — в DesignProposals.md.
+## Дерево решений v2 (Scored Decision Tree) — гибрид с Utility AI.
+## Фазы: SAFETY → LOYALTY → SOCIAL → NEEDS (взвешенный выбор по потребностям).
+## Каждый лист возвращает action, path, weight, confidence, reason, alternatives и trace
+## (посещённые узлы с ветками — для «живого» дерева на дашборде).
 
-static func _leaf(action: String, path: String) -> Dictionary:
-	return {"action": action, "path": path}
+static func _leaf(action: String, path: String, node_id: String, node_type: String, reason: String,
+		weight: float = 1.0, confidence: float = 1.0, alternatives: Array = [], trace: Array = []) -> Dictionary:
+	return {
+		"action": action,
+		"path": path,
+		"node_id": node_id,
+		"node_type": node_type,
+		"reason": reason,
+		"weight": weight,
+		"confidence": confidence,
+		"alternatives": alternatives,
+		"trace": trace,
+	}
+
+static func _tr(node_id: String, node_type: String, branch: String) -> Dictionary:
+	return {"node": node_id, "type": node_type, "branch": branch}
 
 static func _stim_dist(g: Node, kind: String) -> float:
 	if not g.has_method("_find_nearest_stimulus"):
@@ -33,7 +46,7 @@ static func _build_context(g: Node) -> Dictionary:
 		var e: Variant = g._find_nearest_enemy()
 		if e != null and is_instance_valid(e):
 			nearest_enemy_dist = (g as Node2D).global_position.distance_to((e as Node2D).global_position)
-			if g.has_method("_best_attack_plan"):
+			if nearest_enemy_dist <= 300.0 and g.has_method("_best_attack_plan"):
 				var plan: Dictionary = g._best_attack_plan(false)
 				enemy_power_ratio = float(plan.get("ratio", 0.0))
 	var allies_nearby: int = 0
@@ -50,6 +63,9 @@ static func _build_context(g: Node) -> Dictionary:
 	var has_lair_bounty: bool = false
 	if g.has_method("_has_lair_bounty"):
 		has_lair_bounty = bool(g._has_lair_bounty())
+	var escort_active: bool = false
+	if g.has_method("_should_escort_king"):
+		escort_active = bool(g._should_escort_king())
 	return {
 		"hp_ratio": hp_ratio,
 		"motivation": motivation,
@@ -59,6 +75,7 @@ static func _build_context(g: Node) -> Dictionary:
 		"allies_nearby": allies_nearby,
 		"carry_need": carry_need,
 		"has_lair_bounty": has_lair_bounty,
+		"escort_active": escort_active,
 		"food_dist": _stim_dist(g, "food"),
 		"gold_dist": _stim_dist(g, "gold"),
 		"explore_dist": _stim_dist(g, "explore"),
@@ -75,35 +92,101 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 	var carry_need: float = float(ctx.get("carry_need", 0.0))
 	var king_under_attack: bool = bool(ctx.get("king_under_attack", false))
 	var has_lair_bounty: bool = bool(ctx.get("has_lair_bounty", false))
+	var escort_active: bool = bool(ctx.get("escort_active", false))
 	var food_dist: float = float(ctx.get("food_dist", 9999.0))
 	var gold_dist: float = float(ctx.get("gold_dist", 9999.0))
 	var explore_dist: float = float(ctx.get("explore_dist", 9999.0))
 	var stone_dist: float = float(ctx.get("stone_dist", 9999.0))
 	var stones: int = int(ctx.get("stones", 0))
+	var trace: Array = []
 
+	# --- SAFETY ---
 	if hp_ratio < 0.30:
-		return _leaf("flee", "hp<0.30 → flee")
+		trace.append(_tr("safety_hp30", "safety", "yes"))
+		return _leaf("flee", "hp<0.30 → flee", "safety_hp30", "safety",
+			"HP ниже 30% — бежать", 1.0, 1.0, [], trace)
+	trace.append(_tr("safety_hp30", "safety", "no"))
 	if hp_ratio < 0.50 and nearest_enemy_dist < 120.0:
+		trace.append(_tr("safety_hp50", "safety", "yes"))
 		if allies_nearby >= 2 and enemy_power_ratio >= 0.8:
-			return _leaf("attack", "hp<0.50 & enemy<120 & allies>=2 & ratio>=0.8 → attack")
-		return _leaf("flee", "hp<0.50 & enemy<120 & no support → flee")
+			trace.append(_tr("safety_hp50_support", "safety", "yes"))
+			return _leaf("attack", "hp<0.50 & enemy<120 & allies>=2 & ratio>=0.8 → attack",
+				"safety_hp50_support", "safety", "Ранен, но есть поддержка и перевес — атаковать", 0.9, 0.85, [], trace)
+		trace.append(_tr("safety_hp50_support", "safety", "no"))
+		return _leaf("flee", "hp<0.50 & enemy<120 & no support → flee",
+			"safety_hp50", "safety", "Ранен, враг рядом, поддержки нет — бежать", 0.9, 0.9, [], trace)
+	trace.append(_tr("safety_hp50", "safety", "no"))
+
+	# --- LOYALTY ---
 	if king_under_attack:
+		trace.append(_tr("loyalty_king", "loyalty", "yes"))
 		if hp_ratio < 0.35 and allies_nearby == 0:
-			return _leaf("flee", "king_under_attack & hp<0.35 & alone → flee")
-		return _leaf("defend_king", "king_under_attack → defend_king")
+			trace.append(_tr("loyalty_king_alone", "loyalty", "yes"))
+			return _leaf("flee", "king_under_attack & hp<0.35 & alone → flee",
+				"loyalty_king_alone", "loyalty", "Король в опасности, но я слишком слаб и один — бежать", 0.7, 0.8, [], trace)
+		trace.append(_tr("loyalty_king_alone", "loyalty", "no"))
+		return _leaf("defend_king", "king_under_attack → defend_king",
+			"loyalty_king", "loyalty", "Король в опасности — защищать", 1.0, 0.95, [], trace)
+	trace.append(_tr("loyalty_king", "loyalty", "no"))
+
+	# --- SOCIAL ---
+	if escort_active:
+		trace.append(_tr("social_escort", "social", "yes"))
+		return _leaf("escort", "king carried & moving → escort",
+			"social_escort", "social", "Король движется на носилках — сопровождать", 0.8, 0.9, [], trace)
+	trace.append(_tr("social_escort", "social", "no"))
+
+	# --- NEEDS (scored layer) ---
+	var scores: Dictionary = {"wander": 0.12}
+	var reasons: Dictionary = {
+		"carry": "Нужно нести носилки и есть мотивация",
+		"attack_lair": "Есть награда за логово и достаточно сил",
+		"attack": "Выгодная цель рядом",
+		"eat_food": "Низкая мотивация и рядом еда",
+		"gold": "Рядом золото",
+		"explore": "Рядом флаг разведки",
+		"stone": "Нужны камни для бросков",
+		"wander": "Нет срочных потребностей — бродить",
+	}
 	if carry_need > 0.3 and motivation > 0.4:
-		return _leaf("carry", "carry_need>0.3 & motivation>0.4 → carry")
+		scores["carry"] = 0.35 + 0.25 * carry_need + 0.25 * motivation
 	if has_lair_bounty and enemy_power_ratio >= 0.9:
-		return _leaf("attack_lair", "lair bounty & ratio>=0.9 → attack_lair")
+		scores["attack_lair"] = 0.65 + 0.15 * minf(enemy_power_ratio, 2.0)
+	if enemy_power_ratio >= 0.9 and nearest_enemy_dist < 300.0:
+		scores["attack"] = 0.35 + 0.15 * minf(enemy_power_ratio, 2.0) + 0.10 * (1.0 - nearest_enemy_dist / 300.0)
 	if motivation < 0.25 and food_dist < 250.0:
-		return _leaf("eat_food", "motivation<0.25 & food<250 → eat_food")
+		scores["eat_food"] = (1.0 - motivation) * 0.5 + (1.0 - food_dist / 250.0) * 0.4 + 0.1
 	if gold_dist < 180.0:
-		return _leaf("gold", "gold<180 → gold")
+		scores["gold"] = 0.15 + (1.0 - gold_dist / 180.0) * 0.55
 	if explore_dist < 400.0:
-		return _leaf("explore", "explore<400 → explore")
+		scores["explore"] = 0.12 + (1.0 - explore_dist / 400.0) * 0.45
 	if stone_dist < 200.0 and stones < 3 and (nearest_enemy_dist < 250.0 or stones <= 2):
-		return _leaf("stone", "stones<3 & (enemy<250 or need>0.6) & stone<200 → stone")
-	return _leaf("wander", "default → wander")
+		scores["stone"] = 0.15 + (1.0 - stone_dist / 200.0) * 0.25 + (1.0 - float(stones) / 5.0) * 0.12
+
+	var best_action: String = "wander"
+	var best_score: float = 0.12
+	var ordered: Array = scores.keys()
+	ordered.sort()
+	for key: Variant in ordered:
+		var sc: float = float(scores[key])
+		if sc > best_score:
+			best_score = sc
+			best_action = str(key)
+	var alts: Array = []
+	for key: Variant in ordered:
+		if str(key) == best_action:
+			continue
+		alts.append({"action": str(key), "weight": float(scores[key])})
+	alts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.get("weight", 0.0)) > float(b.get("weight", 0.0)))
+	if alts.size() > 3:
+		alts = alts.slice(0, 3)
+	var second: float = 0.12
+	if alts.size() > 0:
+		second = maxf(0.12, float(alts[0].get("weight", 0.12)))
+	var confidence: float = clampf(best_score / maxf(best_score + second, 0.001), 0.0, 1.0)
+	trace.append(_tr("needs", "needs", best_action))
+	return _leaf(best_action, "needs → %s" % best_action,
+		"needs", "needs", str(reasons.get(best_action, best_action)), best_score, confidence, alts, trace)
 
 static func evaluate(g: Node) -> Dictionary:
 	return evaluate_ctx(_build_context(g))
