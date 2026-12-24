@@ -25,6 +25,7 @@ func _init() -> void:
 	_test_camp_vermin_enemy_flags()
 	_test_peon_sheet_asset()
 	_test_goblin_warrior_ai_assets()
+	_test_goblin_peon_ai_assets()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
 	_test_enemy_multipliers_survive_levelup()
@@ -315,6 +316,31 @@ func _test_goblin_warrior_ai_assets() -> void:
 	_assert(g._warrior_ai_desired_anim(false, true) == "attack", "warrior AI attack mapping")
 	g.alive = false
 	_assert(g._warrior_ai_desired_anim(false, false) == "death", "warrior AI death mapping")
+	g.free()
+
+
+func _test_goblin_peon_ai_assets() -> void:
+	var anims: Array = ["idle", "walk", "attack", "rest"]
+	for anim: String in anims:
+		for i in range(4):
+			var path: String = "res://assets/sprites/goblin_peon_ai/frames/%s_%d.png" % [anim, i]
+			var tex: Variant = load(path) if ResourceLoader.exists(path) else null
+			_assert(tex is Texture2D, "peon AI frame loads: %s_%d" % [anim, i])
+			if tex is Texture2D:
+				_assert(tex.get_width() == 232 and tex.get_height() == 272, "peon AI frame size: %s_%d" % [anim, i])
+	_assert(FileAccess.file_exists("res://assets/sprites/goblin_peon_ai/goblin_peon_ai.json"), "peon AI metadata exists")
+	var g = load("res://scripts/goblin.gd").new()
+	g.goblin_type = g.GoblinType.PEON
+	_assert(g._load_ai_frames() == true, "peon AI frames load into goblin")
+	for anim: String in anims:
+		_assert(g._warrior_ai_frames.has(anim) and g._warrior_ai_frames[anim].size() == 4, "peon AI anim loaded: " + anim)
+	g.alive = true
+	g.state = g.State.IDLE
+	_assert(g._warrior_ai_desired_anim(false, false) == "idle", "peon AI idle mapping")
+	_assert(g._warrior_ai_desired_anim(true, false) == "walk", "peon AI walk mapping")
+	_assert(g._warrior_ai_desired_anim(false, true) == "attack", "peon AI attack mapping")
+	g.state = g.State.HEALING
+	_assert(g._warrior_ai_desired_anim(false, false) == "rest", "peon AI rest mapping")
 	g.free()
 
 

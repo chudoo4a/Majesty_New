@@ -114,9 +114,9 @@ const GOBLIN_SPRITE_SCALE := 0.55
 var _sprite_tex: Texture2D = null
 var _facing_vec: Vector2 = Vector2(0, 1)
 
-# --- AI-анимации гоблина-воина (один ракурс, 4 действия) ---
-# Вверх/вниз отдельные кадры не нужны: модель просто движется по Y,
-# а спрайт сохраняет последнее горизонтальное направление (влево/вправо).
+# --- AI-анимации гоблинов (один ракурс; вверх/вниз без смены спрайта) ---
+# Для движения вверх/вниз модель просто движется по Y, а спрайт сохраняет
+# последнее горизонтальное направление (влево/вправо).
 const WARRIOR_AI_DIR := "res://assets/sprites/goblin_warrior_ai/frames"
 const WARRIOR_AI_ANIMS := {"idle": 4.0, "walk": 8.0, "attack": 10.0, "death": 6.0}
 const WARRIOR_AI_FRAME_COUNT := 4
@@ -124,6 +124,12 @@ const WARRIOR_AI_CELL := Vector2(208.0, 256.0)
 const WARRIOR_AI_SCALE := 0.14
 const WARRIOR_AI_PIVOT_RATIO := Vector2(0.5, 244.0 / 256.0)
 const WARRIOR_AI_DEATH_TIME := 4.0 / 6.0
+const PEON_AI_DIR := "res://assets/sprites/goblin_peon_ai/frames"
+const PEON_AI_ANIMS := {"idle": 4.0, "walk": 8.0, "attack": 8.0, "rest": 4.0}
+const PEON_AI_FRAME_COUNT := 4
+const PEON_AI_CELL := Vector2(232.0, 272.0)
+const PEON_AI_SCALE := 0.13
+const PEON_AI_PIVOT_RATIO := Vector2(0.5, 260.0 / 272.0)
 var _warrior_ai_ready: bool = false
 var _warrior_ai_frames: Dictionary = {}
 var _warrior_anim: String = "idle"
@@ -131,6 +137,32 @@ var _warrior_anim_t: float = 0.0
 var _warrior_face_left: bool = true
 var _death_anim_active: bool = false
 var _death_anim_t: float = 0.0
+
+func _has_ai_sprite() -> bool:
+	return goblin_type == GoblinType.WARRIOR or goblin_type == GoblinType.PEON
+
+func _ai_dir() -> String:
+	return WARRIOR_AI_DIR if goblin_type == GoblinType.WARRIOR else PEON_AI_DIR
+
+func _ai_anims() -> Dictionary:
+	return WARRIOR_AI_ANIMS if goblin_type == GoblinType.WARRIOR else PEON_AI_ANIMS
+
+func _ai_frame_count() -> int:
+	return WARRIOR_AI_FRAME_COUNT if goblin_type == GoblinType.WARRIOR else PEON_AI_FRAME_COUNT
+
+func _ai_cell() -> Vector2:
+	return WARRIOR_AI_CELL if goblin_type == GoblinType.WARRIOR else PEON_AI_CELL
+
+func _ai_scale() -> float:
+	return WARRIOR_AI_SCALE if goblin_type == GoblinType.WARRIOR else PEON_AI_SCALE
+
+func _ai_pivot_ratio() -> Vector2:
+	return WARRIOR_AI_PIVOT_RATIO if goblin_type == GoblinType.WARRIOR else PEON_AI_PIVOT_RATIO
+
+func _ai_death_time() -> float:
+	if goblin_type == GoblinType.WARRIOR:
+		return WARRIOR_AI_DEATH_TIME
+	return 0.0
 
 func setup(_map: Node, _king: Node, _world: Node) -> void:
 	map = _map
@@ -144,8 +176,8 @@ func setup(_map: Node, _king: Node, _world: Node) -> void:
 	if goblin_type == GoblinType.DRUMMER:
 		stones = 5
 	_sprite_tex = _load_sprite_texture()
-	if goblin_type == GoblinType.WARRIOR:
-		_warrior_ai_ready = _load_warrior_ai_frames()
+	if _has_ai_sprite():
+		_warrior_ai_ready = _load_ai_frames()
 	if _warrior_ai_ready:
 		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	elif _sprite_tex != null:
@@ -178,11 +210,17 @@ func _load_sprite_texture() -> Texture2D:
 	return _load_texture_file(path)
 
 func _load_warrior_ai_frames() -> bool:
+	return _load_ai_frames()
+
+func _load_ai_frames() -> bool:
 	_warrior_ai_frames.clear()
-	for anim: String in WARRIOR_AI_ANIMS.keys():
+	var dir: String = _ai_dir()
+	var anims: Dictionary = _ai_anims()
+	var count: int = _ai_frame_count()
+	for anim: String in anims.keys():
 		var arr: Array = []
-		for i in range(WARRIOR_AI_FRAME_COUNT):
-			var tex: Texture2D = _load_texture_file("%s/%s_%d.png" % [WARRIOR_AI_DIR, anim, i])
+		for i in range(count):
+			var tex: Texture2D = _load_texture_file("%s/%s_%d.png" % [dir, anim, i])
 			if tex == null:
 				_warrior_ai_frames.clear()
 				return false
@@ -229,6 +267,8 @@ func _warrior_ai_desired_anim(is_moving: bool, is_attacking: bool) -> String:
 		return "attack"
 	if is_moving:
 		return "walk"
+	if state == State.HEALING and _warrior_ai_frames.has("rest"):
+		return "rest"
 	return "idle"
 
 func _update_warrior_ai_anim(delta: float) -> void:
@@ -246,13 +286,13 @@ func _update_warrior_ai_anim(delta: float) -> void:
 func _warrior_ai_current_frame() -> Texture2D:
 	var anim: String = _warrior_anim
 	var t: float = _warrior_anim_t
-	if not alive:
+	if not alive and _warrior_ai_frames.has("death"):
 		anim = "death"
 		t = _death_anim_t
 	var frames: Array = _warrior_ai_frames.get(anim, [])
 	if frames.is_empty():
 		return null
-	var fps: float = float(WARRIOR_AI_ANIMS.get(anim, 4.0))
+	var fps: float = float(_ai_anims().get(anim, 4.0))
 	var idx: int = int(t * fps)
 	if anim == "death":
 		idx = mini(idx, frames.size() - 1)
@@ -278,10 +318,12 @@ func _draw_warrior_ai_sprite(is_moving: bool, is_attacking: bool, bob: float) ->
 	var bob_off := Vector2(0.0, -absf(sin(_bob_t * 10.0)) * 1.5) if is_moving else Vector2(0.0, bob * 0.3)
 	if not alive:
 		bob_off = Vector2.ZERO
-	var pivot: Vector2 = WARRIOR_AI_CELL * WARRIOR_AI_PIVOT_RATIO
-	var dst_pos: Vector2 = feet + bob_off - pivot * WARRIOR_AI_SCALE
-	var dst_size: Vector2 = WARRIOR_AI_CELL * WARRIOR_AI_SCALE
-	var src := Rect2(Vector2.ZERO, WARRIOR_AI_CELL)
+	var cell: Vector2 = _ai_cell()
+	var scale_v: float = _ai_scale()
+	var pivot: Vector2 = cell * _ai_pivot_ratio()
+	var dst_pos: Vector2 = feet + bob_off - pivot * scale_v
+	var dst_size: Vector2 = cell * scale_v
+	var src := Rect2(Vector2.ZERO, cell)
 	if _warrior_face_left:
 		draw_texture_rect_region(tex, Rect2(dst_pos, dst_size), src, Color(1, 1, 1, 1))
 	else:
@@ -388,7 +430,7 @@ func _process(delta: float) -> void:
 			_death_anim_t += delta
 			_bob_t += delta
 			queue_redraw()
-			if _death_anim_t >= WARRIOR_AI_DEATH_TIME:
+			if _death_anim_t >= _ai_death_time():
 				_death_anim_active = false
 				queue_free()
 		return
@@ -1314,7 +1356,7 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 		_detach_from_king()
 		if world != null and world.has_method("on_goblin_died"):
 			world.on_goblin_died(self, _attacker)
-		if _warrior_ai_ready:
+		if _warrior_ai_ready and _warrior_ai_frames.has("death"):
 			_warrior_anim = "death"
 			_death_anim_t = 0.0
 			_death_anim_active = true
