@@ -8,10 +8,10 @@ function esc(s) { return String(s ?? '').replaceAll('&','&amp;').replaceAll('<',
 function num(v, d=0) { const n = Number(v); return Number.isFinite(n) ? n.toFixed(d) : '0'; }
 
 const ACTION_RU = {
-  wander:'Бродит',carry:'Идёт к носилкам',carry_attach:'Взялся за носилки',detach:'Бросил носилки',attack:'Атакует',attack_hit:'Попадание',no_attack:'Не атакует',flee:'Бежит',heal:'Лечится',eat_food:'Идёт за едой',gold:'Идёт за золотом',stone:'Ищет камни',pickup_gold:'Подобрал золото',explore:'Идёт к флагу',claim_explore:'Забрал награду',rally:'К барабану',drummer:'Барабанит',defend_king:'Защищает короля',attack_lair:'Атакует логово',lair_hit:'Удар по логову',path_fail:'Нет пути',stuck:'Застрял',damage_taken:'Получил урон',dead:'Погиб'
+  wander:'Бродит',carry:'Идёт к носилкам',carry_attach:'Взялся за носилки',detach:'Бросил носилки',attack:'Атакует',attack_hit:'Попадание',no_attack:'Не атакует',flee:'Бежит',heal:'Лечится',eat_food:'Идёт за едой',gold:'Идёт за золотом',stone:'Ищет камни',pickup_gold:'Подобрал золото',explore:'Идёт к флагу',claim_explore:'Забрал награду',rally:'К барабану',drummer:'Барабанит',defend_king:'Защищает короля',attack_lair:'Атакует логово',lair_hit:'Удар по логову',camp_tent_heal:'Лечится в палатке',path_fail:'Нет пути',stuck:'Застрял',damage_taken:'Получил урон',dead:'Погиб'
 };
 const REASON_RU = {
-  default:'обычное блуждание',carry_target:'есть цель переноски',at_stretcher:'дошёл до носилок',no_target:'нет цели',no_motivation:'нет мотивации',defend_king:'король под угрозой',attack_plan:'выгодная цель',no_target_ratio:'нет выгодной цели',too_risky_ratio:'слишком рискованно',out_of_range:'вне радиуса',plan_rejected:'план отклонён',gather_stone:'нужны камни',food_or_motivation:'еда/мотивация',gold_nearby:'видит золото',explore_reward:'видит флаг',reward_taken:'награда получена',gold_taken:'золото подобрано',empty_path:'путь не найден',no_progress:'нет прогресса',melee_hit:'удар',throw_hit:'бросок камня',hit:'получил удар',killed:'погиб',state_transition:'смена состояния',lair_bounty:'награда за логово',defend_lair:'защита логова',lair_destroyed:'логова разрушено'
+  default:'обычное блуждание',carry_target:'есть цель переноски',at_stretcher:'дошёл до носилок',no_target:'нет цели',no_motivation:'нет мотивации',defend_king:'король под угрозой',attack_plan:'выгодная цель',no_target_ratio:'нет выгодной цели',too_risky_ratio:'слишком рискованно',out_of_range:'вне радиуса',plan_rejected:'план отклонён',gather_stone:'нужны камни',food_or_motivation:'еда/мотивация',gold_nearby:'видит золото',explore_reward:'видит флаг',reward_taken:'награда получена',gold_taken:'золото подобрано',empty_path:'путь не найден',no_progress:'нет прогресса',melee_hit:'удар',throw_hit:'бросок камня',hit:'получил удар',killed:'погиб',state_transition:'смена состояния',lair_bounty:'награда за логово',defend_lair:'защита логова',lair_destroyed:'логова разрушено',camp_heal:'рядом палатка стоянки'
 };
 function ruAction(a){ return ACTION_RU[a] || a || ''; }
 function ruReason(r){ return REASON_RU[r] || r || ''; }
@@ -65,6 +65,12 @@ const COUNTER_META = {
   global_cap_blocked: ['Отказов по общему лимиту', 'Попытка спавна отклонена: достигнут общий кап врагов.'],
   attack_lair_started: ['Начато штурмов логов', 'Сколько раз гоблины выбрали атаку логова по награде.'],
   bounty_lair_claimed: ['Наград за логово выплачено', 'Сколько баунти на логово успешно выплачено.'],
+  camp_formed: ['Стоянок разбито', 'Сколько раз король останавливался надолго и появлялась стоянка.'],
+  camp_broken: ['Стоянок разобрано', 'Сколько раз стоянка сворачивалась при движении короля.'],
+  camp_tent_heal: ['Лечений в палатке', 'Сколько тиков лечения дала палатка (анти-AFK: до порога 30–55% HP).'],
+  camp_pile_level: ['Рост мусорных куч', 'Сколько раз куча мусора повысила уровень от долгого простоя.'],
+  camp_rat_spawned: ['Крыс лагеря появилось', 'Сколько лагерных крыс вышло из куч (без золота, только 1 опыт).'],
+  camp_vermin_killed: ['Крыс лагеря убито', 'Сколько лагерных крыс убили гоблины.'],
 };
 
 function stateName(side, code) {

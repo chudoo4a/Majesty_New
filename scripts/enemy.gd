@@ -58,6 +58,8 @@ var exp_to_next: int = 18
 var exp_to_next_base: int = 18
 var _roam_timer: float = 0.0
 var _retreat_cd: float = 0.0
+var is_camp_vermin: bool = false # крыса стоянки: 0 зол. / 1 опыт (анти-AFK)
+var camp_id: int = -1
 
 func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, patrol: Array[Vector2] = []) -> void:
 	map = _map

@@ -101,6 +101,10 @@ var _stuck_score: float = 0.0
 var slow_timer: float = 0.0
 var slow_mult: float = 1.0
 
+# --- Стоянка / палатки (Фаза C) ---
+var camp_heal_stop: float = 0.45 # индивидуальный порог лечения в палатке (0.30..0.55)
+var camp_heal_acc: float = 0.0   # дробный аккумулятор лечения
+
 func setup(_map: Node, _king: Node, _world: Node) -> void:
 	map = _map
 	king = _king
@@ -108,6 +112,8 @@ func setup(_map: Node, _king: Node, _world: Node) -> void:
 	_apply_type_base_stats()
 	_recalc_stats()
 	hp = max_hp
+	camp_heal_stop = randf_range(0.30, 0.55)
+	camp_heal_acc = 0.0
 	if goblin_type == GoblinType.DRUMMER:
 		stones = 5
 	_pick_wander_target()
@@ -1015,7 +1021,8 @@ func _do_attack(delta: float) -> void:
 			stones -= 1
 			if _attack_target.has_method("take_damage"):
 				_attack_target.take_damage(maxi(2, attack_damage), self)
-				gain_exp(1)
+				if not ("is_camp_vermin" in _attack_target and bool(_attack_target.is_camp_vermin)):
+					gain_exp(1)
 				_record_decision("attack_hit", "throw_hit", float(maxi(2, attack_damage)), _attack_target, {"kind":"stone","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
 		return
 	if d > attack_range:
@@ -1029,7 +1036,8 @@ func _do_attack(delta: float) -> void:
 			_combat_timer = 5.0
 			if _attack_target.has_method("take_damage"):
 				_attack_target.take_damage(attack_damage, self)
-				gain_exp(1) # small exp for using attack skill
+				if not ("is_camp_vermin" in _attack_target and bool(_attack_target.is_camp_vermin)):
+					gain_exp(1) # small exp for using attack skill
 				_record_decision("attack_hit", "melee_hit", float(attack_damage), _attack_target, {"kind":"melee","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
 
 func take_damage(amount: int, _attacker: Node = null) -> void:

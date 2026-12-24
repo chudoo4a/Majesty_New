@@ -21,6 +21,8 @@ func _init() -> void:
 	_test_lair_config_and_bound_cap()
 	_test_enemy_lair_states_and_exp()
 	_test_stimulus_lair_bounty()
+	_test_camp_config_and_logic()
+	_test_camp_vermin_enemy_flags()
 	print("[TEST] Done. passed=%d failed=%d" % [_passed, _failed])
 	if _failed > 0:
 		quit(1)
@@ -211,3 +213,35 @@ func _test_stimulus_lair_bounty() -> void:
 	s.target_lair = 7
 	_assert(s.target_lair == 7, "stimulus can target lair")
 	s.free()
+
+func _test_camp_config_and_logic() -> void:
+	var C = load("res://scripts/camp.gd")
+	var cfg: Dictionary = C.get_config_all()
+	_assert(int(cfg.get("max_tents", 0)) >= 1, "camp has tents config")
+	_assert(float(cfg.get("idle_to_form", 0.0)) >= 10.0, "camp forms after long idle")
+	_assert(float(cfg.get("heal_stop_max", 0.0)) <= 0.6, "camp heal capped below full HP")
+	_assert(int(cfg.get("max_rats_total", 0)) <= 10, "camp rats capped (anti-AFK)")
+	var c = C.new()
+	# fake minimal setup without world/map
+	c.camp_id = 9
+	c.anchor = Vector2(100, 100)
+	c.tents = [Vector2(100, 100)]
+	c.piles = [{"pos": Vector2(150, 150), "level": 0}]
+	c.active = true
+	_assert(c.is_near_tent(Vector2(110, 100)), "tent detects nearby goblin")
+	_assert(not c.is_near_tent(Vector2(400, 400)), "tent ignores far goblin")
+	_assert(c.get_level() == 0, "camp starts at pile level 0")
+	c.piles[0]["level"] = 2
+	_assert(c.get_level() == 2, "camp level reflects pile growth")
+	c.free()
+
+func _test_camp_vermin_enemy_flags() -> void:
+	var e = load("res://scripts/enemy.gd").new()
+	_assert(e.is_camp_vermin == false, "enemy not camp vermin by default")
+	_assert(e.camp_id == -1, "enemy has no camp id by default")
+	e.is_camp_vermin = true
+	e.camp_id = 3
+	_assert(e.is_camp_vermin == true, "camp vermin flag set")
+	_assert(e.camp_id == 3, "camp id set")
+	e.free()
+

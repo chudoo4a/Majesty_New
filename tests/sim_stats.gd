@@ -119,6 +119,16 @@ func _apply_scenario(main: Node) -> void:
 			main.king.set_target(target)
 			if main.has_method("record_world_event"):
 				main.record_world_event("sim_long_run", {"pressure": main.world_pressure_level, "cap": main.global_auto_enemy_cap(), "set_target": [target.x, target.y], "source": "sim"})
+		"camp":
+			# Стоянка: король стоит на месте, должны появиться палатки и крысы.
+			main.king.clear_target()
+			# Подранить пару гоблинов, чтобы палатки лечили.
+			var gs: Array = main.get_goblins()
+			for i in range(mini(2, gs.size())):
+				if is_instance_valid(gs[i]):
+					gs[i].hp = maxi(5, int(gs[i].max_hp * 0.35))
+			if main.has_method("record_world_event"):
+				main.record_world_event("sim_camp", {"source": "sim"})
 		_:
 			main.king.set_target(target)
 			if main.has_method("record_world_event"):

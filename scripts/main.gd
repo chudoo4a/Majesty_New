@@ -32,6 +32,10 @@ var stimuli: Array = []
 var enemies: Array = []
 var lairs: Array = []
 var _lair_id_seq: int = 1
+var camp: Camp = null
+var _camp_id_seq: int = 1
+var _camp_anchor_pos: Vector2 = Vector2.ZERO
+var _camp_distance_ref: float = 0.0
 const BASE_GLOBAL_AUTO_ENEMY_CAP: int = 48
 var gold: int = 20
 var _stim_id_seq: int = 1
@@ -129,6 +133,12 @@ var sim_stats := {
 	"global_cap_blocked": 0,
 	"attack_lair_started": 0,
 	"bounty_lair_claimed": 0,
+	"camp_formed": 0,
+	"camp_broken": 0,
+	"camp_tent_heal": 0,
+	"camp_pile_level": 0,
+	"camp_rat_spawned": 0,
+	"camp_vermin_killed": 0,
 }
 
 # Decision/event log for AI debugging (capped)
@@ -163,6 +173,7 @@ func get_ai_config() -> Dictionary:
 		},
 		"economy": {"start_gold": 20},
 		"lairs": Lair.get_config_all(),
+		"camp": Camp.get_config_all(),
 		"global_auto_enemy_cap": global_auto_enemy_cap(),
 		"pressure_interval_base": _pressure_interval,
 	}
@@ -332,6 +343,7 @@ func _spawn_initial_enemies() -> void:
 	_clear_enemies()
 	_clear_poi_markers()
 	_clear_lairs()
+	_clear_camp()
 	# Поселения распределены вдоль маршрута; на выросшей карте их становится больше
 	var types: Array[String] = ["rat_nest", "bandit_camp", "brute_den"]
 	var count: int = mini(9, 3 + int(round((_world_scale() - 1.0) * 3.0)))
@@ -431,6 +443,9 @@ func _refresh_hud() -> void:
 		if l.alive:
 			lairs_alive += 1
 			bound_total += int(l.get_bound_count())
+	var camp_txt := "нет"
+	if camp != null and is_instance_valid(camp):
+		camp_txt = "ур.%d палатки:%d крысы:%d/%d" % [camp.get_level(), camp.tents.size(), camp.get_vermin_count(), int(Camp.CONFIG["max_rats_total"])]
 	var avg_mot: float = _avg_carry_motivation()
 	var blocker: String = _stretcher_blocker_reason(avg_mot)
 	var cd_h: int = int(ceil(float(stim_cd_left.get(Stimulus.StimulusType.FOOD, 0.0))))
@@ -447,6 +462,7 @@ func _refresh_hud() -> void:
 		+ "Средняя мотивация: %d%% | Статус: %s | Давление: %d | Биом: %s\n" % [int(avg_mot), blocker, world_pressure_level, biome_ru] \
 		+ "Гоблины П/В/Л/Б: %d/%d/%d/%d | Враги К/Л/Бр/Каб/Паук/Рейд: %d/%d/%d/%d/%d/%d\n" % [gc[0],gc[1],gc[2],gc[3], ec[0],ec[1],ec[2],ec[3],ec[4],ec[5]] \
 		+ "Логова: %d живых | Привязано: %d | Враги (автолимит): %d/%d\n" % [lairs_alive, bound_total, get_enemies().size(), global_auto_enemy_cap()] \
+		+ "Стоянка: %s\n" % camp_txt \
 		+ "КД: Еда%d Барабан%d Кнут%d Награда%d | Цель: %s  Дист: %d  Seed: %d | Дебаг:%s" % [cd_h, cd_b, cd_v, cd_t, ("есть" if king.has_target else "нет"), int(dist), map.map_seed, ("ВКЛ" if debug_draw else "выкл")]
 	if hud_note != "":
 		info_label.text += "\n" + hud_note
@@ -873,7 +889,7 @@ func _poke_goblins() -> void:
 			g._think_timer = min(g._think_timer, 0.15)
 
 func _regenerate() -> void:
-	_clear_stimuli(); _clear_goblins(); _clear_enemies(); _clear_poi_markers(); _clear_lairs()
+	_clear_stimuli(); _clear_goblins(); _clear_enemies(); _clear_poi_markers(); _clear_lairs(); _clear_camp()
 	selected_goblin = null
 	used_goblin_names.clear()
 	poi_spawn_mode = ""
@@ -905,6 +921,8 @@ func _regenerate() -> void:
 	_spawn_stones()
 	var start_world: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
 	king.global_position = start_world
+	_camp_anchor_pos = start_world
+	_camp_distance_ref = 0.0
 	king.max_hp = 100
 	king.hp = king.max_hp
 	king.under_attack_timer = 0.0
@@ -926,6 +944,7 @@ func _process(delta: float) -> void:
 	if phase == GamePhase.PLAYING:
 		_update_world_pressure(delta)
 		_update_lairs(delta)
+		_update_camp(delta)
 		_check_win_lose()
 	if debug_draw:
 		for g in goblins:
@@ -1204,6 +1223,15 @@ func on_enemy_died(e: Node, killer: Node = null) -> void:
 	enemies.erase(e)
 	if e != null and is_instance_valid(e) and ("lair" in e) and e.lair != null and is_instance_valid(e.lair) and e.lair.has_method("on_enemy_unbind"):
 		e.lair.on_enemy_unbind(e)
+	# Крыса стоянки: анти-AFK — без золота, только 1 опыт убийце.
+	if e != null and is_instance_valid(e) and ("is_camp_vermin" in e) and bool(e.is_camp_vermin):
+		inc_stat("camp_vermin_killed")
+		if killer != null and is_instance_valid(killer) and killer.has_method("gain_exp"):
+			killer.gain_exp(1)
+			if killer.has_method("spawn_float_text") == false and has_method("spawn_float_text"):
+				spawn_float_text(e.global_position + Vector2(0, -18), "+1 опыт (лагерь)", Color(0.8, 0.9, 0.7))
+		record_world_event("camp_vermin_killed", {"by": str(killer.goblin_name) if killer != null and is_instance_valid(killer) and ("goblin_name" in killer) else "", "camp_id": int(e.camp_id) if "camp_id" in e else -1})
+		return
 	# Drop gold from enemy (more dangerous / higher level = more)
 	var drop_amount: int = 3
 	if e != null and is_instance_valid(e):
@@ -1478,13 +1506,14 @@ func _ru_action(a: String) -> String:
 		"attack":"Атакует","attack_hit":"Удар/выстрел","no_attack":"Не атакует","flee":"Бежит","heal":"Лечится/отходит",
 		"eat_food":"Идёт за едой","gold":"Идёт за золотом","stone":"Ищет камни","pickup_gold":"Подобрал золото",
 		"explore":"Идёт к флагу разведки","claim_explore":"Забрал награду разведки","rally":"К барабану","drummer":"Поднимает мораль",
-		"defend_king":"Защищает короля","attack_lair":"Атакует логово","lair_hit":"Удар по логову","path_fail":"Нет пути","stuck":"Застрял","damage_taken":"Получил урон","dead":"Погиб"
+		"defend_king":"Защищает короля","attack_lair":"Атакует логово","lair_hit":"Удар по логову","camp_tent_heal":"Лечится в палатке","path_fail":"Нет пути","stuck":"Застрял","damage_taken":"Получил урон","dead":"Погиб"
 	}.get(a, a)
 
 func _ru_reason(r: String) -> String:
 	return {
 		"default":"обычное блуждание","carry_target":"есть цель переноски","at_stretcher":"дошёл до носилок","no_target":"нет цели",
 		"no_motivation":"нет мотивации","defend_king":"король под угрозой","attack_plan":"выгодная цель","no_target_ratio":"нет выгодной цели",
+		"camp_heal":"рядом палатка стоянки",
 		"too_risky_ratio":"слишком рискованно","out_of_range":"вне радиуса","plan_rejected":"план атаки отклонён",
 		"gather_stone":"нужны камни","food_or_motivation":"нужна еда/мотивация","gold_nearby":"видит золото","explore_reward":"видит флаг разведки",
 		"reward_taken":"награда получена","gold_taken":"золото подобрано","empty_path":"путь не найден","no_progress":"нет прогресса",
@@ -1610,7 +1639,7 @@ func _place_poi(poi_type: String, center: Vector2) -> void:
 	lair.setup(map, king, self, safe_center, lair.lair_id, map.map_seed + lair.lair_id * 97)
 	lairs.append(lair)
 	var cfg: Dictionary = Lair.get_config(poi_type)
-	var et: int = int(cfg.get("exit_enemy_type", Enemy.EnemyType.RAT))
+	var et: int = int(cfg.get("enemy_type", Enemy.EnemyType.RAT))
 	for _i in range(int(cfg.get("base_bound", 1))):
 		spawn_lair_enemy(lair, et, "resident", false)
 	match poi_type:
@@ -1786,6 +1815,91 @@ func _clear_lairs() -> void:
 			l.queue_free()
 	lairs.clear()
 	_lair_id_seq = 1
+
+func _update_camp(delta: float) -> void:
+	if king == null or not is_instance_valid(king):
+		return
+	# Стоянка появляется, когда король стоит на месте без цели переноски.
+	var moved: float = king.global_position.distance_to(_camp_anchor_pos)
+	if moved > 10.0:
+		_camp_anchor_pos = king.global_position
+		_camp_distance_ref = 0.0
+	if camp != null and is_instance_valid(camp):
+		# Король двинулся достаточно далеко — стоянка разбирается.
+		if moved > float(Camp.CONFIG["break_dist"]) or king.has_target:
+			_break_camp("king_moved")
+		else:
+			camp.tick(delta)
+		return
+	# Не ставим лагерь при активной цели переноса или пока король уже едет.
+	if king.has_target:
+		_camp_distance_ref = 0.0
+		_camp_anchor_pos = king.global_position
+		return
+	_camp_distance_ref += delta
+	if _camp_distance_ref >= float(Camp.CONFIG["idle_to_form"]):
+		_form_camp()
+
+func _form_camp() -> void:
+	if camp != null and is_instance_valid(camp):
+		return
+	camp = Camp.new()
+	camp.global_position = king.global_position
+	add_child(camp)
+	camp.setup(self, map, king.global_position, _camp_id_seq)
+	_camp_id_seq += 1
+	inc_stat("camp_formed")
+	_show_note("Король разбил стоянку: палатки лечения и... мусор")
+
+func _break_camp(reason: String) -> void:
+	if camp != null and is_instance_valid(camp):
+		camp.break_camp(reason)
+	camp = null
+	_camp_distance_ref = 0.0
+	_camp_anchor_pos = king.global_position if king != null and is_instance_valid(king) else _camp_anchor_pos
+
+func get_camp() -> Node:
+	if camp != null and is_instance_valid(camp):
+		return camp
+	return null
+
+func spawn_camp_rat(camp_node: Node, pile_pos: Vector2) -> Node:
+	if not _can_auto_spawn_enemy():
+		inc_stat("global_cap_blocked")
+		return null
+	sim_stats["enemy_spawned"] = int(sim_stats.get("enemy_spawned", 0)) + 1
+	var e: Enemy = Enemy.new()
+	e.enemy_type = Enemy.EnemyType.RAT
+	add_child(e)
+	var pos: Vector2 = _snap_world_pos(pile_pos + Vector2(randf_range(-18.0, 18.0), randf_range(-18.0, 18.0)))
+	e.global_position = pos
+	e.setup(map, king, self, _snap_world_pos(pile_pos), [])
+	e.is_camp_vermin = true
+	e.camp_id = int(camp_node.camp_id) if camp_node != null and ("camp_id" in camp_node) else -1
+	e.role = "camp_rat"
+	e.level_cap = int(Camp.CONFIG.get("rat_level_cap", 2))
+	e.max_hp = maxi(10, int(round(float(e.max_hp) * 0.75)))
+	e.hp = e.max_hp
+	e.attack_damage = maxi(1, int(round(float(e.attack_damage) * 0.75)))
+	e.aggro_range = 210.0
+	e.leash_radius = 240.0
+	e.roam_radius = 180.0
+	e.sally_duration = 9999.0
+	_configure_enemy_progression(e, 10)
+	# Крысы лагеря сразу «бродят» вокруг кучи, но без награды.
+	e._enter_state(Enemy.EnemyState.ROAM)
+	e._pick_roam_target()
+	enemies.append(e)
+	inc_stat("camp_rat_spawned")
+	record_world_event("camp_rat_spawned", {"camp_id": e.camp_id, "enemy": e.name, "x": pos.x, "y": pos.y})
+	return e
+
+func _clear_camp() -> void:
+	if camp != null and is_instance_valid(camp):
+		camp.queue_free()
+	camp = null
+	_camp_distance_ref = 0.0
+	_camp_id_seq = 1
 
 func _spawn_gold_stash(pos: Vector2, amount: int) -> void:
 	var s: Stimulus = Stimulus.new()
