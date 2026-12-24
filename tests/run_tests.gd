@@ -76,6 +76,7 @@ func _init() -> void:
 	_test_p1_world_automation()
 	_test_p2_world_automation()
 	_test_analyst_p0_fixes()
+	_test_revive_and_leaders()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
 	_test_enemy_multipliers_survive_levelup()
@@ -960,6 +961,99 @@ func _test_analyst_p0_fixes() -> void:
 	g.free()
 	s.free()
 	stub.free()
+
+
+func _test_revive_and_leaders() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var MainScript = load("res://scripts/main.gd")
+	var m = MainScript.new()
+	# 1) Цена оживления растёт с уровнем и талантами
+	var c1: int = m.revive_cost_for({"level": 1, "talents": []})
+	var c3: int = m.revive_cost_for({"level": 3, "talents": []})
+	var c3t: int = m.revive_cost_for({"level": 3, "talents": ["scout_light_step"]})
+	_assert(c1 > 0 and c3 > c1, "revive: cost grows with level")
+	_assert(c3t > c3, "revive: cost grows with talents")
+	# 2) Лимит максимального отряда
+	var crowd: Array = []
+	for _i in range(m.MAX_GOBLINS):
+		var cg = G.new()
+		cg.alive = true
+		crowd.append(cg)
+	m.goblins = crowd
+	_assert(m._try_spawn_goblin_paid(G.GoblinType.PEON) == false, "revive: max goblin cap blocks paid hire")
+	m.goblins = []
+	for cg: Variant in crowd:
+		cg.free()
+	# 3) Снимок гоблина и восстановление с вещами/талантами
+	var g = G.new()
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	g.goblin_name = "Тест"
+	g.personality = "greedy"
+	g.level = 4
+	g.exp_points = 7
+	g.exp_to_next = 65
+	g.personal_gold = 11
+	g.stones = 3
+	g.is_leader = true
+	g.talents.append("scout_light_step")
+	g.talent_branch = "scout"
+	g.action_history = {"carry": 3}
+	g._recalc_stats()
+	var snap: Dictionary = g.make_snapshot()
+	var g2 = G.new()
+	g2.goblin_type = G.GoblinType.PEON
+	g2._apply_type_base_stats()
+	g2._recalc_stats()
+	g2.apply_snapshot(snap)
+	_assert(g2.goblin_name == "Тест" and g2.level == 4, "revive: snapshot restores name and level")
+	_assert(g2.talents.has("scout_light_step") and g2.talent_branch == "scout", "revive: snapshot restores talents")
+	_assert(g2.personal_gold == 11 and g2.stones == 3, "revive: snapshot restores belongings (gold/stones)")
+	_assert(g2.is_leader == true and g2.max_hp == g.max_hp and g2.hp == g2.max_hp, "revive: snapshot restores leader flag and full stats")
+	_assert(int(g2.action_history.get("carry", 0)) == 3 and g2.personality == "greedy", "revive: snapshot restores history and personality")
+	# 4) Смерть сохраняет павшего в лазарет
+	var m2 = MainScript.new()
+	var g3 = G.new()
+	g3.goblin_type = G.GoblinType.WARRIOR
+	g3._apply_type_base_stats()
+	g3._recalc_stats()
+	g3.goblin_name = "Павший"
+	g3.level = 3
+	g3.talents.append("warrior_hard_hit")
+	g3.personal_gold = 5
+	g3.alive = true
+	m2.goblins = [g3]
+	m2.on_goblin_died(g3, null)
+	_assert(m2.fallen_goblins.size() == 1 and m2.goblins.is_empty(), "revive: death stores fallen goblin")
+	_assert(str(m2.fallen_goblins[0].get("name", "")) == "Павший" and int(m2.fallen_goblins[0].get("level", 0)) == 3, "revive: fallen snapshot keeps name/level")
+	_assert((m2.fallen_goblins[0].get("talents", []) as Array).has("warrior_hard_hit"), "revive: fallen snapshot keeps talents")
+	# 4b) Само оживление: списывает золото и возвращает гоблина с вещами/талантами
+	m2.gold = 100
+	var cost_before: int = m2.revive_cost_for(m2.fallen_goblins[0])
+	var revived_ok: bool = m2.revive_goblin(0)
+	_assert(revived_ok == true and m2.fallen_goblins.is_empty(), "revive: revive_goblin restores goblin and clears fallen entry")
+	_assert(m2.gold == 100 - cost_before, "revive: revive deducts gold cost from treasury")
+	_assert(m2.get_goblins().size() == 1, "revive: revived goblin returns to roster")
+	var rg: Variant = m2.get_goblins()[0] if m2.get_goblins().size() > 0 else null
+	_assert(rg != null and str(rg.goblin_name) == "Павший" and int(rg.level) == 3 and int(rg.personal_gold) == 5 and rg.talents.has("warrior_hard_hit"), "revive: revived goblin keeps name, level, gold and talents")
+	_assert(int(m2.sim_stats.get("goblin_revived", 0)) == 1, "revive: goblin_revived counter increments")
+	# 5) Лидеры: не больше двух, переносятся через _capture_campaign_leaders
+	var m3 = MainScript.new()
+	var l1 = G.new(); l1.alive = true; l1.goblin_type = G.GoblinType.WARRIOR; l1._apply_type_base_stats(); l1.goblin_name = "Л1"
+	var l2 = G.new(); l2.alive = true; l2.goblin_type = G.GoblinType.ARCHER; l2._apply_type_base_stats(); l2.goblin_name = "Л2"
+	var l3 = G.new(); l3.alive = true; l3.goblin_type = G.GoblinType.PEON; l3._apply_type_base_stats(); l3.goblin_name = "Л3"
+	m3.goblins = [l1, l2, l3]
+	m3.selected_goblin = l1; m3._toggle_selected_leader()
+	m3.selected_goblin = l2; m3._toggle_selected_leader()
+	m3.selected_goblin = l3; m3._toggle_selected_leader()
+	_assert(l1.is_leader and l2.is_leader and not l3.is_leader, "leaders: max 2 leaders enforced")
+	m3._capture_campaign_leaders()
+	_assert(m3.campaign_leaders.size() == 2, "leaders: up to 2 leaders captured for next level")
+	_assert(bool(m3.campaign_leaders[0].get("is_leader", false)) and bool(m3.campaign_leaders[1].get("is_leader", false)), "leaders: captured snapshots keep leader flag")
+	m3.free(); m2.free(); m.free()
+	l1.free(); l2.free(); l3.free()
+	g2.free(); g.free(); g3.free()
 
 
 func _test_all_scripts_load() -> void:

@@ -52,6 +52,7 @@ var speed_boost_timer: float = 0.0
 var goblin_name: String = "Гоблин"
 var selected: bool = false
 var alive: bool = true
+var is_leader: bool = false
 
 # --- Combat motivation / flee (MVP) ---
 var _morale: float = 1.0
@@ -608,6 +609,75 @@ func _maybe_pick_talent() -> bool:
 		world.record_world_event("talent_picked", {"goblin": goblin_name, "branch": branch, "talent": str(t["id"]), "cost": cost, "level": level, "personal_gold": personal_gold})
 	_log("TALENT %s branch=%s cost=%d wallet=%d" % [str(t["id"]), branch, cost, personal_gold])
 	return true
+
+func make_snapshot() -> Dictionary:
+	return {
+		"name": goblin_name,
+		"type": int(goblin_type),
+		"personality": personality,
+		"level": level,
+		"exp_points": exp_points,
+		"exp_to_next": exp_to_next,
+		"strength": strength,
+		"agility": agility,
+		"armor": armor,
+		"base_max_hp": base_max_hp,
+		"base_damage": base_damage,
+		"base_speed": base_speed,
+		"attack_range": attack_range,
+		"talents": talents.duplicate(),
+		"talent_branch": talent_branch,
+		"personal_gold": personal_gold,
+		"stones": stones,
+		"action_history": action_history.duplicate(true),
+		"is_leader": is_leader,
+	}
+
+
+func apply_snapshot(snap: Dictionary) -> void:
+	if snap.is_empty():
+		return
+	goblin_name = str(snap.get("name", goblin_name))
+	personality = str(snap.get("personality", personality))
+	level = int(snap.get("level", 1))
+	exp_points = int(snap.get("exp_points", 0))
+	exp_to_next = int(snap.get("exp_to_next", 20))
+	strength = int(snap.get("strength", strength))
+	agility = int(snap.get("agility", agility))
+	armor = int(snap.get("armor", armor))
+	base_max_hp = int(snap.get("base_max_hp", base_max_hp))
+	base_damage = int(snap.get("base_damage", base_damage))
+	base_speed = float(snap.get("base_speed", base_speed))
+	attack_range = float(snap.get("attack_range", attack_range))
+	talents.clear()
+	var tal_src: Variant = snap.get("talents", [])
+	if tal_src is Array:
+		for t: Variant in tal_src:
+			talents.append(str(t))
+	talent_branch = str(snap.get("talent_branch", ""))
+	personal_gold = int(snap.get("personal_gold", 0))
+	stones = int(snap.get("stones", 0))
+	var hist_src: Variant = snap.get("action_history", {})
+	action_history = (hist_src as Dictionary).duplicate(true) if hist_src is Dictionary else {}
+	is_leader = bool(snap.get("is_leader", false))
+	_recalc_stats()
+	hp = max_hp
+	carry_motivation = 100.0
+	_morale = 1.0
+	_burst_damage = 0.0
+	_burst_timer = 0.0
+	_attack_target = null
+	_gather_target = null
+	_unreachable_stimuli.clear()
+	_path_fail_cd = 0.0
+	_flee_exit_cooldown = 0.0
+	_combat_timer = 0.0
+	slow_timer = 0.0
+	slow_mult = 1.0
+	state = State.WANDER
+	if map != null:
+		_pick_wander_target(true)
+
 
 func _talent_names_ru() -> String:
 	if talents.is_empty():
@@ -2855,3 +2925,5 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	if font != null:
 		draw_string(font, Vector2(-10, -26 + bob), "%s lv%d" % [label, level], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.95, 0.5, 0.95))
+		if is_leader:
+			draw_string(font, Vector2(-5, -36 + bob), "★", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.82, 0.22, 0.98))

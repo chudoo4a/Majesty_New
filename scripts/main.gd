@@ -63,6 +63,16 @@ var _cascade_cd: float = 0.0
 const START_GOLD: int = 30
 # Стартовый отряд: 4 пеона, 2 воина, 2 лучника, 1 барабанщик (значения Goblin.GoblinType)
 const INITIAL_PARTY_TYPES: Array[int] = [0, 0, 0, 0, 2, 2, 4, 4, 5]
+const MAX_GOBLINS: int = 12
+const MAX_LEADERS: int = 2
+const REVIVE_BASE_COST: int = 8
+const REVIVE_LEVEL_COST: int = 6
+const REVIVE_TALENT_COST: int = 8
+var fallen_goblins: Array[Dictionary] = []
+var campaign_leaders: Array[Dictionary] = []
+var revive_panel: PanelContainer = null
+var revive_list: VBoxContainer = null
+var revive_open: bool = false
 var gold: int = START_GOLD
 var _stim_id_seq: int = 1
 # World pressure (gradual difficulty, no hard timer)
@@ -186,6 +196,8 @@ var sim_stats := {
 	"kill_gold_earned": 0,
 	"flee_reenter_count": 0,
 	"talent_tier_2_picked": 0,
+	"goblin_revived": 0,
+	"leader_carried": 0,
 	"camp_formed": 0,
 	"camp_broken": 0,
 	"camp_tent_heal": 0,
@@ -292,8 +304,8 @@ func _setup_hud() -> void:
 	controls_panel.name = "ControlsPanel"
 	controls_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	controls_panel.offset_left = 10
-	controls_panel.offset_top = -290
-	controls_panel.offset_right = 430
+	controls_panel.offset_top = -320
+	controls_panel.offset_right = 520
 	controls_panel.offset_bottom = -10
 	controls_panel.scale = Vector2(1.0, 1.0)
 	hud.add_child(controls_panel)
@@ -302,7 +314,7 @@ func _setup_hud() -> void:
 		cm.add_theme_constant_override(k, 7)
 	controls_panel.add_child(cm)
 	var controls_label := Label.new()
-	controls_label.text = "ПКМ цель | H еда(4g) B барабан(6g) V кнут(5g)\nG золото | T награда за врага(8g) | E флаг разведки(5g, +7g/+14оп)\n2xЛКМ король подгон | ЛКМ по награде — отмена\n1-4 наём: Пеон6g Воин12g Лучник14g Барабан10g | 7-9 враги | U прокачка R рестарт"
+	controls_label.text = "ПКМ цель | H еда(4g) B барабан(6g) V кнут(5g)\nG золото | T награда за врага(8g) | E флаг разведки(5g, +7g/+14оп)\n2xЛКМ король подгон | ЛКМ по награде — отмена\n1-4 наём: Пеон6g Воин12g Лучник14g Барабан10g | 7-9 враги | U прокачка R новый уровень\nZ — оживить павших | L — лидер (до 2, переносится с вещами и талантами)"
 	cm.add_child(controls_label)
 
 	var lair_box := VBoxContainer.new()
@@ -359,6 +371,7 @@ func _setup_hud() -> void:
 	sm.add_child(status_label)
 
 	_build_upgrades_panel()
+	_build_revive_panel()
 	_init_stim_cooldowns()
 	_refresh_hud()
 
@@ -368,6 +381,7 @@ func _spawn_initial_goblins() -> void:
 	# Стартовый отряд: 4 пеона, 2 воина, 2 лучника, 1 барабанщик.
 	for t: int in INITIAL_PARTY_TYPES:
 		_spawn_goblin(t as Goblin.GoblinType, start + Vector2(randf_range(-40, 40), randf_range(-40, 40)))
+	_spawn_campaign_leaders(start)
 
 func _spawn_goblin(type: Goblin.GoblinType, pos: Vector2) -> void:
 	var g: Goblin = Goblin.new()
@@ -382,7 +396,67 @@ func _spawn_goblin(type: Goblin.GoblinType, pos: Vector2) -> void:
 	sim_stats["goblin_spawned"] = int(sim_stats.get("goblin_spawned",0)) + 1
 	_log("spawn_goblin name=%s type=%s pos=%s" % [g.goblin_name, str(type), str(pos)])
 
+
+func _spawn_goblin_from_snapshot(snap: Dictionary, pos: Vector2) -> Goblin:
+	var g: Goblin = Goblin.new()
+	g.goblin_type = int(snap.get("type", 0)) as Goblin.GoblinType
+	add_child(g)
+	g.global_position = pos
+	g.setup(map, king, self)
+	g.apply_snapshot(snap)
+	if not used_goblin_names.has(g.goblin_name):
+		used_goblin_names.append(g.goblin_name)
+	goblins.append(g)
+	_log("restore_goblin name=%s type=%s lv=%d leader=%s pos=%s" % [g.goblin_name, str(g.goblin_type), g.level, str(g.is_leader), str(pos)])
+	return g
+
+
+func _spawn_campaign_leaders(start: Vector2) -> void:
+	if campaign_leaders.is_empty():
+		return
+	for snap: Dictionary in campaign_leaders:
+		if get_goblins().size() >= MAX_GOBLINS:
+			break
+		var pos: Vector2 = _snap_world_pos(start + Vector2(randf_range(-54, 54), randf_range(-54, 54)))
+		var g: Goblin = _spawn_goblin_from_snapshot(snap, pos)
+		if g != null:
+			g.is_leader = true
+			inc_stat("leader_carried")
+			record_world_event("leader_carried", {"name": g.goblin_name, "type": str(g.goblin_type), "level": g.level, "talents": g.talents.size(), "personal_gold": g.personal_gold})
+
+
+func _capture_campaign_leaders() -> void:
+	var alive_leaders: Array[Dictionary] = []
+	var any_leader: bool = false
+	for g: Variant in goblins:
+		if not is_instance_valid(g):
+			continue
+		if ("is_leader" in g) and bool(g.is_leader):
+			any_leader = true
+			if g.has_method("make_snapshot"):
+				alive_leaders.append(g.make_snapshot())
+	for snap: Dictionary in fallen_goblins:
+		if bool(snap.get("is_leader", false)):
+			any_leader = true
+	if alive_leaders.size() > 0:
+		campaign_leaders = alive_leaders.slice(0, MAX_LEADERS)
+	elif any_leader:
+		campaign_leaders.clear()
+
+
+func revive_cost_for(snap: Dictionary) -> int:
+	var lvl: int = maxi(1, int(snap.get("level", 1)))
+	var tal_n: int = 0
+	var tal_src: Variant = snap.get("talents", [])
+	if tal_src is Array:
+		tal_n = (tal_src as Array).size()
+	return maxi(1, REVIVE_BASE_COST + (lvl - 1) * REVIVE_LEVEL_COST + tal_n * REVIVE_TALENT_COST)
+
+
 func _try_spawn_goblin_paid(type: Goblin.GoblinType, at_pos: Vector2 = Vector2.INF) -> bool:
+	if get_goblins().size() >= MAX_GOBLINS:
+		_show_note("Отряд заполнен: максимум %d гоблинов" % MAX_GOBLINS)
+		return false
 	var cost: int = int(goblin_spawn_costs.get(type, 0))
 	if gold < cost:
 		_show_note("Не хватает золота: гоблин стоит %d зол." % cost)
@@ -556,15 +630,22 @@ func _refresh_hud() -> void:
 	if map != null and map.has_method("get_biome_at_world"):
 		biome = map.get_biome_at_world(king.global_position)
 		biome_ru = map.get_biome_name_ru(biome) if map.has_method("get_biome_name_ru") else biome
+	var leaders_n: int = 0
+	for g: Variant in get_goblins():
+		if is_instance_valid(g) and ("is_leader" in g) and bool(g.is_leader):
+			leaders_n += 1
 	info_label.text = "Король гоблинов (прототип)\n" \
 		+ "HP короля: %d/%d | Казна: %d | Носильщики: %d/%d (нужно %d)\n" % [king.hp, king.max_hp, gold, carriers, king.max_carriers, king.carriers_needed] \
 		+ "Средняя мотивация: %d%% | Статус: %s | Давление: %d | Биом: %s\n" % [int(avg_mot), blocker, world_pressure_level, biome_ru] \
+		+ "Отряд: %d/%d | Павшие: %d | Лидеры: %d/%d | Оживление: Z\n" % [get_goblins().size(), MAX_GOBLINS, fallen_goblins.size(), leaders_n, MAX_LEADERS] \
 		+ "Гоблины П/В/Л/Б: %d/%d/%d/%d | Враги К/Л/Бр/Каб/Паук/Рейд: %d/%d/%d/%d/%d/%d\n" % [gc[0],gc[1],gc[2],gc[3], ec[0],ec[1],ec[2],ec[3],ec[4],ec[5]] \
 		+ "Логова: %d живых | Привязано: %d | Враги (автолимит): %d/%d\n" % [lairs_alive, bound_total, get_enemies().size(), global_auto_enemy_cap()] \
 		+ "Стоянка: %s\n" % camp_txt \
 		+ "КД: Еда%d Барабан%d Кнут%d Награда%d | Цель: %s  Дист: %d  Seed: %d | Дебаг:%s" % [cd_h, cd_b, cd_v, cd_t, ("есть" if king.has_target else "нет"), int(dist), map.map_seed, ("ВКЛ" if debug_draw else "выкл")]
 	if hud_note != "":
 		info_label.text += "\n" + hud_note
+	if revive_panel != null and revive_panel.visible:
+		_refresh_revive_ui()
 
 func _avg_carry_motivation() -> float:
 	var total: float = 0.0
@@ -706,6 +787,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				if upgrades_panel != null:
 					upgrades_panel.visible = upgrades_open
 				_refresh_upgrades_ui()
+			KEY_Z:
+				_toggle_revive_panel()
+			KEY_L:
+				_toggle_selected_leader()
 
 func _toggle_debug_draw() -> void:
 	debug_draw = not debug_draw
@@ -996,6 +1081,11 @@ func _poke_goblins() -> void:
 			g._think_timer = min(g._think_timer, 0.15)
 
 func _regenerate() -> void:
+	_capture_campaign_leaders()
+	fallen_goblins.clear()
+	revive_open = false
+	if revive_panel != null:
+		revive_panel.visible = false
 	_clear_stimuli(); _clear_goblins(); _clear_enemies(); _clear_poi_markers(); _clear_lairs(); _clear_camp()
 	selected_goblin = null
 	used_goblin_names.clear()
@@ -1014,6 +1104,7 @@ func _regenerate() -> void:
 	if upgrades_panel != null:
 		upgrades_panel.visible = false
 	_refresh_upgrades_ui()
+	_refresh_revive_ui()
 	_init_stim_cooldowns()
 	decision_log.clear()
 	world_event_log.clear()
@@ -1539,8 +1630,11 @@ func on_goblin_died(g: Node, attacker: Node = null) -> void:
 				if is_instance_valid(l) and int(l.lair_id) == int(attacker.lair_id) and l.alive and l.has_method("add_treasure"):
 					l.add_treasure(5)
 					break
-	if g != null and "goblin_name" in g:
-		used_goblin_names.erase(g.goblin_name)
+	if g != null and is_instance_valid(g) and g.has_method("make_snapshot"):
+		var snap: Dictionary = g.make_snapshot()
+		fallen_goblins.append(snap)
+		record_world_event("goblin_fallen", {"name": str(snap.get("name", "")), "type": int(snap.get("type", 0)), "level": int(snap.get("level", 1)), "talents": (snap.get("talents", []) as Array).size(), "personal_gold": int(snap.get("personal_gold", 0)), "is_leader": bool(snap.get("is_leader", false)), "revive_cost": revive_cost_for(snap)})
+		_refresh_revive_ui()
 	if selected_goblin == g:
 		selected_goblin = null
 	goblins.erase(g)
@@ -1710,6 +1804,152 @@ func _refresh_upgrades_ui() -> void:
 		btn.disabled = owned or not can_buy
 		btn.pressed.connect(func(): _buy_king_upgrade(id))
 		row.add_child(btn)
+
+func _goblin_type_ru(t: int) -> String:
+	match t:
+		0: return "Пеон"
+		1: return "Носильщик"
+		2: return "Воин"
+		3: return "Собиратель"
+		4: return "Лучник"
+		5: return "Барабанщик"
+	return "Гоблин"
+
+
+func _build_revive_panel() -> void:
+	revive_panel = PanelContainer.new()
+	revive_panel.name = "RevivePanel"
+	revive_panel.set_anchors_preset(Control.PRESET_CENTER)
+	revive_panel.offset_left = -310
+	revive_panel.offset_top = -230
+	revive_panel.offset_right = 310
+	revive_panel.offset_bottom = 230
+	revive_panel.visible = false
+	hud.add_child(revive_panel)
+	var margin := MarginContainer.new()
+	for k: String in ["margin_left","margin_right","margin_top","margin_bottom"]:
+		margin.add_theme_constant_override(k, 10)
+	revive_panel.add_child(margin)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	margin.add_child(v)
+	var title := Label.new()
+	title.text = "Лазарет: оживление павших (Z — закрыть)"
+	v.add_child(title)
+	var hint := Label.new()
+	hint.text = "Цена растёт с уровнем и талантами; возвращаются вещи, личное золото, камни и таланты."
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(hint)
+	revive_list = VBoxContainer.new()
+	revive_list.add_theme_constant_override("separation", 4)
+	v.add_child(revive_list)
+	_refresh_revive_ui()
+
+
+func _refresh_revive_ui() -> void:
+	if revive_list == null:
+		return
+	for c in revive_list.get_children():
+		c.queue_free()
+	var alive_n: int = get_goblins().size()
+	var info := Label.new()
+	info.text = "Отряд: %d/%d | Казна: %dg" % [alive_n, MAX_GOBLINS, gold]
+	revive_list.add_child(info)
+	if fallen_goblins.is_empty():
+		var empty := Label.new()
+		empty.text = "Пока никто не погиб."
+		revive_list.add_child(empty)
+		return
+	for i in range(fallen_goblins.size()):
+		var idx: int = i
+		var snap: Dictionary = fallen_goblins[i]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		revive_list.add_child(row)
+		var lvl: int = int(snap.get("level", 1))
+		var tal_src: Variant = snap.get("talents", [])
+		var tal_n: int = (tal_src as Array).size() if tal_src is Array else 0
+		var cost: int = revive_cost_for(snap)
+		var label := Label.new()
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.text = "%s — %s, ур.%d, талантов: %d, кошелёк: %dg%s | Оживить: %dg" % [
+			str(snap.get("name", "?")), _goblin_type_ru(int(snap.get("type", 0))), lvl, tal_n,
+			int(snap.get("personal_gold", 0)), (" ★лидер" if bool(snap.get("is_leader", false)) else ""), cost
+		]
+		row.add_child(label)
+		var btn := Button.new()
+		btn.text = "Оживить"
+		btn.disabled = gold < cost or alive_n >= MAX_GOBLINS or phase != GamePhase.PLAYING
+		btn.pressed.connect(func(): revive_goblin(idx))
+		row.add_child(btn)
+
+
+func _toggle_revive_panel() -> void:
+	if phase != GamePhase.PLAYING:
+		return
+	revive_open = not revive_open
+	if revive_panel != null:
+		revive_panel.visible = revive_open
+	if revive_open:
+		_refresh_revive_ui()
+
+
+func revive_goblin(index: int) -> bool:
+	if phase != GamePhase.PLAYING:
+		return false
+	if index < 0 or index >= fallen_goblins.size():
+		return false
+	if get_goblins().size() >= MAX_GOBLINS:
+		_show_note("Отряд заполнен (%d/%d) — сначала освободи место" % [get_goblins().size(), MAX_GOBLINS])
+		return false
+	var snap: Dictionary = fallen_goblins[index]
+	var cost: int = revive_cost_for(snap)
+	if gold < cost:
+		_show_note("Не хватает золота на оживление: нужно %dg" % cost)
+		return false
+	gold -= cost
+	fallen_goblins.remove_at(index)
+	var pos: Vector2 = _snap_world_pos(king.global_position + Vector2(randf_range(-34, 34), randf_range(-34, 34))) if king != null and is_instance_valid(king) else Vector2.ZERO
+	var g: Goblin = _spawn_goblin_from_snapshot(snap, pos)
+	if g == null:
+		gold += cost
+		fallen_goblins.insert(index, snap)
+		return false
+	inc_stat("goblin_revived")
+	record_world_event("goblin_revived", {"name": g.goblin_name, "type": str(g.goblin_type), "level": g.level, "talents": g.talents.size(), "personal_gold": g.personal_gold, "stones": g.stones, "cost": cost, "gold_left": gold, "is_leader": g.is_leader})
+	_show_note("%s оживлён за %dg (ур.%d, талантов: %d)" % [g.goblin_name, cost, g.level, g.talents.size()])
+	_refresh_revive_ui()
+	_refresh_hud()
+	return true
+
+
+func _toggle_selected_leader() -> void:
+	if phase != GamePhase.PLAYING:
+		return
+	if selected_goblin == null or not is_instance_valid(selected_goblin):
+		_show_note("Выбери гоблина (ЛКМ), затем L")
+		return
+	if not ("is_leader" in selected_goblin):
+		return
+	if selected_goblin.is_leader:
+		selected_goblin.is_leader = false
+		_show_note("%s больше не лидер" % str(selected_goblin.goblin_name))
+	else:
+		var leaders_n: int = 0
+		for g: Variant in get_goblins():
+			if is_instance_valid(g) and ("is_leader" in g) and bool(g.is_leader):
+				leaders_n += 1
+		if leaders_n >= MAX_LEADERS:
+			_show_note("Максимум лидеров: %d" % MAX_LEADERS)
+			return
+		selected_goblin.is_leader = true
+		_show_note("%s — лидер (переносится на новый уровень с вещами и талантами)" % str(selected_goblin.goblin_name))
+	record_world_event("leader_toggle", {"goblin": str(selected_goblin.goblin_name), "is_leader": bool(selected_goblin.is_leader)})
+	_update_goblin_info()
+	_refresh_hud()
+	_refresh_revive_ui()
+
 
 func _prereqs_ok(id: String) -> bool:
 	var up: Dictionary = king_upgrades[id]
@@ -1916,8 +2156,9 @@ func _update_goblin_info() -> void:
 	if policy_tree_enabled and "policy_path" in g and str(g.policy_path) != "":
 		status_extra += "\nПолитика: " + str(g.policy_path)
 	var eff_armor: int = int(g.armor) + int(g.armor_bonus) if "armor_bonus" in g else int(g.armor)
-	goblin_info_label.text = "%s — %s (ур.%d) [%s]\nHP: %d/%d  СИЛ:%d ЛОВ:%d БРОН:%d\nОпыт: %d/%d  Урон:%d  Скор:%d\nМотивация:%d  Камни:%d  Кошелёк:%dg%s\nТаланты: %s\nДействие: %s\nПричина: %s\nЦель: %s\nВарианты: %s" % [
-		str(g.goblin_name), role, g.level, pers_ru, g.hp, g.max_hp, g.strength, g.agility, eff_armor,
+	var leader_tag: String = " [★ ЛИДЕР]" if ("is_leader" in g and bool(g.is_leader)) else ""
+	goblin_info_label.text = "%s — %s (ур.%d) [%s]%s\nHP: %d/%d  СИЛ:%d ЛОВ:%d БРОН:%d\nОпыт: %d/%d  Урон:%d  Скор:%d\nМотивация:%d  Камни:%d  Кошелёк:%dg%s\nТаланты: %s\nДействие: %s\nПричина: %s\nЦель: %s\nВарианты: %s" % [
+		str(g.goblin_name), role, g.level, pers_ru, leader_tag, g.hp, g.max_hp, g.strength, g.agility, eff_armor,
 		g.exp_points, g.exp_to_next, g.attack_damage, int(g.move_speed),
 		int(g.carry_motivation), g.stones, pg, status_extra, talents_txt,
 		why, why_reason, why_target, why_cands
