@@ -1,5 +1,7 @@
 .godot/
 .import/
+*.import
+*.uid
 *.tmp
 *.log
 tools/sim_dashboard/data/
