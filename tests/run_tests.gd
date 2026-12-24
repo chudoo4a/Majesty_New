@@ -184,6 +184,8 @@ func _test_lair_config_and_bound_cap() -> void:
 	_assert(rat["bound_cap"] >= rat["base_bound"], "rat nest cap >= base bound")
 	_assert(rat["exit_interval"] >= 100.0, "lair exit interval tuned for long runs")
 	_assert(rat["max_hp"] >= 60, "rat nest hp sized for settlement assault")
+	for k: String in ["rat_nest", "bandit_camp", "brute_den"]:
+		_assert(float(L.get_config(k).get("retreat_hp_ratio", 0.0)) >= 0.24, "lair sally retreats early enough: " + k)
 	var l = L.new()
 	l.poi_type = "rat_nest"
 	l.setup(null, null, null, Vector2.ZERO, 7, 12345)
@@ -223,7 +225,7 @@ func _test_camp_config_and_logic() -> void:
 	var cfg: Dictionary = C.get_config_all()
 	_assert(int(cfg.get("max_tents", 0)) >= 1, "camp has tents config")
 	_assert(float(cfg.get("idle_to_form", 0.0)) >= 10.0, "camp forms after long idle")
-	_assert(float(cfg.get("heal_stop_max", 0.0)) <= 0.6, "camp heal capped below full HP")
+	_assert(float(cfg.get("heal_stop_max", 0.0)) <= 0.75, "camp heal capped below full HP")
 	_assert(int(cfg.get("max_rats_total", 0)) <= 10, "camp rats capped (anti-AFK)")
 	var c = C.new()
 	# fake minimal setup without world/map

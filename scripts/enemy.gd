@@ -65,6 +65,7 @@ var _sprite_tex: Texture2D = null
 var _facing_vec: Vector2 = Vector2(0, 1)
 const ENEMY_SPRITE_COLS := 4
 const ENEMY_SPRITE_ROWS := 8
+const PASSIVE_XP_INTERVAL := 35.0
 
 func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, patrol: Array[Vector2] = []) -> void:
 	map = _map
@@ -236,7 +237,7 @@ func _process(delta: float) -> void:
 	# Монстры логова со временем набираются опыта, пока логово/мир живёт.
 	if lair_id >= 0 and not is_camp_vermin:
 		_xp_timer += delta
-		if _xp_timer >= 25.0:
+		if _xp_timer >= PASSIVE_XP_INTERVAL:
 			_xp_timer = 0.0
 			gain_exp(1)
 	if role == "sally" and state in [EnemyState.ROAM, EnemyState.CHASE, EnemyState.ALERT]:

@@ -121,7 +121,7 @@ func setup(_map: Node, _king: Node, _world: Node) -> void:
 	_apply_type_base_stats()
 	_recalc_stats()
 	hp = max_hp
-	camp_heal_stop = randf_range(0.30, 0.55)
+	camp_heal_stop = randf_range(0.35, 0.70)
 	camp_heal_acc = 0.0
 	if goblin_type == GoblinType.DRUMMER:
 		stones = 5
@@ -477,6 +477,8 @@ func _decide() -> void:
 			carry_score = maxf(carry_score, 0.35 + motiv * 0.4)
 		if goblin_type == GoblinType.WARRIOR:
 			carry_score *= 0.75
+		elif goblin_type == GoblinType.CARRIER:
+			carry_score *= 1.3
 		if goblin_type == GoblinType.ARCHER or goblin_type == GoblinType.DRUMMER:
 			carry_score *= 0.85
 		candidates.append({"action":"carry","score":carry_score,"reason":"carry_target"})
@@ -579,6 +581,9 @@ func _decide() -> void:
 			# high-level goblins may pick a bit more dangerous public fights
 			if _bravado() > 0.3 and bounty_bonus > 0.0 and float(hp) / float(maxi(1,max_hp)) >= 0.7:
 				es += 0.08 * _bravado()
+			# Ролевой вес: воины охотнее идут в бой, а не в переноску/сбор
+			if goblin_type == GoblinType.WARRIOR:
+				es *= 1.4
 			candidates.append({"action":"attack","score":es,"reason":"attack_plan","ratio":float(plan.get("ratio",0.0)),"required":float(plan.get("required",0.0))})
 			if es > best_score:
 				best_score = es
@@ -1404,6 +1409,9 @@ func _should_flee() -> bool:
 	var hp_ratio: float = float(hp) / float(maxi(1, max_hp))
 	var flee_hp := FLEE_HP_RATIO
 	var morale_flee := MORALE_FLEE
+	# Воины держат строй дольше: порог бегства ниже на 0.08
+	if goblin_type == GoblinType.WARRIOR:
+		flee_hp -= 0.08
 	if personality == "brave":
 		flee_hp -= 0.08
 		morale_flee -= 0.08

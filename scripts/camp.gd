@@ -12,8 +12,8 @@ const CONFIG := {
 	"max_tents": 3,
 	"tent_radius": 110.0,
 	"heal_per_sec": 0.14, # доля max_hp в секунду
-	"heal_stop_min": 0.30,
-	"heal_stop_max": 0.55,
+	"heal_stop_min": 0.35,
+	"heal_stop_max": 0.70,
 	"break_dist": 96.0,
 	"pile_level_times": [40.0, 120.0, 240.0],
 	"max_piles": 3,

@@ -34,6 +34,15 @@ var lairs: Array = []
 var _lair_id_seq: int = 1
 var camp: Camp = null
 var _camp_id_seq: int = 1
+# Стоимость найма гоблинов клавишами 1-4 (золото из казны)
+var goblin_spawn_costs: Dictionary = {
+	Goblin.GoblinType.PEON: 6,
+	Goblin.GoblinType.CARRIER: 8,
+	Goblin.GoblinType.WARRIOR: 12,
+	Goblin.GoblinType.GATHERER: 7,
+	Goblin.GoblinType.ARCHER: 14,
+	Goblin.GoblinType.DRUMMER: 10,
+}
 var _camp_anchor_pos: Vector2 = Vector2.ZERO
 var _camp_distance_ref: float = 0.0
 const BASE_GLOBAL_AUTO_ENEMY_CAP: int = 48
@@ -173,7 +182,7 @@ func get_ai_config() -> Dictionary:
 			"HOLD_RATIO_MARGIN": 0.15, "ATTACK_COMMIT_TIME": 1.5, "ENGAGE_LOCK_TIME": 1.5,
 			"AGGRO_SEE_RADIUS": 240.0, "SAFE_EXTRA_MARGIN": 25.0,
 		},
-		"economy": {"start_gold": 20},
+		"economy": {"start_gold": 20, "start_explore_reward_gold": 7, "start_explore_reward_exp": 14},
 		"lairs": Lair.get_config_all(),
 		"camp": Camp.get_config_all(),
 		"global_auto_enemy_cap": global_auto_enemy_cap(),
@@ -247,7 +256,7 @@ func _setup_hud() -> void:
 		cm.add_theme_constant_override(k, 7)
 	controls_panel.add_child(cm)
 	var controls_label := Label.new()
-	controls_label.text = "ПКМ цель | H еда(4g) B барабан(6g) V кнут(5g)\nG золото | T награда за врага(8g) | E флаг разведки(5g)\n2xЛКМ король подгон | ЛКМ по награде — отмена\n1-4 спавн P/War/Arch/Drum | 7-9 враги | U прокачка R рестарт"
+	controls_label.text = "ПКМ цель | H еда(4g) B барабан(6g) V кнут(5g)\nG золото | T награда за врага(8g) | E флаг разведки(5g, +7g/+14оп)\n2xЛКМ король подгон | ЛКМ по награде — отмена\n1-4 наём: Пеон6g Воин12g Лучник14g Барабан10g | 7-9 враги | U прокачка R рестарт"
 	cm.add_child(controls_label)
 
 	var lair_box := VBoxContainer.new()
@@ -326,6 +335,18 @@ func _spawn_goblin(type: Goblin.GoblinType, pos: Vector2) -> void:
 	goblins.append(g)
 	sim_stats["goblin_spawned"] = int(sim_stats.get("goblin_spawned",0)) + 1
 	_log("spawn_goblin name=%s type=%s pos=%s" % [g.goblin_name, str(type), str(pos)])
+
+func _try_spawn_goblin_paid(type: Goblin.GoblinType) -> bool:
+	var cost: int = int(goblin_spawn_costs.get(type, 0))
+	if gold < cost:
+		_show_note("Не хватает золота: гоблин стоит %d зол." % cost)
+		return false
+	gold -= cost
+	_spawn_goblin(type, _mouse_world_snapped())
+	record_world_event("goblin_hired", {"type": str(type), "cost": cost, "gold": gold})
+	_show_note("Нанят гоблин за %d зол." % cost)
+	_refresh_hud()
+	return true
 
 func _take_goblin_name() -> String:
 	# unique name from pool; if exhausted, add suffix
@@ -581,13 +602,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_V:
 				if phase == GamePhase.PLAYING: _place_stimulus_at(get_global_mouse_position(), Stimulus.StimulusType.WHIP)
 			KEY_1:
-				if phase == GamePhase.PLAYING: _spawn_goblin(Goblin.GoblinType.PEON, _mouse_world_snapped())
+				if phase == GamePhase.PLAYING: _try_spawn_goblin_paid(Goblin.GoblinType.PEON)
 			KEY_2:
-				if phase == GamePhase.PLAYING: _spawn_goblin(Goblin.GoblinType.WARRIOR, _mouse_world_snapped())
+				if phase == GamePhase.PLAYING: _try_spawn_goblin_paid(Goblin.GoblinType.WARRIOR)
 			KEY_3:
-				if phase == GamePhase.PLAYING: _spawn_goblin(Goblin.GoblinType.ARCHER, _mouse_world_snapped())
+				if phase == GamePhase.PLAYING: _try_spawn_goblin_paid(Goblin.GoblinType.ARCHER)
 			KEY_4:
-				if phase == GamePhase.PLAYING: _spawn_goblin(Goblin.GoblinType.DRUMMER, _mouse_world_snapped())
+				if phase == GamePhase.PLAYING: _try_spawn_goblin_paid(Goblin.GoblinType.DRUMMER)
 			KEY_7:
 				if phase == GamePhase.PLAYING: _spawn_enemy(Enemy.EnemyType.RAT, _mouse_world_snapped())
 			KEY_8:
@@ -874,13 +895,13 @@ func _place_explore_reward_at(world_pos: Vector2) -> void:
 	s.global_position = snapped
 	s.lifetime = -1.0
 	s.radius = 80.0
-	s.reward_gold = cost
-	s.reward_exp = 10
+	s.reward_gold = 7
+	s.reward_exp = 14
 	s.name = "Stim_%d" % _stim_id_seq
 	_stim_id_seq += 1
 	add_child(s)
 	stimuli.append(s)
-	record_world_event("explore_placed", {"stim_id": s.name, "x": snapped.x, "y": snapped.y, "gold": cost})
+	record_world_event("explore_placed", {"stim_id": s.name, "x": snapped.x, "y": snapped.y, "cost": cost, "reward_gold": s.reward_gold, "reward_exp": s.reward_exp})
 	gold -= cost
 	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
 	_poke_goblins()
@@ -1073,7 +1094,10 @@ func global_auto_enemy_cap() -> int:
 	# Для часового прогона и выросшей карты: кап растёт с давлением и площадью, но ограничен для FPS
 	var from_pressure: int = mini(48, world_pressure_level)
 	var from_map: int = int(round((_world_scale() - 1.0) * 24.0))
-	return mini(140, BASE_GLOBAL_AUTO_ENEMY_CAP + from_pressure + from_map)
+	var cap: int = BASE_GLOBAL_AUTO_ENEMY_CAP + from_pressure + from_map
+	if _world_scale() >= 1.5:
+		cap = int(ceil(float(cap) * 1.25))
+	return mini(140, cap)
 
 func _can_auto_spawn_enemy() -> bool:
 	return get_enemies().size() < global_auto_enemy_cap()
