@@ -23,6 +23,10 @@ func _init() -> void:
 	_test_stimulus_lair_bounty()
 	_test_camp_config_and_logic()
 	_test_camp_vermin_enemy_flags()
+	_test_peon_sheet_asset()
+	_test_all_scripts_load()
+	_test_biome_idle_fallback()
+	_test_enemy_multipliers_survive_levelup()
 	print("[TEST] Done. passed=%d failed=%d" % [_passed, _failed])
 	if _failed > 0:
 		quit(1)
@@ -225,8 +229,8 @@ func _test_camp_config_and_logic() -> void:
 	# fake minimal setup without world/map
 	c.camp_id = 9
 	c.anchor = Vector2(100, 100)
-	c.tents = [Vector2(100, 100)]
-	c.piles = [{"pos": Vector2(150, 150), "level": 0}]
+	c.tents.assign([Vector2(100, 100)])
+	c.piles.assign([{"pos": Vector2(150, 150), "level": 0}])
 	c.active = true
 	_assert(c.is_near_tent(Vector2(110, 100)), "tent detects nearby goblin")
 	_assert(not c.is_near_tent(Vector2(400, 400)), "tent ignores far goblin")
@@ -245,3 +249,62 @@ func _test_camp_vermin_enemy_flags() -> void:
 	_assert(e.camp_id == 3, "camp id set")
 	e.free()
 
+
+
+func _test_peon_sheet_asset() -> void:
+	var path := "res://assets/sprites/goblin_peon_sheet_v1.png"
+	_assert(ResourceLoader.exists(path), "peon sprite sheet exists")
+	var tex: Variant = load(path)
+	_assert(tex is Texture2D, "peon sprite sheet loads as texture")
+	if tex is Texture2D:
+		_assert(tex.get_width() == 256, "peon sheet width 4x64")
+		_assert(tex.get_height() == 512, "peon sheet height 8x64")
+		var g = load("res://scripts/goblin.gd").new()
+		g.goblin_type = g.GoblinType.PEON
+		_assert(g._peon_dir_col(Vector2(0, 1)) == 0, "sprite dir down col 0")
+		_assert(g._peon_dir_col(Vector2(-1, 0)) == 1, "sprite dir left col 1")
+		_assert(g._peon_dir_col(Vector2(1, 0)) == 2, "sprite dir right col 2")
+		_assert(g._peon_dir_col(Vector2(0, -1)) == 3, "sprite dir up col 3")
+		g.state = g.State.CARRYING
+		_assert(g._peon_action_row(true, false) == 2, "carry maps to row 2")
+		g.state = g.State.FLEEING
+		_assert(g._peon_action_row(true, false) == 6, "flee maps to row 6")
+		g.state = g.State.HEALING
+		_assert(g._peon_action_row(false, false) == 7, "heal maps to rest row 7")
+		g.free()
+
+
+func _test_all_scripts_load() -> void:
+	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd"]:
+		var sc: Variant = load("res://scripts/" + f)
+		_assert(sc != null, "script loads: " + f)
+
+func _test_biome_idle_fallback() -> void:
+	var E = load("res://scripts/enemy.gd")
+	for t: int in [E.EnemyType.WILD_BOAR, E.EnemyType.FOREST_SPIDER, E.EnemyType.ROAD_RAIDER]:
+		var e = E.new()
+		e.enemy_type = t
+		e.state = E.EnemyState.HOME_IDLE
+		e._next_idle_state()
+		_assert(e.state == E.EnemyState.WANDER_HOME, "biome inhabitant leaves HOME_IDLE: type %d" % t)
+		e.free()
+
+func _test_enemy_multipliers_survive_levelup() -> void:
+	var E = load("res://scripts/enemy.gd")
+	var e = E.new()
+	e.enemy_type = E.EnemyType.RAT
+	e._apply_type_stats()
+	e.hp_mult = 0.75
+	e.dmg_mult = 0.75
+	e.level_cap = 2
+	e.exp_to_next_base = 10
+	e.exp_to_next = 10
+	e._recalc_stats()
+	var hp_before: int = e.max_hp
+	var dmg_before: int = e.attack_damage
+	e.gain_exp(100)
+	_assert(e.level == 2, "enemy levels up under custom cap")
+	_assert(e.max_hp > hp_before, "hp_mult persists after level up")
+	_assert(e.attack_damage >= dmg_before, "dmg_mult persists after level up")
+	_assert(e.level_cap == 2, "custom level cap kept after level up")
+	e.free()

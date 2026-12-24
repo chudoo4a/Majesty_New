@@ -1,0 +1,97 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Модели подобраны под роли проекта «Король Гоблинов» с учётом цены.
+  // Основной пул — OpenCode Go (уже оплаченная подписка), дорогие модели
+  // (Claude Sonnet/Opus, GPT-6 Astra, Grok 4.7, Gemini 4 Argon, Kimi K3 и т.п.) не используются.
+  "model": "opencode-go/deepseek-v4.1-flash#high",
+  "agents": {
+    "build": {
+      "description": "Ведущий разработчик: правки GDScript, сцены, тесты и баланс проекта",
+      "mode": "primary",
+      "model": "opencode-go/deepseek-v4.1-flash#high"
+    },
+    "plan": {
+      "description": "Архитектор и планировщик: долгосрочный баланс, системы и разбор рисков (без правок)",
+      "mode": "primary",
+      "model": "opencode-go/deepseek-v4-pro#high"
+    },
+    "explore": {
+      "description": "Быстрый поиск по коду и докам проекта (только чтение)",
+      "mode": "subagent",
+      "model": "opencode-go/deepseek-v4.1-flash#low"
+    },
+    "general": {
+      "description": "Многошаговый исполнитель для исследований и независимых подзадач",
+      "mode": "subagent",
+      "model": "opencode-go/deepseek-v4.1-flash#high"
+    },
+    "gamedev-analyst": {
+      "description": "Геймдизайнер-аналитик: ИИ, баланс, телеметрия и долгие прогоны; только чтение и отчёт",
+      "mode": "subagent",
+      "model": "opencode-go/qwen3.7-plus#high",
+      "system": "Ты геймдизайнер-аналитик проекта «Король Гоблинов» (Godot 4, GDScript). Отвечай по-русски, опирайся на код, конфиги и телеметрию, давай конкретные выводы с числами и рисками. Ничего не редактируй.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" }
+      ]
+    },
+    "ai-tuner": {
+      "description": "Тюнер Utility AI и боя: поведение гоблинов/врагов, мотивация, награды, логова",
+      "mode": "subagent",
+      "model": "opencode-go/kimi-k3.2-flash#high",
+      "system": "Ты тюнер ИИ и боевого баланса проекта «Король Гоблинов» (Godot 4, GDScript). Отвечай по-русски, сохраняй инварианты телеметрии и enum-значений, после правок предлагай проверку тестами и headless-симуляцией.",
+      "permissions": [
+        { "action": "shell", "resource": "*", "effect": "allow" }
+      ]
+    },
+    "world-designer": {
+      "description": "Дизайнер мира: карты, биомы, логова, стоянки и масштабирование под часовые прогоны",
+      "mode": "subagent",
+      "model": "opencode-go/glm-5.3-flash#high",
+      "system": "Ты дизайнер мира проекта «Король Гоблинов» (Godot 4, GDScript): карта, биомы, логова, стоянка, давление мира. Отвечай по-русски, правь код и конфиги осторожно и проверяй тестами."
+    },
+    "qa-tester": {
+      "description": "QA-инженер: запускает автотесты и headless-симуляции, разбирает SIM_JSON и ошибки",
+      "mode": "subagent",
+      "model": "opencode-go/claude-haiku-5-5#medium",
+      "system": "Ты QA-инженер проекта «Король Гоблинов». Отвечай по-русски. Запускай run_tests.gd и sim_stats.gd на Windows-копии, кратко отчитывайся числами и ошибками; код игры не редактируй.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" }
+      ]
+    },
+    "docs-ru": {
+      "description": "Технический писатель: русские README, вики, подписи UI и инспектора",
+      "mode": "subagent",
+      "model": "opencode-go/qwen3.8-flash",
+      "system": "Ты технический писатель проекта «Король Гоблинов». Пиши по-русски, кратко и точно, поддерживай README, docs/wiki и русские подписи в соответствии с кодом."
+    },
+    "reviewer": {
+      "description": "Ревьюер изменений: корректность, регрессии, инварианты телеметрии",
+      "mode": "subagent",
+      "model": "opencode-go/gpt-6-luna#high",
+      "system": "Ты ревьюер проекта «Король Гоблинов». Отвечай по-русски, перечисли найденные проблемы по severity с файлами и строками; не редактируй файлы.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" }
+      ]
+    },
+    "sprite-artist": {
+      "description": "Художник проекта: спрайт-листы и концепты персонажей/монстров (Seedream 5.5)",
+      "mode": "all",
+      "model": "opencode-go/deepseek-v4.1-flash#low",
+      "system": "Ты художник проекта «Король Гоблинов». Помогаешь придумывать и генерировать спрайт-листы, иконки и концепты в едином top-down 2D стиле. Для генерации используй инструмент generate_image, пиши подробные английские промпты: персонаж, ракурс, сетка кадров, размеры, единый стиль, фон, без текста и лишних надписей."
+    },
+    "title": {
+      "model": "opencode-go/hy4-flash#none"
+    },
+    "summary": {
+      "model": "opencode-go/deepseek-v4.1-flash#low"
+    },
+    "compaction": {
+      "model": "opencode-go/deepseek-v4.1-flash#low"
+    }
+  },
+  "experimental": {
+    "image_generate": {
+      "model": "opencode/seedream-5.5"
+    }
+  }
+}

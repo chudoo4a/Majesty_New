@@ -58,6 +58,7 @@ var exp_to_next: int = 18
 var exp_to_next_base: int = 18
 var _roam_timer: float = 0.0
 var _retreat_cd: float = 0.0
+var _xp_timer: float = 0.0
 var is_camp_vermin: bool = false # крыса стоянки: 0 зол. / 1 опыт (анти-AFK)
 var camp_id: int = -1
 
@@ -87,6 +88,9 @@ var _base_attack_cooldown: float = 1.0
 var _base_exp_reward: int = 10
 var provoked: bool = false
 var neutral: bool = false
+# Множители, которые сохраняются при пересчёте статов (давление мира / крысы стоянки)
+var hp_mult: float = 1.0
+var dmg_mult: float = 1.0
 
 func _apply_type_stats() -> void:
 	neutral = false
@@ -120,8 +124,10 @@ func _apply_type_stats() -> void:
 	_recalc_stats()
 
 func _recalc_stats() -> void:
-	max_hp = _base_max_hp + strength * 1 + (level - 1) * 3
-	attack_damage = _base_attack_damage + int(floor(strength * 0.5)) + (level - 1)
+	var raw_hp: float = float(_base_max_hp + strength * 1 + (level - 1) * 3)
+	var raw_dmg: float = float(_base_attack_damage + int(floor(strength * 0.5)) + (level - 1))
+	max_hp = maxi(1, int(round(raw_hp * maxf(0.05, hp_mult))))
+	attack_damage = maxi(1, int(round(raw_dmg * maxf(0.05, dmg_mult))))
 	move_speed = _base_move_speed + agility * 1.0
 	attack_cooldown = maxf(0.3, _base_attack_cooldown - agility * 0.02)
 	exp_reward = _base_exp_reward + (level - 1) * 5
@@ -136,6 +142,12 @@ func _process(delta: float) -> void:
 	idle_timer = maxf(0.0, idle_timer - delta)
 	search_timer = maxf(0.0, search_timer - delta)
 	_retreat_cd = maxf(0.0, _retreat_cd - delta)
+	# Монстры логова со временем набираются опыта, пока логово/мир живёт.
+	if lair_id >= 0 and not is_camp_vermin:
+		_xp_timer += delta
+		if _xp_timer >= 25.0:
+			_xp_timer = 0.0
+			gain_exp(1)
 	if role == "sally" and state in [EnemyState.ROAM, EnemyState.CHASE, EnemyState.ALERT]:
 		_roam_timer -= delta
 		if _roam_timer <= 0.0:
@@ -346,6 +358,10 @@ func _next_idle_state() -> void:
 				_enter_state(EnemyState.GUARD)
 			else:
 				_enter_state(EnemyState.PATROL)
+		_:
+			# Обитатели биомов (кабан, паук, дорожный разбойник) и прочие:
+			# без этой ветки они застревали в HOME_IDLE с нулевым таймером.
+			_enter_state(EnemyState.WANDER_HOME)
 
 func _pick_home_wander_target() -> void:
 	if map == null:
@@ -539,8 +555,8 @@ func take_damage(amount: int, attacker: Node = null) -> void:
 				"dist_target": 0.0,
 				"extra": {"pos_x": global_position.x, "pos_y": global_position.y, "enemy_type": str(enemy_type)}
 			})
-		# Exp goes only to killer
-		if attacker != null and is_instance_valid(attacker) and attacker.has_method("gain_exp"):
+		# Exp goes only to killer. Крысы стоянки — анти-AFK: только 1 опыт в main.on_enemy_died.
+		if not is_camp_vermin and attacker != null and is_instance_valid(attacker) and attacker.has_method("gain_exp"):
 			attacker.gain_exp(exp_reward)
 		if world != null and world.has_method("on_enemy_died"):
 			world.on_enemy_died(self, attacker)

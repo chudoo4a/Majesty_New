@@ -209,10 +209,12 @@ func _update_rats(delta: float) -> void:
 		return
 	if world == null or not world.has_method("spawn_camp_rat"):
 		return
-	if get_vermin_count() >= int(CONFIG["max_rats_total"]):
-		return
+	# Сначала таймер: сканируем врагов только в момент реальной попытки спавна.
 	_rat_timer -= delta
 	if _rat_timer > 0.0:
+		return
+	if get_vermin_count() >= int(CONFIG["max_rats_total"]):
+		_rat_timer = minf(5.0, float(CONFIG["rat_interval"]))
 		return
 	_rat_timer = float(CONFIG["rat_interval"])
 	var active_piles: Array[Dictionary] = piles.filter(func(p): return int(p.get("level", 0)) > 0)
@@ -232,12 +234,17 @@ func break_camp(reason: String) -> void:
 	_log_event("camp_broken", {"camp_id": camp_id, "reason": reason, "idle_time": idle_time})
 	if world != null and world.has_method("inc_stat"):
 		world.inc_stat("camp_broken")
-	# Крысы остаются бродячими, но сохраняют флаг анти-AFK (0 зол. / 1 опыт)
+	# Крысы остаются бродячими одиночками, но сохраняют флаг анти-AFK (0 зол. / 1 опыт).
 	if world != null and world.has_method("get_enemies"):
 		for e: Variant in world.get_enemies():
 			if is_instance_valid(e) and ("camp_id" in e) and int(e.camp_id) == camp_id:
 				e.home_pos = e.global_position
 				e.leash_radius = 300.0
+				e.roam_radius = 0.0
+				e._roam_timer = 0.0
+				e.role = "stray"
+				if e.has_method("_enter_state"):
+					e._enter_state(Enemy.EnemyState.HOME_IDLE)
 	queue_free()
 
 

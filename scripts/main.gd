@@ -45,6 +45,7 @@ var _pressure_timer: float = 0.0
 var _pressure_interval: float = 45.0
 var _distance_progress: float = 0.0
 var _last_king_pos: Vector2 = Vector2.ZERO
+var _ui_refresh_timer: float = 0.0
 var selected_goblin: Node = null
 var goblin_info_label: Label = null
 var poi_spawn_mode: String = "" # "rat_nest", "brute_den", "bandit_camp" or ""
@@ -148,7 +149,8 @@ const DECISION_LOG_MAX := 2000
 func record_decision(d: Dictionary) -> void:
 	d["t"] = float(Time.get_ticks_msec()) / 1000.0
 	decision_log.append(d)
-	if decision_log.size() > DECISION_LOG_MAX:
+	# Обрезаем пачкой, а не копируем массив на каждую запись (важно для часового прогона).
+	if decision_log.size() > DECISION_LOG_MAX + 200:
 		decision_log = decision_log.slice(decision_log.size() - DECISION_LOG_MAX, decision_log.size())
 
 var world_event_log: Array = []
@@ -156,7 +158,7 @@ const WORLD_EVENT_LOG_MAX := 1000
 
 func record_world_event(event: String, meta: Dictionary = {}) -> void:
 	world_event_log.append({"t": float(Time.get_ticks_msec()) / 1000.0, "event": event, "meta": meta})
-	if world_event_log.size() > WORLD_EVENT_LOG_MAX:
+	if world_event_log.size() > WORLD_EVENT_LOG_MAX + 200:
 		world_event_log = world_event_log.slice(world_event_log.size() - WORLD_EVENT_LOG_MAX, world_event_log.size())
 
 func get_ai_config() -> Dictionary:
@@ -383,12 +385,13 @@ func _spawn_enemy(type: Enemy.EnemyType, pos: Vector2) -> void:
 	e.global_position = pos
 	e.setup(map, king, self)
 	_configure_enemy_progression(e, 16 + int(type) * 3)
-	# Плавная эскалация, рассчитанная на час+: не взлетает за первые 10 минут
+	# Плавная эскалация, рассчитанная на час+: не взлетает за первые 10 минут.
+	# Множители живут в Enemy и сохраняются при level-up (_recalc_stats).
 	if world_pressure_level > 0:
-		var mult := 1.0 + minf(float(world_pressure_level) * 0.025, 1.2)
-		e.max_hp = int(ceil(float(e.max_hp) * mult))
+		e.hp_mult = 1.0 + minf(float(world_pressure_level) * 0.025, 1.2)
+		e.dmg_mult = 1.0 + minf(float(world_pressure_level) * 0.012, 0.55)
+		e._recalc_stats()
 		e.hp = e.max_hp
-		e.attack_damage = int(ceil(float(e.attack_damage) * (1.0 + minf(float(world_pressure_level)*0.012, 0.55))))
 	enemies.append(e)
 
 func _random_walkable_pos(rng: RandomNumberGenerator, min_t: float, max_t: float) -> Vector2:
@@ -951,8 +954,12 @@ func _process(delta: float) -> void:
 			if is_instance_valid(g): g.queue_redraw()
 		for e in enemies:
 			if is_instance_valid(e): e.queue_redraw()
-	_refresh_hud()
-	_update_goblin_info()
+	# HUD/инспектор обновляем 5 раз в секунду, а не каждый кадр (важно для часа+).
+	_ui_refresh_timer -= delta
+	if _ui_refresh_timer <= 0.0:
+		_ui_refresh_timer = 0.2
+		_refresh_hud()
+		_update_goblin_info()
 	# Avoid per-frame redraw spam; map is static, king redraws on changes
 	# (debug redraw kept manual/light)
 
@@ -1506,7 +1513,7 @@ func _ru_action(a: String) -> String:
 		"attack":"Атакует","attack_hit":"Удар/выстрел","no_attack":"Не атакует","flee":"Бежит","heal":"Лечится/отходит",
 		"eat_food":"Идёт за едой","gold":"Идёт за золотом","stone":"Ищет камни","pickup_gold":"Подобрал золото",
 		"explore":"Идёт к флагу разведки","claim_explore":"Забрал награду разведки","rally":"К барабану","drummer":"Поднимает мораль",
-		"defend_king":"Защищает короля","attack_lair":"Атакует логово","lair_hit":"Удар по логову","camp_tent_heal":"Лечится в палатке","path_fail":"Нет пути","stuck":"Застрял","damage_taken":"Получил урон","dead":"Погиб"
+		"defend_king":"Защищает короля","attack_lair":"Атакует логово","lair_hit":"Удар по логову","defend_self":"Отбивается от угрозы","attack_rejected":"Атака отклонена","attack_lair_rejected":"Штурм логова отклонён","camp_tent_heal":"Лечится в палатке","path_fail":"Нет пути","stuck":"Застрял","damage_taken":"Получил урон","dead":"Погиб"
 	}.get(a, a)
 
 func _ru_reason(r: String) -> String:
@@ -1514,6 +1521,11 @@ func _ru_reason(r: String) -> String:
 		"default":"обычное блуждание","carry_target":"есть цель переноски","at_stretcher":"дошёл до носилок","no_target":"нет цели",
 		"no_motivation":"нет мотивации","defend_king":"король под угрозой","attack_plan":"выгодная цель","no_target_ratio":"нет выгодной цели",
 		"camp_heal":"рядом палатка стоянки",
+		"under_attack":"под атакой — переключился на угрозу",
+		"low_hp_or_burst_or_morale":"мало HP / сильный урон / упала мораль",
+		"danger":"рядом опасность",
+		"attack_rejected":"атака отклонена",
+		"attack_lair_rejected":"штурм логова отклонён",
 		"too_risky_ratio":"слишком рискованно","out_of_range":"вне радиуса","plan_rejected":"план атаки отклонён",
 		"gather_stone":"нужны камни","food_or_motivation":"нужна еда/мотивация","gold_nearby":"видит золото","explore_reward":"видит флаг разведки",
 		"reward_taken":"награда получена","gold_taken":"золото подобрано","empty_path":"путь не найден","no_progress":"нет прогресса",
@@ -1640,7 +1652,7 @@ func _place_poi(poi_type: String, center: Vector2) -> void:
 	lairs.append(lair)
 	var cfg: Dictionary = Lair.get_config(poi_type)
 	var et: int = int(cfg.get("enemy_type", Enemy.EnemyType.RAT))
-	for _i in range(int(cfg.get("base_bound", 1))):
+	for _i in range(int(lair.effective_bound_cap())):
 		spawn_lair_enemy(lair, et, "resident", false)
 	match poi_type:
 		"rat_nest":
@@ -1696,8 +1708,9 @@ func spawn_lair_enemy(lair: Node, type: int, role: String, is_sally: bool, attac
 	e.roam_radius = float(lair.roam_radius) * map_scale
 	e.sally_duration = float(lair.sally_duration)
 	e.retreat_hp_ratio = 0.0 if role == "defender" else float(lair.retreat_hp_ratio)
-	e.level_cap = int(lair.level_cap) + mini(3, int(world_pressure_level / 5))
+	# Сначала общая прогрессия (exp-порог), затем кап уровня логова — иначе он затирается.
 	_configure_enemy_progression(e, 14 + int(type) * 4)
+	e.level_cap = int(lair.level_cap) + mini(3, int(world_pressure_level / 5))
 	if role == "defender":
 		e.leash_radius = 280.0
 		if attacker != null and is_instance_valid(attacker):
@@ -1713,6 +1726,29 @@ func spawn_lair_enemy(lair: Node, type: int, role: String, is_sally: bool, attac
 		e._enter_state(Enemy.EnemyState.ROAM)
 		e._pick_roam_target()
 	return e
+
+func promote_lair_sally(lair: Node) -> bool:
+	if lair == null or not is_instance_valid(lair) or not lair.alive:
+		return false
+	for e: Variant in get_enemies():
+		if not is_instance_valid(e): continue
+		if not ("lair_id" in e) or int(e.lair_id) != int(lair.lair_id):
+			continue
+		if ("role" in e) and str(e.role) != "resident":
+			continue
+		if not ("state" in e): continue
+		# Только спокойные жители у логова уходят в вылазку.
+		if e.state in [Enemy.EnemyState.HOME_IDLE, Enemy.EnemyState.WANDER_HOME, Enemy.EnemyState.PATROL, Enemy.EnemyState.GUARD, Enemy.EnemyState.SLEEP]:
+			e.role = "sally"
+			e._roam_timer = float(lair.sally_duration)
+			e.roam_radius = float(lair.roam_radius) * _world_scale()
+			e.retreat_hp_ratio = float(lair.retreat_hp_ratio)
+			inc_stat("lair_sally")
+			record_world_event("lair_sally", {"lair_id": lair.lair_id, "type": str(e.enemy_type), "enemy": e.name, "bound": lair.get_bound_count(), "cap": lair.effective_bound_cap(), "mode": "promote"})
+			e._enter_state(Enemy.EnemyState.ROAM)
+			e._pick_roam_target()
+			return true
+	return false
 
 func on_lair_alarm(lair: Node, attacker: Node) -> void:
 	if lair == null or not is_instance_valid(lair) or not lair.alive:
@@ -1877,15 +1913,17 @@ func spawn_camp_rat(camp_node: Node, pile_pos: Vector2) -> Node:
 	e.is_camp_vermin = true
 	e.camp_id = int(camp_node.camp_id) if camp_node != null and ("camp_id" in camp_node) else -1
 	e.role = "camp_rat"
-	e.level_cap = int(Camp.CONFIG.get("rat_level_cap", 2))
-	e.max_hp = maxi(10, int(round(float(e.max_hp) * 0.75)))
+	# Множители сохраняются при level-up; кап крыс стоянки — строго 2.
+	e.hp_mult = 0.75
+	e.dmg_mult = 0.75
+	e._recalc_stats()
 	e.hp = e.max_hp
-	e.attack_damage = maxi(1, int(round(float(e.attack_damage) * 0.75)))
 	e.aggro_range = 210.0
 	e.leash_radius = 240.0
 	e.roam_radius = 180.0
 	e.sally_duration = 9999.0
 	_configure_enemy_progression(e, 10)
+	e.level_cap = int(Camp.CONFIG.get("rat_level_cap", 2))
 	# Крысы лагеря сразу «бродят» вокруг кучи, но без награды.
 	e._enter_state(Enemy.EnemyState.ROAM)
 	e._pick_roam_target()
@@ -1916,17 +1954,24 @@ func alert_enemies_near(pos: Vector2, radius: float, target: Node2D = null, lair
 	for e: Variant in enemies:
 		if not is_instance_valid(e): continue
 		if "alive" in e and not e.alive: continue
-		if lair_id >= 0 and ("lair_id" in e) and int(e.lair_id) != lair_id:
+		var same_lair: bool = lair_id >= 0 and ("lair_id" in e) and int(e.lair_id) == lair_id
+		if lair_id >= 0 and not same_lair:
 			continue
-		if e.global_position.distance_to(pos) <= radius:
-			if "state" in e and "last_seen_pos" in e:
-				e.last_seen_pos = target.global_position if target != null and is_instance_valid(target) else pos
-				if target != null and is_instance_valid(target):
-					e._target = target
-				if e.state in [Enemy.EnemyState.HOME_IDLE, Enemy.EnemyState.WANDER_HOME, Enemy.EnemyState.SLEEP, Enemy.EnemyState.PATROL, Enemy.EnemyState.GUARD, Enemy.EnemyState.RETURN_HOME]:
-					if e.has_method("_enter_state"):
-						e._enter_state(Enemy.EnemyState.ALERT)
-					else:
-						e.state = Enemy.EnemyState.ALERT
-						e.idle_timer = 0.6
-						e.search_timer = 2.0
+		var call_radius: float = maxf(radius, 900.0) if same_lair else radius
+		if e.global_position.distance_to(pos) > call_radius:
+			continue
+		if "state" in e and "last_seen_pos" in e:
+			# Раненая вылазка в RETREAT продолжает отход в логово, а не бросается в бой.
+			if e.state == Enemy.EnemyState.RETREAT:
+				continue
+			e.last_seen_pos = target.global_position if target != null and is_instance_valid(target) else pos
+			if target != null and is_instance_valid(target):
+				e._target = target
+			var defendable: bool = e.state in [Enemy.EnemyState.HOME_IDLE, Enemy.EnemyState.WANDER_HOME, Enemy.EnemyState.SLEEP, Enemy.EnemyState.PATROL, Enemy.EnemyState.GUARD, Enemy.EnemyState.RETURN_HOME, Enemy.EnemyState.ROAM]
+			if defendable:
+				if e.has_method("_enter_state"):
+					e._enter_state(Enemy.EnemyState.ALERT)
+				else:
+					e.state = Enemy.EnemyState.ALERT
+					e.idle_timer = 0.6
+					e.search_timer = 2.0

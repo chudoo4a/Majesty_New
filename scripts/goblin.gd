@@ -38,6 +38,8 @@ var _bob_t: float = 0.0
 var _carry_slot: int = -1
 var _gather_target: Node = null
 var _attack_target: Node = null
+var _last_attacker: Node = null
+var _last_attacker_timer: float = 0.0
 var _attack_cd: float = 0.0
 var carry_motivation: float = 0.0 # 0..100, drains while carrying; 0 => leave stretcher
 var _heal_timer: float = 0.0
@@ -105,6 +107,14 @@ var slow_mult: float = 1.0
 var camp_heal_stop: float = 0.45 # индивидуальный порог лечения в палатке (0.30..0.55)
 var camp_heal_acc: float = 0.0   # дробный аккумулятор лечения
 
+# --- Спрайт-лист простого гоблина (peon) ---
+const PEON_SHEET_PATH := "res://assets/sprites/goblin_peon_sheet_v1.png"
+const PEON_SHEET_COLS := 4
+const PEON_SHEET_ROWS := 8
+const PEON_SPRITE_SCALE := 0.55
+var _peon_tex: Texture2D = null
+var _facing_vec: Vector2 = Vector2(0, 1)
+
 func setup(_map: Node, _king: Node, _world: Node) -> void:
 	map = _map
 	king = _king
@@ -116,7 +126,77 @@ func setup(_map: Node, _king: Node, _world: Node) -> void:
 	camp_heal_acc = 0.0
 	if goblin_type == GoblinType.DRUMMER:
 		stones = 5
+	if goblin_type == GoblinType.PEON:
+		_peon_tex = _load_peon_texture()
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_pick_wander_target()
+
+func _load_peon_texture() -> Texture2D:
+	if ResourceLoader.exists(PEON_SHEET_PATH):
+		var res: Resource = load(PEON_SHEET_PATH)
+		if res is Texture2D:
+			return res as Texture2D
+	var img := Image.new()
+	if img.load(ProjectSettings.globalize_path(PEON_SHEET_PATH)) == OK:
+		return ImageTexture.create_from_image(img)
+	return null
+
+func _peon_dir_col(dirv: Vector2) -> int:
+	# Колонки листа: 0=вниз, 1=влево, 2=вправо, 3=вверх
+	if dirv.length_squared() < 0.0001:
+		return 0
+	if absf(dirv.x) >= absf(dirv.y):
+		return 1 if dirv.x < 0.0 else 2
+	return 0 if dirv.y >= 0.0 else 3
+
+func _peon_action_row(is_moving: bool, is_attacking: bool) -> int:
+	# Ряды листа: 0 idle, 1 walk, 2 carry, 3 melee, 4 throw, 5 gather, 6 flee, 7 rest
+	match state:
+		State.CARRYING:
+			return 2
+		State.ATTACKING:
+			if stones > 0 and _attack_target != null and is_instance_valid(_attack_target):
+				if global_position.distance_to(_attack_target.global_position) > attack_range + 6.0:
+					return 4
+			return 3
+		State.GATHERING:
+			if _gather_target != null and is_instance_valid(_gather_target):
+				if global_position.distance_to(_gather_target.global_position) <= 30.0:
+					return 5
+			return 1 if is_moving else 0
+		State.FLEEING:
+			return 6
+		State.HEALING:
+			return 7
+		State.WANDER, State.MOVE_TO_TARGET:
+			return 1 if is_moving else 0
+		_:
+			return 0
+
+func _draw_peon_sprite(is_moving: bool, is_attacking: bool, bob: float) -> bool:
+	if _peon_tex == null:
+		return false
+	var dirv: Vector2 = _facing_vec
+	if is_attacking and _attack_target != null and is_instance_valid(_attack_target):
+		dirv = _attack_target.global_position - global_position
+	elif state == State.GATHERING and _gather_target != null and is_instance_valid(_gather_target):
+		dirv = _gather_target.global_position - global_position
+	elif is_moving and path_index < path.size():
+		dirv = path[path_index] - global_position
+	var col: int = _peon_dir_col(dirv)
+	var row: int = _peon_action_row(is_moving, is_attacking)
+	var cw: float = float(_peon_tex.get_width()) / float(PEON_SHEET_COLS)
+	var ch: float = float(_peon_tex.get_height()) / float(PEON_SHEET_ROWS)
+	var src := Rect2(cw * float(col), ch * float(row), cw, ch)
+	# Точка опоры: ступни персонажа в клетке (x=32, y=57 из 64)
+	var pivot := Vector2(cw * 0.5, ch * 0.89)
+	var feet := Vector2(0.0, 6.0)
+	var scale_v := PEON_SPRITE_SCALE
+	# Лёгкий шаг при движении, чтобы спрайт не выглядел статичным
+	var bob_off := Vector2(0.0, -absf(sin(_bob_t * 10.0)) * 1.5) if is_moving else Vector2(0.0, bob * 0.3)
+	var dst_pos := feet + bob_off - pivot * scale_v
+	draw_texture_rect_region(_peon_tex, Rect2(dst_pos, Vector2(cw, ch) * scale_v), src, Color(1, 1, 1, 1))
+	return true
 
 func _apply_type_base_stats() -> void:
 	match goblin_type:
@@ -520,8 +600,10 @@ func _decide() -> void:
 					_record_decision("no_attack", reason, ratio_v, ne, {"dist": global_position.distance_to(ne.global_position), "hp": hp, "hp_max": max_hp, "motivation": carry_motivation, "ratio": ratio_v, "required": req_v, "allies": allies_v, "enemy_power": enemy_power_v})
 
 	# --- Штурм логова (только если игрок назначил награду за логово) ---
+	# Под атакой гоблин не ломает то, что не причиняет вреда, а отвечает угрозе.
 	var best_lair_plan: Dictionary = {}
-	if world != null and world.has_method("get_lairs") and _engage_lock_cd <= 0.0:
+	var under_attack: bool = _under_attack_now()
+	if world != null and world.has_method("get_lairs") and _engage_lock_cd <= 0.0 and not under_attack:
 		best_lair_plan = _best_lair_attack_plan()
 		if best_lair_plan.has("target") and best_lair_plan["target"] != null and not best_lair_plan.get("rejected", false):
 			var ls: float = float(best_lair_plan["score"]) + _bounty_bonus_for_target(best_lair_plan["target"])
@@ -532,6 +614,8 @@ func _decide() -> void:
 				_attack_target = best_lair_plan["target"]
 		elif best_lair_plan.get("rejected", false):
 			candidates.append({"action":"attack_lair_rejected","score":float(best_lair_plan.get("ratio",0.0)),"reason":"too_risky_ratio","ratio":float(best_lair_plan.get("ratio",0.0)),"required":float(best_lair_plan.get("required",0.0))})
+	elif under_attack and world != null and world.has_method("get_lairs") and _has_lair_bounty():
+		candidates.append({"action":"attack_lair_rejected","score":0.0,"reason":"under_attack","ratio":0.0,"required":0.0})
 
 	# Idle autonomy: roam/explore when free
 	if best_action == "wander" and _free_for_self():
@@ -1012,6 +1096,17 @@ func _do_attack(delta: float) -> void:
 		state = State.WANDER
 		_pick_wander_target()
 		return
+	# Если бьют гоблина — не ломаем неопасные объекты, переключаемся на напавшего.
+	if _attack_target is Lair or ("poi_type" in _attack_target and "hp" in _attack_target and not ("enemy_type" in _attack_target)):
+		var threat: Node2D = _recent_attacker(360.0)
+		if threat != null:
+			_attack_target = threat
+			_record_decision("defend_self", "under_attack", global_position.distance_to(threat.global_position), threat, {"switched_from": "structure"})
+		elif _combat_timer > 0.0 or _burst_damage > 0.0:
+			_attack_target = null
+			state = State.WANDER
+			_pick_wander_target(true)
+			return
 	var d: float = global_position.distance_to(_attack_target.global_position)
 	var use_throw: bool = stones > 0 and d <= throw_range and d > attack_range
 	if use_throw:
@@ -1046,6 +1141,9 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 	var reduced: int = maxi(1, amount - armor)
 	hp -= reduced
 	_combat_timer = 5.0
+	if _attacker != null and is_instance_valid(_attacker) and ("enemy_type" in _attacker):
+		_last_attacker = _attacker
+		_last_attacker_timer = 6.0
 	# статус от лесного паука / кабана
 	if _attacker != null and is_instance_valid(_attacker) and ("enemy_type" in _attacker):
 		var et := int(_attacker.enemy_type)
@@ -1153,9 +1251,13 @@ func _move_along_path(delta: float) -> void:
 	var step: float = move_speed * boost * biome_mult * slow_m * delta
 	if dist <= step:
 		global_position = next
+		if to_next.length_squared() > 0.0001:
+			_facing_vec = to_next.normalized()
 		path_index += 1
 	else:
-		global_position += to_next.normalized() * step
+		var move_dir: Vector2 = to_next.normalized()
+		_facing_vec = move_dir
+		global_position += move_dir * step
 	_stuck_check_t -= delta
 	if _stuck_check_t <= 0.0:
 		_stuck_check_t = 0.6
@@ -1218,8 +1320,29 @@ func _find_nearest_enemy() -> Node2D:
 			best_d = d; best = e
 	return best
 
+func _recent_attacker(max_dist: float = 360.0) -> Node2D:
+	if _last_attacker == null or not is_instance_valid(_last_attacker):
+		_last_attacker = null
+		_last_attacker_timer = 0.0
+		return null
+	if _last_attacker_timer <= 0.0:
+		_last_attacker = null
+		return null
+	if "alive" in _last_attacker and not _last_attacker.alive:
+		_last_attacker = null
+		_last_attacker_timer = 0.0
+		return null
+	if global_position.distance_to(_last_attacker.global_position) > max_dist:
+		return null
+	return _last_attacker
+
+func _under_attack_now() -> bool:
+	return _combat_timer > 0.0 or _burst_damage > 0.0 or _recent_attacker(360.0) != null
 
 func _tick_combat_timers(delta: float) -> void:
+	_last_attacker_timer = maxf(0.0, _last_attacker_timer - delta)
+	if _last_attacker_timer <= 0.0:
+		_last_attacker = null
 	_engage_lock_cd = maxf(0.0, _engage_lock_cd - delta)
 	_flee_replan_cd = maxf(0.0, _flee_replan_cd - delta)
 	_flee_check_cd = maxf(0.0, _flee_check_cd - delta)
@@ -1551,11 +1674,19 @@ func _bounty_bonus_for_target(target: Node) -> float:
 			return b
 	return 0.0
 
-func _has_lair_bounty(lair_id: int) -> bool:
-	if lair_id < 0 or world == null or not world.has_method("get_stimuli"):
+func _has_lair_bounty(lair_id: int = -1) -> bool:
+	if lair_id == -2 or world == null or not world.has_method("get_stimuli"):
 		return false
 	for s: Variant in world.get_stimuli("bounty"):
-		if is_instance_valid(s) and not ("taken" in s and s.taken) and ("target_lair" in s) and int(s.target_lair) == lair_id:
+		if not is_instance_valid(s) or ("taken" in s and s.taken):
+			continue
+		if not ("target_lair" in s):
+			continue
+		var tid: int = int(s.target_lair)
+		if lair_id < 0:
+			if tid >= 0:
+				return true
+		elif tid == lair_id:
 			return true
 	return false
 
@@ -1730,45 +1861,49 @@ func _draw() -> void:
 	# shadow
 	draw_circle(Vector2(0, 6), 6, Color(0, 0, 0, 0.18))
 
-	# legs/feet when moving
-	if is_moving:
-		draw_line(Vector2(-3, 2 + bob), Vector2(-5 + step, 7), Color(0.25,0.2,0.15), 2.0)
-		draw_line(Vector2(3, 2 + bob), Vector2(5 - step, 7), Color(0.25,0.2,0.15), 2.0)
+	var drew_peon_sprite: bool = false
+	if goblin_type == GoblinType.PEON:
+		drew_peon_sprite = _draw_peon_sprite(is_moving, is_attacking, bob)
+	if not drew_peon_sprite:
+		# legs/feet when moving
+		if is_moving:
+			draw_line(Vector2(-3, 2 + bob), Vector2(-5 + step, 7), Color(0.25,0.2,0.15), 2.0)
+			draw_line(Vector2(3, 2 + bob), Vector2(5 - step, 7), Color(0.25,0.2,0.15), 2.0)
 
-	# body
-	draw_circle(Vector2(move_lean * 0.2, -2 + bob), 6, col)
-	# head
-	draw_circle(Vector2(move_lean * 0.3, -10 + bob), 4.5, col)
-	# ears
-	draw_circle(Vector2(-5 + move_lean * 0.2, -10 + bob), 2.2, accent)
-	draw_circle(Vector2(5 + move_lean * 0.2, -10 + bob), 2.2, accent)
-	# eyes
-	draw_circle(Vector2(-1.5 + move_lean * 0.2, -11 + bob), 1.0, Color.WHITE)
-	draw_circle(Vector2(1.5 + move_lean * 0.2, -11 + bob), 1.0, Color.WHITE)
-	draw_circle(Vector2(-1.2 + move_lean * 0.2, -10.8 + bob), 0.5, Color.BLACK)
-	draw_circle(Vector2(1.8 + move_lean * 0.2, -10.8 + bob), 0.5, Color.BLACK)
+		# body
+		draw_circle(Vector2(move_lean * 0.2, -2 + bob), 6, col)
+		# head
+		draw_circle(Vector2(move_lean * 0.3, -10 + bob), 4.5, col)
+		# ears
+		draw_circle(Vector2(-5 + move_lean * 0.2, -10 + bob), 2.2, accent)
+		draw_circle(Vector2(5 + move_lean * 0.2, -10 + bob), 2.2, accent)
+		# eyes
+		draw_circle(Vector2(-1.5 + move_lean * 0.2, -11 + bob), 1.0, Color.WHITE)
+		draw_circle(Vector2(1.5 + move_lean * 0.2, -11 + bob), 1.0, Color.WHITE)
+		draw_circle(Vector2(-1.2 + move_lean * 0.2, -10.8 + bob), 0.5, Color.BLACK)
+		draw_circle(Vector2(1.8 + move_lean * 0.2, -10.8 + bob), 0.5, Color.BLACK)
 
-	# type-specific gear
-	if goblin_type == GoblinType.CARRIER:
-		draw_line(Vector2(-4, -6 + bob), Vector2(4, -6 + bob), accent, 1.5)
-	elif goblin_type == GoblinType.WARRIOR:
-		var swing := sin(_bob_t * 18.0) * 4.0 if is_attacking else 0.0
-		draw_line(Vector2(5, 2 + bob), Vector2(9 + swing, -16 + bob + swing * 0.2), Color(0.5, 0.35, 0.2), 1.8)
-		draw_circle(Vector2(9 + swing, -17 + bob + swing * 0.2), 2.2, Color(0.85, 0.85, 0.9))
-	elif goblin_type == GoblinType.GATHERER:
-		draw_circle(Vector2(5, 0 + bob), 3, accent)
-	elif goblin_type == GoblinType.ARCHER:
-		var aim := 2.0 if is_attacking else 0.0
-		draw_line(Vector2(-5, -2 + bob), Vector2(6 + aim, -9 + bob), Color(0.6,0.5,0.35), 1.4)
-		draw_circle(Vector2(6 + aim, -10 + bob), 2, Color(0.6,0.6,0.62))
-	elif goblin_type == GoblinType.DRUMMER:
-		draw_circle(Vector2(7, -2 + bob), 4.2, Color(0.7, 0.5, 0.25))
-		draw_arc(Vector2(7, -2 + bob), 4.2, 0, TAU, 12, Color(0.4,0.25,0.1), 1.0)
-		if is_attacking or (sin(_bob_t * 8.0) > 0.0):
-			draw_line(Vector2(4, -8 + bob), Vector2(8, -4 + bob), Color(0.85,0.75,0.55), 1.2)
-	elif goblin_type == GoblinType.PEON:
-		# small club/stick
-		draw_line(Vector2(5, 1 + bob), Vector2(7, -8 + bob), Color(0.5,0.38,0.2), 1.5)
+		# type-specific gear
+		if goblin_type == GoblinType.CARRIER:
+			draw_line(Vector2(-4, -6 + bob), Vector2(4, -6 + bob), accent, 1.5)
+		elif goblin_type == GoblinType.WARRIOR:
+			var swing := sin(_bob_t * 18.0) * 4.0 if is_attacking else 0.0
+			draw_line(Vector2(5, 2 + bob), Vector2(9 + swing, -16 + bob + swing * 0.2), Color(0.5, 0.35, 0.2), 1.8)
+			draw_circle(Vector2(9 + swing, -17 + bob + swing * 0.2), 2.2, Color(0.85, 0.85, 0.9))
+		elif goblin_type == GoblinType.GATHERER:
+			draw_circle(Vector2(5, 0 + bob), 3, accent)
+		elif goblin_type == GoblinType.ARCHER:
+			var aim := 2.0 if is_attacking else 0.0
+			draw_line(Vector2(-5, -2 + bob), Vector2(6 + aim, -9 + bob), Color(0.6,0.5,0.35), 1.4)
+			draw_circle(Vector2(6 + aim, -10 + bob), 2, Color(0.6,0.6,0.62))
+		elif goblin_type == GoblinType.DRUMMER:
+			draw_circle(Vector2(7, -2 + bob), 4.2, Color(0.7, 0.5, 0.25))
+			draw_arc(Vector2(7, -2 + bob), 4.2, 0, TAU, 12, Color(0.4,0.25,0.1), 1.0)
+			if is_attacking or (sin(_bob_t * 8.0) > 0.0):
+				draw_line(Vector2(4, -8 + bob), Vector2(8, -4 + bob), Color(0.85,0.75,0.55), 1.2)
+		elif goblin_type == GoblinType.PEON:
+			# small club/stick
+			draw_line(Vector2(5, 1 + bob), Vector2(7, -8 + bob), Color(0.5,0.38,0.2), 1.5)
 
 	# attack/moving state visuals
 	if is_attacking:

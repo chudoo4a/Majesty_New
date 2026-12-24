@@ -159,8 +159,22 @@ func tick(delta: float) -> void:
 	if _exit_timer > 0.0:
 		return
 	_exit_timer = exit_interval
-	if world != null and world.has_method("spawn_lair_enemy"):
-		world.spawn_lair_enemy(self, exit_enemy_type, "sally", true)
+	if world == null:
+		return
+	# Сначала пополняем лимит (монстр появляется рядом с логовом).
+	if can_spawn_more() and world.has_method("spawn_lair_enemy"):
+		var spawned: Variant = world.spawn_lair_enemy(self, exit_enemy_type, "resident", false)
+		if spawned != null:
+			return
+		# Глобальный кап не дал спавна — пробуем снова через 12 с, а не через весь интервал.
+		_exit_timer = minf(_exit_timer, 12.0)
+		return
+	# Если лимит полный, один житель может выйти в вылазку (без превышения капа).
+	if world.has_method("promote_lair_sally"):
+		if world.promote_lair_sally(self):
+			return
+	# Все жители заняты (бой/тревога) — короткая повторная попытка.
+	_exit_timer = minf(_exit_timer, 15.0)
 
 
 func can_spawn_more() -> bool:
