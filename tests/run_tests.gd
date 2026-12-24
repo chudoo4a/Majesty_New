@@ -436,6 +436,7 @@ func _test_policy_tree() -> void:
 	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "gold_dist": 100.0}).get("action", "") == "gold", "policy: gold nearby -> gold")
 	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "explore_dist": 200.0}).get("action", "") == "explore", "policy: explore nearby -> explore")
 	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "stone_dist": 100.0, "stones": 0}).get("action", "") == "stone", "policy: stone nearby -> stone")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "stone_dist": 100.0, "stones": 4, "nearest_enemy_dist": 9999.0}).get("action", "") == "wander", "policy: no stone when stocked and calm")
 	_assert(PT.evaluate_ctx({"hp_ratio": 0.9}).get("action", "") == "wander", "policy: default -> wander")
 	var G = load("res://scripts/goblin.gd")
 	var g = G.new()

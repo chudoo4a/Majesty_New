@@ -101,8 +101,8 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 		return _leaf("gold", "gold<180 → gold")
 	if explore_dist < 400.0:
 		return _leaf("explore", "explore<400 → explore")
-	if stone_dist < 200.0 and stones < 5:
-		return _leaf("stone", "stone<200 & stones<5 → stone")
+	if stone_dist < 200.0 and stones < 3 and (nearest_enemy_dist < 250.0 or stones <= 2):
+		return _leaf("stone", "stones<3 & (enemy<250 or need>0.6) & stone<200 → stone")
 	return _leaf("wander", "default → wander")
 
 static func evaluate(g: Node) -> Dictionary:
