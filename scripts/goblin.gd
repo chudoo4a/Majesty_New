@@ -234,7 +234,7 @@ func _warrior_ai_desired_anim(is_moving: bool, is_attacking: bool) -> String:
 func _update_warrior_ai_anim(delta: float) -> void:
 	if not _warrior_ai_ready:
 		return
-	var is_moving := state in [State.WANDER, State.MOVE_TO_TARGET, State.GATHERING, State.GUARDING, State.FLEEING] and path_index < path.size()
+	var is_moving := (state in [State.WANDER, State.MOVE_TO_TARGET, State.GATHERING, State.GUARDING, State.FLEEING] or state == State.CARRYING) and path_index < path.size()
 	var is_attacking := state == State.ATTACKING
 	var desired: String = _warrior_ai_desired_anim(is_moving, is_attacking)
 	if desired != _warrior_anim:
