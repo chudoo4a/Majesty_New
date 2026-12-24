@@ -1,0 +1,431 @@
+async function api(path, opts={}) {
+  const r = await fetch(path, { headers: {'Content-Type':'application/json'}, ...opts });
+  return await r.json();
+}
+
+function el(id) { return document.getElementById(id); }
+function esc(s) { return String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'); }
+function num(v, d=0) { const n = Number(v); return Number.isFinite(n) ? n.toFixed(d) : '0'; }
+
+const ACTION_RU = {
+  wander:'Бродит',carry:'Идёт к носилкам',carry_attach:'Взялся за носилки',detach:'Бросил носилки',attack:'Атакует',attack_hit:'Попадание',no_attack:'Не атакует',flee:'Бежит',heal:'Лечится',eat_food:'Идёт за едой',gold:'Идёт за золотом',stone:'Ищет камни',pickup_gold:'Подобрал золото',explore:'Идёт к флагу',claim_explore:'Забрал награду',rally:'К барабану',drummer:'Барабанит',defend_king:'Защищает короля',path_fail:'Нет пути',stuck:'Застрял',damage_taken:'Получил урон',dead:'Погиб'
+};
+const REASON_RU = {
+  default:'обычное блуждание',carry_target:'есть цель переноски',at_stretcher:'дошёл до носилок',no_target:'нет цели',no_motivation:'нет мотивации',defend_king:'король под угрозой',attack_plan:'выгодная цель',no_target_ratio:'нет выгодной цели',too_risky_ratio:'слишком рискованно',out_of_range:'вне радиуса',plan_rejected:'план отклонён',gather_stone:'нужны камни',food_or_motivation:'еда/мотивация',gold_nearby:'видит золото',explore_reward:'видит флаг',reward_taken:'награда получена',gold_taken:'золото подобрано',empty_path:'путь не найден',no_progress:'нет прогресса',melee_hit:'удар',throw_hit:'бросок камня',hit:'получил удар',killed:'погиб',state_transition:'смена состояния'
+};
+function ruAction(a){ return ACTION_RU[a] || a || ''; }
+function ruReason(r){ return REASON_RU[r] || r || ''; }
+
+const GOBLIN_STATES = {
+  '0': { name: 'Бездействует', desc: 'Стоит/ничего полезного не делает. Много этого = ИИ завис или нет целей.' },
+  '1': { name: 'Бродит', desc: 'Ходит рядом/ищет занятие. Норма в простое, плохо если заменяет переноску/бой/побег.' },
+  '2': { name: 'Идёт к цели', desc: 'Движется к назначенной точке (еда/камень/маркер/носилки и т.п.).' },
+  '3': { name: 'Несёт носилки', desc: 'Гоблин занял ручку и помогает переносить короля. Это ключевое состояние для миссии.' },
+  '4': { name: 'Собирает/взаимодействует', desc: 'Подбирает золото, еду, камни, берёт награду/флаг разведки.' },
+  '5': { name: 'Охраняет', desc: 'Держится рядом для защиты/контроля зоны (если используется логикой).' },
+  '6': { name: 'Атакует', desc: 'Сражается с врагом. Важно смотреть вместе с потерями и побегами.' },
+  '7': { name: 'Убегает', desc: 'Паника/отступление из-за низкого HP, морали или бурст-урона.' },
+  '8': { name: 'Лечится', desc: 'Отошёл в безопасное место и восстанавливает здоровье.' },
+};
+
+const ENEMY_STATES = {
+  '0': { name: 'Дома: стоит', desc: 'Враг у своего логова, без активной цели.' },
+  '1': { name: 'Дома: бродит', desc: 'Патруль/движение рядом с логовом.' },
+  '2': { name: 'Спит', desc: 'Неактивен (для громил/по типу врага).' },
+  '3': { name: 'Патрулирует', desc: 'Ходит по маршруту/зоне.' },
+  '4': { name: 'Охраняет', desc: 'Сторожит позицию.' },
+  '5': { name: 'Тревога', desc: 'Что-то заметил, проверяет/ищет цель.' },
+  '6': { name: 'Преследует', desc: 'Активно гонится за целью.' },
+  '7': { name: 'Возвращается домой', desc: 'Потерял цель/вышел за поводок и идёт обратно.' },
+};
+
+const COUNTER_META = {
+  goblin_spawned: ['Создано гоблинов', 'Сколько союзных юнитов появилось за прогон.'],
+  enemy_spawned: ['Создано врагов', 'Сколько врагов появилось за прогон.'],
+  goblin_died: ['Погибло гоблинов', 'Потери союзников. Высокое значение = ИИ умирает/плохо убегает.'],
+  enemy_died: ['Погибло врагов', 'Сколько врагов уничтожено.'],
+  attack_started: ['Начато атак', 'Сколько раз гоблины входили в атаку (по смене решения).'],
+  flee_started: ['Начато побегов', 'Сколько раз гоблины начинали отступление.'],
+  no_attack: ['Отказов от атаки', 'Враг рядом, но план атаки не прошёл (опасно/невыгодно/условия).'],
+  carry_attached: ['Взялись за носилки', 'Сколько раз гоблин прицепился к носилкам.'],
+  carry_detached: ['Отцепились от носилок', 'Сколько раз бросили носилки (кончилась мотивация/опасность/нет цели).'],
+  stuck_events: ['Застревания (детект)', 'Юнит не продвигался по пути; сработала автоперепрокладка.'],
+  reward_claimed: ['Наград получено', 'Сколько наград реально забрали (убийство/разведка).'],
+  gold_picked: ['Подобрано золота', 'Сколько раз подняли золото (в казну).'],
+};
+
+function stateName(side, code) {
+  const map = side === 'enemy' ? ENEMY_STATES : GOBLIN_STATES;
+  return (map[String(code)] || {name: `Неизвестно (${code})`}).name;
+}
+function stateDesc(side, code) {
+  const map = side === 'enemy' ? ENEMY_STATES : GOBLIN_STATES;
+  return (map[String(code)] || {desc: 'Неописанное состояние.'}).desc;
+}
+
+function filterParams() {
+  const p = new URLSearchParams();
+  const sc = el('fScenario').value.trim();
+  const minS = el('fMinSec').value.trim();
+  const maxS = el('fMaxSec').value.trim();
+  if (sc) p.set('scenario', sc);
+  if (minS !== '') p.set('min_seconds', minS);
+  if (maxS !== '') p.set('max_seconds', maxS);
+  return p;
+}
+
+function withFilters(path) {
+  const p = filterParams();
+  const qs = p.toString();
+  return qs ? `${path}?${qs}` : path;
+}
+
+function renderCards(summary, runs) {
+  const totals = {};
+  for (const c of (summary.counter_avg||[])) totals[c.name] = c.sum_value;
+  const runCount = summary.runs || 0;
+  const avgCarry = runCount ? (Number(totals.carry_attached||0) / runCount) : 0;
+  const avgFlee = runCount ? (Number(totals.flee_started||0) / runCount) : 0;
+  const avgNoAtk = runCount ? (Number(totals.no_attack||0) / runCount) : 0;
+  const deaths = Number(totals.goblin_died||0);
+  const attacks = Number(totals.attack_started||0);
+  const dangerRatio = (deaths + Number(totals.flee_started||0)) / Math.max(1, attacks);
+  const cards = [
+    ['Прогонов в выборке', runCount],
+    ['Средне: брались за носилки', num(avgCarry,2)],
+    ['Средне: побегов', num(avgFlee,2)],
+    ['Средне: отказов от атаки', num(avgNoAtk,2)],
+    ['Потери гоблинов (всего)', deaths],
+    ['Индекс опасности', num(dangerRatio,2)],
+  ];
+  el('summaryCards').innerHTML = cards.map(([label,value]) => `
+    <div class="card"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div></div>
+  `).join('');
+  const parts = [];
+  const ps = filterParams();
+  if (ps.get('scenario')) parts.push(`сценарий=${ps.get('scenario')}`);
+  if (ps.get('min_seconds')) parts.push(`от ${ps.get('min_seconds')} сек`);
+  if (ps.get('max_seconds')) parts.push(`до ${ps.get('max_seconds')} сек`);
+  el('filterStatus').textContent = parts.length ? `Активен фильтр: ${parts.join(', ')}` : 'Фильтр не задан (показаны все прогоны).';
+}
+
+function renderCounters(summary) {
+  const rows = (summary.counter_avg||[]);
+  if (!rows.length) { el('countersTable').innerHTML = '<div class="muted">Нет данных</div>'; return; }
+  el('countersTable').innerHTML = `
+    <table><thead><tr><th>Метрика</th><th>Что означает</th><th>Сумма</th><th>Среднее за прогон</th></tr></thead>
+    <tbody>
+      ${rows.map(r => {
+        const meta = COUNTER_META[r.name] || [r.name, 'Техническая метрика.'];
+        return `<tr><td>${esc(meta[0])}<div class="small">${esc(r.name)}</div></td><td class="small">${esc(meta[1])}</td><td>${Number(r.sum_value).toFixed(0)}</td><td>${Number(r.avg_value).toFixed(2)}</td></tr>`;
+      }).join('')}
+    </tbody></table>`;
+}
+
+function renderStateBars(summary) {
+  const rows = (summary.state_totals||[]);
+  if (!rows.length) { el('stateBars').innerHTML = '<div class="muted">Нет данных</div>'; return; }
+  const bySide = {};
+  for (const r of rows) { (bySide[r.side] ||= []).push(r); }
+  let html = '';
+  for (const side of Object.keys(bySide)) {
+    const list = bySide[side];
+    const max = Math.max(...list.map(x => Number(x.samples)||0), 1);
+    const sideName = side === 'enemy' ? 'Враги' : 'Гоблины';
+    html += `<h3 style="margin:10px 0 6px 0;">${esc(sideName)}</h3>`;
+    html += list.map(x => {
+      const v = Number(x.samples)||0;
+      const pct = (v/max*100).toFixed(1);
+      const name = stateName(side, x.state);
+      return `<div class="bar-row"><div class="small">${esc(name)}<div class="muted">код ${esc(x.state)}</div></div><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div><div class="small">${v}</div></div>`;
+    }).join('');
+  }
+  el('stateBars').innerHTML = html;
+}
+
+function renderLegends() {
+  const make = (side, map) => Object.entries(map).map(([code, v]) => `
+    <div class="legend-item"><span class="legend-name">${esc(v.name)}</span><span class="legend-id">(код ${esc(code)})</span><div class="small">${esc(v.desc)}</div></div>
+  `).join('');
+  el('goblinStateLegend').innerHTML = make('goblin', GOBLIN_STATES);
+  el('enemyStateLegend').innerHTML = make('enemy', ENEMY_STATES);
+}
+
+function renderGuide() {
+  const items = [
+    ['Несут ли гоблины короля?', 'Смотри «Средне: брались за носилки», «Надёжность переноски» и долю состояния «Несёт носилки». Если цель поставлена, а переноски мало — сломана мотивация/выбор цели.'],
+    ['Трусливость / агрессия', 'Сравни «Начато атак», «Отказов от атаки», «Начато побегов», «Погибло гоблинов». Много отказов + мало атак при живых гоблинах = трусливый/заблокированный ИИ.'],
+    ['Залипание / безделье', 'Большая доля «Бродит/Бездействует/Идёт к цели» при низком прогрессе миссии = юниты не выбирают полезное действие (или нет цели/пути).'],
+    ['Опасность боя', '«Индекс опасности» = (побеги + смерти гоблинов) / атаки. Растёт, когда бои заканчиваются плохо.'],
+    ['Экономика/награды', 'Воронка «подобрано золото → взялись за носилки → получено наград». Провал в середине = ломается цикл мотивации/переноски/награды.'],
+    ['Что логировать дальше (для “почему?”)', 'Событие решения: время/юнит/выбранное действие/цель + score + 2-я альтернатива + причина (ratio/порог, HP, дистанция, мораль, опасность, нет пути). Это даёт ответ “почему сделал X, а не Y”.'],
+  ];
+  el('aiGuide').innerHTML = items.map(([t,d]) => `<div class="item"><b>${esc(t)}</b><div class="small">${esc(d)}</div></div>`).join('');
+}
+
+function renderFunnel(summary) {
+  const totals = {};
+  for (const c of (summary.counter_avg||[])) totals[c.name] = Number(c.sum_value||0);
+  const steps = [
+    ['Подобрано золота', totals.gold_picked||0, 'Сколько раз гоблины подняли золото.'],
+    ['Взялись за носилки', totals.carry_attached||0, 'Сколько раз реально прицепились нести.'],
+    ['Получено наград', totals.reward_claimed||0, 'Сколько наград (бой/разведка) было получено.'],
+  ];
+  const max = Math.max(1, ...steps.map(s=>s[1]));
+  const carryRate = (totals.carry_attached||0) / Math.max(1, (totals.gold_picked||0));
+  const rewardPerCarry = (totals.reward_claimed||0) / Math.max(1, (totals.carry_attached||0));
+  el('funnel').innerHTML = `
+    ${steps.map(([name,v,desc])=>{
+      const pct = (v/max*100).toFixed(1);
+      return `<div class="bar-row"><div class="small"><b>${esc(name)}</b><div class="muted">${esc(desc)}</div></div><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div><div class="small">${v}</div></div>`;
+    }).join('')}
+    <div class="small" style="margin-top:10px;">
+      Конверсия «золото → носилки»: <b>${num(carryRate*100,1)}%</b> &nbsp;|&nbsp;
+      «носилки → награды»: <b>${num(rewardPerCarry*100,1)}%</b>
+      <div class="muted">Примечание: это грубая воронка по текущим счётчикам. Для точной причинности нужен лог событий с id цели/награды.</div>
+    </div>`;
+}
+
+function renderDecisionReasons(summaryOrRun) {
+  const rows = summaryOrRun.decision_reasons || [];
+  if (!rows.length) { el('decisionReasons').innerHTML = '<div class="muted">Пока нет decision-логов. Запусти новые симуляции (после инструментации шага 1).</div>'; return; }
+  el('decisionReasons').innerHTML = `
+    <table><thead><tr><th>Действие</th><th>Причина</th><th>Кол-во</th><th>Средний score</th></tr></thead>
+    <tbody>
+      ${rows.map(r => `<tr><td>${esc(r.action)}</td><td>${esc(r.reason)}</td><td>${esc(r.n)}</td><td>${num(r.avg_score,2)}</td></tr>`).join('')}
+    </tbody></table>`;
+}
+
+function renderDiagnostics(summary) {
+  const totals = {};
+  for (const c of (summary.counter_avg||[])) totals[c.name] = Number(c.sum_value||0);
+  const runs = Math.max(1, Number(summary.runs||0));
+  const attacks = totals.attack_started||0;
+  const flees = totals.flee_started||0;
+  const noAtk = totals.no_attack||0;
+  const gDead = totals.goblin_died||0;
+  const eDead = totals.enemy_died||0;
+  const carryA = totals.carry_attached||0;
+  const carryD = totals.carry_detached||0;
+  const rewards = totals.reward_claimed||0;
+  const states = summary.state_totals||[];
+  const gStates = states.filter(x=>x.side==='goblin');
+  const gTotal = Math.max(1, gStates.reduce((a,x)=>a+Number(x.samples||0),0));
+  const g = (code) => Number((gStates.find(x=>String(x.state)===String(code))||{}).samples||0);
+  const idleWander = (g(0)+g(1)+g(2))/gTotal;
+  const carrying = g(3)/gTotal;
+  const fleeingShare = g(7)/gTotal;
+  const attackingShare = g(6)/gTotal;
+
+  const rules = [];
+  const warn = (level, title, text) => rules.push({level,title,text});
+  if (noAtk/Math.max(1,attacks+noAtk) > 0.15) warn('bad','Много отказов от атаки', `Отказы ${(noAtk/Math.max(1,attacks+noAtk)*100).toFixed(1)}%. Проверить порог ratio/required, дистанцию, союзников, morale/fear.`);
+  if (attacks < runs*1) warn('warn','Мало атак', `Атак мало (${attacks} на ${runs} прогонов). Возможно трусливость, плохой выбор цели или нет контакта.`);
+  if (flees > attacks*0.8 && attacks>0) warn('warn','Много побегов относительно атак', `Побегов ${flees}, атак ${attacks}. Проверить пороги HP/morale/burst и безопасную дистанцию.`);
+  if (gDead > eDead && (gDead+eDead)>0) warn('bad','Гоблины проигрывают размен', `Погибло гоблинов ${gDead}, врагов ${eDead}. ИИ дерётся в плохих условиях или поздно убегает.`);
+  if (carrying < 0.1) warn('warn','Мало времени на переноску', `Доля состояния "Несёт носилки" ${(carrying*100).toFixed(1)}%. Проверить условие наличия цели, мотивацию, выбор carry.`);
+  if (idleWander > 0.45) warn('warn','Много блуждания/простоя', `Доля idle/wander/move ${(idleWander*100).toFixed(1)}%. Юниты часто не находят полезное действие.`);
+  if (carryD > carryA*0.6 && carryA>0) warn('warn','Часто бросают носилки', `Отцеплений ${carryD} при ${carryA} захватах. Смотреть причины: нет цели, нет мотивации, страх/атака.`);
+  if (rewards===0 && runs>0) warn('warn','Награды не забираются', 'За выборку нет полученных наград. Проверь механику наград/досягаемость/приоритеты.');
+  if (!rules.length) warn('ok','Явных аномалий по грубым порогам не видно', 'Это не значит, что ИИ идеален. Для точной диагностики нужны события решений с причинами и score.');
+
+  const color = (lvl) => lvl==='bad' ? '#c75b5b' : (lvl==='warn' ? '#d2a84a' : '#6fbf73');
+  el('diagnostics').innerHTML = rules.map(r => `
+    <div class="item" style="border-left:4px solid ${color(r.level)}">
+      <b>${esc(r.title)}</b>
+      <div class="small">${esc(r.text)}</div>
+    </div>`).join('');
+}
+
+function renderRuns(runs) {
+  if (!runs.length) { el('runsTable').innerHTML = '<div class="muted">В выборке нет прогонов.</div>'; return; }
+  el('runsTable').innerHTML = `
+    <table><thead><tr>
+      <th>ID</th><th>Дата/время</th><th>Сценарий</th><th>Seed</th><th>Длит. (сек)</th><th>Гоблины живы</th><th>Враги живы</th><th>Золото</th><th>Сигналы</th>
+    </tr></thead><tbody>
+      ${runs.map(r => {
+        const c = r.counters || {};
+        const key = `атаки:${c.attack_started||0} побеги:${c.flee_started||0} отказ:${c.no_attack||0} смертьГ:${c.goblin_died||0} несли:${c.carry_attached||0}`;
+        return `<tr class="run-row" data-id="${r.id}" style="cursor:pointer">
+          <td>${r.id}</td><td class="small">${esc(r.created_at)}</td><td>${esc(r.scenario)}</td><td>${esc(r.seed)}</td>
+          <td>${esc(Number(r.seconds).toFixed(1))}</td><td>${esc(r.goblins_alive)}</td><td>${esc(r.enemies_alive)}</td><td>${esc(r.gold)}</td>
+          <td class="small">${esc(key)}</td>
+        </tr>`;
+      }).join('')}
+    </tbody></table>`;
+  document.querySelectorAll('.run-row').forEach(row => row.addEventListener('click', () => loadRun(row.dataset.id)));
+}
+
+let lastRunDetail = null;
+
+const STATE_COLORS = {
+  '0':'#777', '1':'#8aa0b6', '2':'#5fa8d3', '3':'#7cc36a', '4':'#d2c35a', '5':'#4ea07a', '6':'#e07a5f', '7':'#d25a8a', '8':'#7a8fe0'
+};
+function renderMiniTimeline(timeline, side, title) {
+  const tl = (timeline||[]).slice(-80);
+  if (!tl.length) return `<div class="muted">нет данных</div>`;
+  const rows = tl.map(s => {
+    const obj = s[side==='enemy'?'e':'g'] || {};
+    const total = Math.max(1, Object.values(obj).reduce((a,b)=>a+Number(b||0),0));
+    const segs = Object.entries(obj).map(([k,v]) => {
+      const w = (Number(v)/total*100);
+      const color = STATE_COLORS[String(k)] || '#999';
+      return `<span title="${esc(stateName(side,k))}: ${v}" style="display:inline-block;height:100%;width:${w}%;background:${color}"></span>`;
+    }).join('');
+    return `<div style="display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:center;margin:2px 0;">
+      <div class="small">${num(s.t,1)}с</div>
+      <div style="height:14px;background:#0f1318;border:1px solid var(--line);border-radius:4px;overflow:hidden;white-space:nowrap">${segs}</div>
+    </div>`;
+  }).join('');
+  const legend = Object.entries(side==='enemy'?ENEMY_STATES:GOBLIN_STATES).map(([k,v]) => `<span class="small" style="margin-right:10px;"><span style="display:inline-block;width:10px;height:10px;background:${STATE_COLORS[k]||'#999'};margin-right:4px;border-radius:2px;"></span>${esc(v.name)}</span>`).join('');
+  return `<div><div style="margin-bottom:8px;">${legend}</div>${rows}</div>`;
+}
+
+function renderRunDetail(r, unitFilter) {
+  const counters = Object.entries(r.counters||{}).map(([k,v]) => {
+    const meta = COUNTER_META[k] || [k,''];
+    return `<div>${esc(meta[0])}</div><div>${esc(v)}</div>`;
+  }).join('');
+  const states = Object.entries(r.state_samples||{}).map(([side, obj]) => {
+    return Object.entries(obj||{}).map(([st,n]) => `<div>${esc(side==='enemy'?'Враг':'Гоблин')}: ${esc(stateName(side, st))}</div><div>${esc(n)}</div>`).join('');
+  }).join('');
+  const gobs = (r.goblins||[]).map(g => `<tr><td>${esc(g.name)}</td><td>${esc(g.level)}</td><td>${esc(g.hp)}/${esc(g.max_hp)}</td><td>${esc(g.motivation)}</td><td>${esc(g.personal_gold)}</td><td>${esc(stateName('goblin', g.state))}</td></tr>`).join('');
+  const reasons = (r.decision_reasons||[]).map(x => `<tr><td>${esc(ruAction(x.action))} <span class="small muted">(${esc(x.action)})</span></td><td>${esc(ruReason(x.reason))} <span class="small muted">(${esc(x.reason)})</span></td><td>${esc(x.n)}</td><td>${num(x.avg_score,2)}</td></tr>`).join('');
+  const uf = (unitFilter||'').toLowerCase().trim();
+  const af = (window._actionFilter||'').toLowerCase().trim();
+  const rf = (window._reasonFilter||'').toLowerCase().trim();
+  const decsAll = (r.decisions||[]).filter(x =>
+    (!uf || String(x.unit_name||'').toLowerCase().includes(uf)) &&
+    (!af || String(x.action||'').toLowerCase().includes(af)) &&
+    (!rf || String(x.reason||'').toLowerCase().includes(rf))
+  );
+  const decs = decsAll.slice(0,120).map(x => {
+    let cands='';
+    try { const ex=JSON.parse(x.extra_json||'{}'); const ac=ex.all_candidates||ex.candidates_top||[]; cands = ac.map(c=>`${c.action}:${Number(c.score||0).toFixed(2)}(${c.reason||''})`).join(' | '); } catch(e) {}
+    return `<tr><td class="small">${num(x.t,1)}</td><td>${esc(x.unit_name)}</td><td>${esc(ruAction(x.action))} <span class="small muted">(${esc(x.action)})</span></td><td>${esc(ruReason(x.reason))} <span class="small muted">(${esc(x.reason)})</span></td><td class="small">${esc(x.target)}</td><td>${num(x.score,2)}</td><td class="small">${esc(x.alt1_action||'')}${x.alt1_action?` (${num(x.alt1_score,2)})`:''}</td><td class="small">${esc(x.alt2_action||'')}${x.alt2_action?` (${num(x.alt2_score,2)})`:''}</td><td>${esc(x.hp)}/${esc(x.hp_max)}</td><td>${num(x.motivation,0)}</td><td class="small">${esc(cands)}</td></tr>`;
+  }).join('');
+  // why-not-x aggregate from visible decisions
+  const why = {};
+  for (const x of decsAll) {
+    try { const ex=JSON.parse(x.extra_json||'{}'); const ac=ex.all_candidates||[]; const chosen=x.action;
+      for (const c of ac) { if ((c.action||'') !== chosen) { const k=`${c.action} :: ${c.reason||''}`; why[k]=(why[k]||0)+1; } }
+    } catch(e) {}
+    if (['no_attack','detach','flee','path_fail','stuck','dead','damage_taken'].includes(String(x.action))) {
+      const k=`${x.action} :: ${x.reason||''}`; why[k]=(why[k]||0)+1;
+    }
+  }
+  const whyRows = Object.entries(why).sort((a,b)=>b[1]-a[1]).slice(0,20).map(([k,n])=>`<tr><td>${esc(k)}</td><td>${n}</td></tr>`).join('');
+  const tl = (r.timeline||[]).slice(-60);
+  const tlRows = tl.map(s => {
+    const g = s.g || {}; const e = s.e || {};
+    const gTxt = Object.entries(g).map(([k,v])=>`${stateName('goblin',k)}:${v}`).join(', ');
+    const eTxt = Object.entries(e).map(([k,v])=>`${stateName('enemy',k)}:${v}`).join(', ');
+    return `<tr><td>${num(s.t,1)}</td><td class="small">${esc(gTxt)}</td><td class="small">${esc(eTxt)}</td><td>${esc(s.g_alive ?? '')}</td><td>${esc(s.e_alive ?? '')}</td></tr>`;
+  }).join('');
+  const wes = (r.world_events||[]).slice(0,120).map(w => `<tr><td class="small">${num(w.t,1)}</td><td>${esc(w.event)}</td><td class="small">${esc(w.meta_json||'')}</td></tr>`).join('');
+  el('runDetail').innerHTML = `
+    <div class="row" style="margin-bottom:10px;">
+      <label>Фильтр по юниту<input id="unitFilter" type="text" placeholder="имя гоблина" value="${esc(unitFilter||'')}" /></label>
+      <label>Фильтр по действию<input id="actionFilter" type="text" placeholder="attack/no_attack/carry..." value="${esc(window._actionFilter||'')}" /></label>
+      <label>Фильтр по причине<input id="reasonFilter" type="text" placeholder="too_risky_ratio..." value="${esc(window._reasonFilter||'')}" /></label>
+      <div style="margin-top:22px"><button id="applyUnitFilterBtn" class="secondary">Применить</button></div>
+    </div>
+    <div class="kv">
+      <div class="muted">ID прогона</div><div>${esc(r.id)}</div>
+      <div class="muted">Сценарий / seed / длительность</div><div>${esc(r.scenario)} / ${esc(r.seed)} / ${esc(Number(r.seconds).toFixed(1))} сек</div>
+      <div class="muted">Живы (гоблины / враги) / золото</div><div>${esc(r.goblins_alive)} / ${esc(r.enemies_alive)} / ${esc(r.gold)}</div>
+      <div class="muted">Конфиг</div><div class="small">${esc(JSON.stringify(r.config||{}))}</div>
+    </div>
+    <h3 style="margin:14px 0 8px 0;">Счётчики</h3>
+    <div class="kv">${counters || '<div class="muted">-</div><div></div>'}</div>
+    <h3 style="margin:14px 0 8px 0;">Сэмплы состояний</h3>
+    <div class="kv">${states || '<div class="muted">-</div><div></div>'}</div>
+    <h3 style="margin:14px 0 8px 0;">Снимок гоблинов (конец прогона)</h3>
+    <table><thead><tr><th>Имя</th><th>Уровень</th><th>HP</th><th>Мотивация</th><th>Личное золото</th><th>Состояние</th></tr></thead><tbody>${gobs || '<tr><td colspan="6" class="muted">нет</td></tr>'}</tbody></table>
+    <h3 style="margin:14px 0 8px 0;">Причины решений (этот прогон)</h3>
+    <table><thead><tr><th>Действие</th><th>Причина</th><th>Кол-во</th><th>Средний score</th></tr></thead><tbody>${reasons || '<tr><td colspan="4" class="muted">нет decision-логов</td></tr>'}</tbody></table>
+    <h3 style="margin:14px 0 8px 0;">Журнал решений (до 120) ${uf ? `(фильтр: ${esc(uf)})` : ''}</h3>
+    <table><thead><tr><th>t (сек)</th><th>Юнит</th><th>Действие</th><th>Причина</th><th>Цель</th><th>Score</th><th>Альт. 1</th><th>Альт. 2</th><th>HP</th><th>Мотивация</th><th>Кандидаты (why not X)</th></tr></thead><tbody>${decs || '<tr><td colspan="11" class="muted">нет decision-логов</td></tr>'}</tbody></table>
+    <h3 style="margin:14px 0 8px 0;">Why not X (агрегация по отфильтрованным решениям)</h3>
+    <table><thead><tr><th>Кандидат/событие :: причина</th><th>Кол-во</th></tr></thead><tbody>${whyRows || '<tr><td colspan="2" class="muted">нет данных</td></tr>'}</tbody></table>
+    <h3 style="margin:14px 0 8px 0;">Визуальный таймлайн состояний</h3>
+    <div class="grid2">
+      <div><h4 style="margin:0 0 8px 0;">Гоблины</h4>${renderMiniTimeline(r.timeline||[], 'goblin', 'Гоблины')}</div>
+      <div><h4 style="margin:0 0 8px 0;">Враги</h4>${renderMiniTimeline(r.timeline||[], 'enemy', 'Враги')}</div>
+    </div>
+    <h3 style="margin:14px 0 8px 0;">Таймлайн (таблица, последние 60 сэмплов)</h3>
+    <table><thead><tr><th>t (сек)</th><th>Гоблины (состояния:кол-во)</th><th>Враги (состояния:кол-во)</th><th>Гобл. живы</th><th>Враги живы</th></tr></thead><tbody>${tlRows || '<tr><td colspan="5" class="muted">нет таймлайна (запусти новый прогон после шага 3)</td></tr>'}</tbody></table>
+    <h3 style="margin:14px 0 8px 0;">События мира (команды/фазы/стимулы)</h3>
+    <table><thead><tr><th>t (сек)</th><th>Событие</th><th>Данные</th></tr></thead><tbody>${wes || '<tr><td colspan="3" class="muted">нет world-событий (запусти новый прогон)</td></tr>'}</tbody></table>
+  `;
+  const btn = document.getElementById('applyUnitFilterBtn');
+  if (btn) btn.addEventListener('click', () => {
+    const v = document.getElementById('unitFilter').value || '';
+    window._actionFilter = document.getElementById('actionFilter').value || '';
+    window._reasonFilter = document.getElementById('reasonFilter').value || '';
+    renderRunDetail(r, v);
+  });
+}
+async function loadRun(id) {
+  const r = await api(`/api/runs/${id}`);
+  if (r.error) { el('runDetail').innerHTML = `<div class="muted">Ошибка: ${esc(r.error)}</div>`; return; }
+  lastRunDetail = r;
+  renderRunDetail(r, '');
+}
+async function refresh() {
+  const [summary, runsResp] = await Promise.all([api(withFilters('/api/summary')), api(withFilters('/api/runs'))]);
+  renderCards(summary, runsResp.runs || []);
+  renderCounters(summary);
+  renderStateBars(summary);
+  renderFunnel(summary);
+  renderDiagnostics(summary);
+  renderDecisionReasons(summary);
+  const bad = (summary.decision_reasons||[]).filter(r => ['no_attack','detach','flee','path_fail','dead','damage_taken','attack_hit'].includes(String(r.action)));
+  el('whyNot').innerHTML = bad.length ? `<table><thead><tr><th>Событие/отказ</th><th>Причина</th><th>Кол-во</th><th>Средний score</th></tr></thead><tbody>${bad.map(r=>`<tr><td>${esc(r.action)}</td><td>${esc(r.reason)}</td><td>${esc(r.n)}</td><td>${num(r.avg_score,2)}</td></tr>`).join('')}</tbody></table>` : '<div class="muted">Явных отказов/срывов не зафиксировано (или мало данных).</div>';
+  renderRuns(runsResp.runs || []);
+}
+
+async function compareRuns() {
+  const a = Number(el('cmpA').value);
+  const b = Number(el('cmpB').value);
+  if (!a || !b) { el('compareResult').innerHTML = '<div class="muted">Укажи оба ID.</div>'; return; }
+  const [ra, rb] = await Promise.all([api(`/api/runs/${a}`), api(`/api/runs/${b}`)]);
+  if (ra.error || rb.error) { el('compareResult').innerHTML = '<div class="muted">Ошибка загрузки прогонов.</div>'; return; }
+  const keys = Array.from(new Set([...Object.keys(ra.counters||{}), ...Object.keys(rb.counters||{})])).sort();
+  const rows = keys.map(k => {
+    const va = Number((ra.counters||{})[k]||0); const vb = Number((rb.counters||{})[k]||0); const d = vb-va;
+    const meta = COUNTER_META[k] || [k,''];
+    return `<tr><td>${esc(meta[0])}</td><td>${va}</td><td>${vb}</td><td style="color:${d>0?'#d2a84a':(d<0?'#7cc36a':'#9aa7b4')}">${d>0?'+':''}${d}</td></tr>`;
+  }).join('');
+  el('compareResult').innerHTML = `
+    <div class="small muted">A: #${esc(ra.id)} ${esc(ra.scenario)} seed=${esc(ra.seed)} ${num(ra.seconds,1)}с | B: #${esc(rb.id)} ${esc(rb.scenario)} seed=${esc(rb.seed)} ${num(rb.seconds,1)}с</div>
+    <table><thead><tr><th>Метрика</th><th>A</th><th>B</th><th>Разница (B-A)</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+el('refreshBtn').addEventListener('click', refresh);
+el('compareBtn').addEventListener('click', compareRuns);
+el('applyFilterBtn').addEventListener('click', refresh);
+el('resetFilterBtn').addEventListener('click', () => { el('fScenario').value=''; el('fMinSec').value=''; el('fMaxSec').value=''; refresh(); });
+el('saveBtn').addEventListener('click', async () => {
+  const status = el('saveStatus');
+  try {
+    const payload = JSON.parse(el('jsonInput').value);
+    const res = await api('/api/runs', { method:'POST', body: JSON.stringify(payload) });
+    if (res.ok) {
+      status.textContent = `Сохранено: прогон №${res.run_id}`;
+      el('jsonInput').value = '';
+      await refresh();
+      await loadRun(res.run_id);
+    } else {
+      status.textContent = 'Ошибка: ' + (res.error || 'unknown');
+    }
+  } catch (e) {
+    status.textContent = 'Ошибка JSON: ' + e.message;
+  }
+});
+
+renderLegends();
+renderGuide();
+refresh().catch(e => {
+  el('summaryCards').innerHTML = `<div class="muted">Ошибка загрузки: ${esc(e.message)}</div>`;
+});

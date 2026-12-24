@@ -1,0 +1,110 @@
+extends Node2D
+
+class_name Stimulus
+
+enum StimulusType { GOLD, FOOD, DRUM, WHIP, FLAG, BOUNTY, STONE, EXPLORE }
+
+@export var stimulus_type: StimulusType = StimulusType.GOLD
+@export var amount: int = 5
+@export var power: float = 1.0
+@export var radius: float = 180.0
+
+var _t: float = 0.0
+var lifetime: float = -1.0 # -1 = infinite
+var taken: bool = false
+var reward_gold: int = 0
+var reward_exp: int = 0
+var target_enemy: Node = null
+var is_loot: bool = false
+
+func take() -> bool:
+	if taken:
+		return false
+	taken = true
+	visible = false
+	queue_free()
+	return true
+
+func _process(delta: float) -> void:
+	if taken:
+		return
+	_t += delta
+	if lifetime > 0:
+		lifetime -= delta
+		if lifetime <= 0:
+			taken = true
+			queue_free()
+			return
+	# Attached attack bounty follows target
+	if stimulus_type == StimulusType.BOUNTY and target_enemy != null:
+		if is_instance_valid(target_enemy):
+			global_position = target_enemy.global_position + Vector2(0, -18)
+		else:
+			# target dead/invalid; keep marker in place (will be handled) or remove
+			target_enemy = null
+	queue_redraw()
+
+func _draw() -> void:
+	match stimulus_type:
+		StimulusType.GOLD:
+			var bob := sin(_t * 3.0) * 2.0
+			draw_circle(Vector2(0, bob), 7, Color(0.95, 0.8, 0.2))
+			draw_arc(Vector2(0, bob), 7, 0, TAU, 16, Color(0.7, 0.5, 0.05), 2.0)
+			draw_circle(Vector2(-2, -2 + bob), 2, Color(1.0, 0.95, 0.6, 0.8))
+		StimulusType.FOOD:
+			var bob := sin(_t * 2.5) * 1.5
+			# meat/food
+			draw_circle(Vector2(0, bob), 7, Color(0.7, 0.35, 0.25))
+			draw_circle(Vector2(4, -1 + bob), 4, Color(0.55, 0.25, 0.18))
+			draw_circle(Vector2(-2, -3 + bob), 2, Color(0.9, 0.75, 0.6, 0.6))
+			# bone
+			draw_line(Vector2(-8, 4 + bob), Vector2(8, -4 + bob), Color(0.9, 0.85, 0.75), 2.0)
+		StimulusType.DRUM:
+			var pulse := 1.0 + sin(_t * 6.0) * 0.08
+			draw_circle(Vector2(0, 0), 10 * pulse, Color(0.55, 0.35, 0.2))
+			draw_arc(Vector2(0, 0), 10 * pulse, 0, TAU, 18, Color(0.35, 0.2, 0.1), 2.0)
+			draw_line(Vector2(-6, -6), Vector2(6, 6), Color(0.8, 0.7, 0.5), 1.5)
+			draw_line(Vector2(6, -6), Vector2(-6, 6), Color(0.8, 0.7, 0.5), 1.5)
+			# sound waves
+			draw_arc(Vector2(0, 0), 16 + sin(_t * 6.0) * 2.0, -0.8, 0.8, 8, Color(1, 0.9, 0.5, 0.5), 1.5)
+			draw_arc(Vector2(0, 0), 16 + sin(_t * 6.0) * 2.0, PI - 0.8, PI + 0.8, 8, Color(1, 0.9, 0.5, 0.5), 1.5)
+		StimulusType.WHIP:
+			var bob := sin(_t * 8.0) * 2.0
+			# whip icon
+			draw_line(Vector2(-6, 10), Vector2(2, -2), Color(0.5, 0.3, 0.15), 2.0)
+			draw_line(Vector2(2, -2), Vector2(10, -10 + bob), Color(0.6, 0.35, 0.15), 1.8)
+			draw_line(Vector2(10, -10 + bob), Vector2(14, -16 + bob), Color(0.7, 0.4, 0.2), 1.2)
+			# danger ring
+			draw_arc(Vector2(0, 0), 14, 0, TAU, 18, Color(0.9, 0.3, 0.2, 0.35), 1.5)
+		StimulusType.FLAG:
+			draw_line(Vector2(0, 10), Vector2(0, -22), Color(0.7, 0.6, 0.45), 2.0)
+			var pts := PackedVector2Array([Vector2(0, -22), Vector2(18, -16), Vector2(0, -10)])
+			draw_colored_polygon(pts, Color(0.2, 0.85, 0.3, 0.9))
+			draw_polyline(pts, Color(0.1, 0.4, 0.15), 1.5)
+			draw_circle(Vector2(0, 10), 4, Color(0.5, 0.4, 0.3, 0.7))
+		StimulusType.BOUNTY:
+			# attack reward marker
+			draw_circle(Vector2(0, 0), 10, Color(0.95, 0.75, 0.15))
+			draw_arc(Vector2(0, 0), 10, 0, TAU, 18, Color(0.7, 0.45, 0.05), 2.0)
+			draw_line(Vector2(-4, -4), Vector2(4, 4), Color(0.7, 0.1, 0.1), 2.0)
+			draw_line(Vector2(4, -4), Vector2(-4, 4), Color(0.7, 0.1, 0.1), 2.0)
+			if reward_gold > 0:
+				var f := ThemeDB.fallback_font
+				if f != null:
+					draw_string(f, Vector2(-6, -14), str(reward_gold), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1,0.95,0.5))
+		StimulusType.EXPLORE:
+			# exploration flag reward
+			draw_line(Vector2(0, 10), Vector2(0, -20), Color(0.75, 0.7, 0.55), 2.0)
+			var pts := PackedVector2Array([Vector2(0, -20), Vector2(16, -14), Vector2(0, -8)])
+			draw_colored_polygon(pts, Color(0.2, 0.6, 1.0, 0.9))
+			draw_polyline(pts, Color(0.1, 0.25, 0.5), 1.5)
+			draw_circle(Vector2(0, 10), 4, Color(0.5, 0.4, 0.3, 0.7))
+			if reward_gold > 0:
+				var f2 := ThemeDB.fallback_font
+				if f2 != null:
+					draw_string(f2, Vector2(-6, -24), str(reward_gold), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.7,0.9,1.0))
+		StimulusType.STONE:
+			draw_circle(Vector2(0, 1), 5, Color(0.55, 0.55, 0.58))
+			draw_circle(Vector2(-3, 0), 3, Color(0.6, 0.6, 0.62))
+			draw_circle(Vector2(3, 2), 2.5, Color(0.45, 0.45, 0.48))
+			draw_circle(Vector2(-1, -2), 1.5, Color(0.75, 0.75, 0.78, 0.7))

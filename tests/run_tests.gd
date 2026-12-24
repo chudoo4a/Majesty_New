@@ -1,0 +1,168 @@
+extends SceneTree
+
+# Minimal GDScript tests for Goblin King prototype.
+# Run (Godot 4): godot4 --headless --path . -s tests/run_tests.gd
+
+var _passed := 0
+var _failed := 0
+
+func _init() -> void:
+	print("[TEST] Starting tests")
+	_test_stimulus_take()
+	_test_goblin_base_stats()
+	_test_bravado_ambition()
+	_test_goblin_start_motivation()
+	_test_enemy_defaults()
+	_test_reward_marker_fields()
+	_test_combat_power_formula()
+	_test_attack_ratio_thresholds()
+	_test_bounty_reward_pickup()
+	_test_explore_reward_claim()
+	print("[TEST] Done. passed=%d failed=%d" % [_passed, _failed])
+	if _failed > 0:
+		quit(1)
+	else:
+		quit(0)
+
+func _assert(cond: bool, name: String) -> void:
+	if cond:
+		_passed += 1
+		print("[PASS] ", name)
+	else:
+		_failed += 1
+		push_error("[FAIL] " + name)
+		print("[FAIL] ", name)
+
+func _test_stimulus_take() -> void:
+	var s = load("res://scripts/stimulus.gd").new()
+	_assert(s.taken == false, "stimulus default not taken")
+	var ok = s.take()
+	_assert(ok == true, "stimulus take returns true")
+	var ok2 = s.take()
+	_assert(ok2 == false, "stimulus second take returns false")
+	s.free()
+
+func _test_goblin_base_stats() -> void:
+	var g = load("res://scripts/goblin.gd").new()
+	g.goblin_type = g.GoblinType.PEON
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	_assert(g.max_hp > 0, "goblin max_hp > 0")
+	_assert(g.attack_damage > 0, "goblin attack_damage > 0")
+	_assert(g.move_speed > 0, "goblin move_speed > 0")
+	# level up should increase stats
+	var hp_before = g.max_hp
+	var dmg_before = g.attack_damage
+	g.gain_exp(g.exp_to_next)
+	_assert(g.level == 2, "goblin leveled up")
+	_assert(g.max_hp >= hp_before, "max_hp increased or same")
+	_assert(g.attack_damage >= dmg_before, "damage increased or same")
+	g.free()
+
+func _test_bravado_ambition() -> void:
+	var g = load("res://scripts/goblin.gd").new()
+	g.goblin_type = g.GoblinType.PEON
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	var a1 = g._ambition()
+	var b1 = g._bravado()
+	g.level = 5
+	g.strength = 10
+	g.agility = 10
+	g.armor = 5
+	g._recalc_stats()
+	var a2 = g._ambition()
+	var b2 = g._bravado()
+	_assert(a2 >= a1, "ambition grows with level/stats")
+	_assert(b2 >= b1, "bravado grows with level/stats")
+	_assert(b2 <= 1.0, "bravado clamped <= 1")
+	g.free()
+
+func _test_goblin_start_motivation() -> void:
+	var g = load("res://scripts/goblin.gd").new()
+	g.carry_motivation = 100.0
+	_assert(g.carry_motivation == 100.0, "start motivation can be set to 100")
+	g.free()
+
+func _test_enemy_defaults() -> void:
+	var e = load("res://scripts/enemy.gd").new()
+	e.enemy_type = e.EnemyType.RAT
+	e._apply_type_stats()
+	_assert(e.max_hp > 0, "enemy hp > 0")
+	_assert(e.attack_damage > 0, "enemy dmg > 0")
+	_assert(e.home_radius > 0, "enemy home radius > 0")
+	var hp1: int = e.max_hp
+	var dmg1: int = e.attack_damage
+	e._recalc_stats()
+	_assert(e.max_hp == hp1, "enemy recalc does not compound hp")
+	_assert(e.attack_damage == dmg1, "enemy recalc does not compound dmg")
+	e.free()
+
+func _test_reward_marker_fields() -> void:
+	var s = load("res://scripts/stimulus.gd").new()
+	s.stimulus_type = s.StimulusType.BOUNTY
+	s.reward_gold = 8
+	s.reward_exp = 12
+	_assert(s.reward_gold == 8, "reward gold set")
+	_assert(s.reward_exp == 12, "reward exp set")
+	var s2 = load("res://scripts/stimulus.gd").new()
+	s2.stimulus_type = s2.StimulusType.EXPLORE
+	_assert(int(s2.stimulus_type) == int(s2.StimulusType.EXPLORE), "explore type exists")
+	s.free(); s2.free()
+
+func _test_combat_power_formula() -> void:
+	var G = load("res://scripts/goblin.gd")
+	# peon-like vs brute-like (approx real stats)
+	var peon_p: float = G.calc_power_from_stats(5, 0.81, 28, 1, 20.0, 3, 20.0)
+	var brute_p: float = G.calc_power_from_stats(11, 1.18, 47, 3, 20.0, 1, 20.0)
+	_assert(brute_p > peon_p, "brute stronger than peon")
+	var two_peons: float = peon_p * 2.0
+	var ratio_2v1: float = G.calc_attack_ratio(two_peons, brute_p)
+	var ratio_1v1: float = G.calc_attack_ratio(peon_p, brute_p)
+	_assert(ratio_2v1 > ratio_1v1, "2 peons have better ratio than 1 peon")
+	_assert(ratio_2v1 > 0.6, "2 peons vs brute ratio is meaningful")
+	# ranged penalty/bonus at distance
+	var archer_close: float = G.calc_power_from_stats(5, 1.4, 16, 1, 140.0, 1, 30.0)
+	var archer_far: float = G.calc_power_from_stats(5, 1.4, 16, 1, 140.0, 1, 120.0)
+	_assert(archer_far > archer_close, "ranged enemy more dangerous at distance")
+
+func _test_attack_ratio_thresholds() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var req_no_bounty: float = G.calc_required_attack_ratio(0.0, false)
+	var req_bounty: float = G.calc_required_attack_ratio(1.0, false)
+	var req_defend: float = G.calc_required_attack_ratio(0.0, true)
+	_assert(abs(req_no_bounty - 1.00) < 0.001, "base required ratio 1.00")
+	_assert(req_bounty < req_no_bounty, "bounty lowers required ratio")
+	_assert(req_defend < req_no_bounty, "defend king lowers required ratio")
+	_assert(req_defend >= 0.45, "defend ratio has floor")
+	# group example: solo peon should not attack brute; 2 can with bounty
+	var peon_p: float = G.calc_power_from_stats(5, 0.81, 28, 1, 20.0, 3, 20.0)
+	var brute_p: float = G.calc_power_from_stats(11, 1.18, 47, 3, 20.0, 1, 20.0)
+	var ratio1: float = G.calc_attack_ratio(peon_p, brute_p)
+	var ratio2: float = G.calc_attack_ratio(peon_p * 2.0, brute_p)
+	var ratio3: float = G.calc_attack_ratio(peon_p * 3.0, brute_p)
+	_assert(ratio1 < req_no_bounty, "1 peon should not attack brute")
+	_assert(ratio2 < req_no_bounty, "2 peons should not attack brute without bounty")
+	_assert(ratio2 >= req_bounty, "2 peons can attack brute with bounty")
+	_assert(ratio3 > req_no_bounty, "3 peons can attack brute")
+
+func _test_bounty_reward_pickup() -> void:
+	var g = load("res://scripts/goblin.gd").new()
+	g.goblin_type = g.GoblinType.PEON
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	_assert(g.personal_gold == 0, "personal gold starts at 0")
+	g.receive_bounty_reward(8, 12, "kill")
+	_assert(g.personal_gold == 8, "kill reward gives personal gold")
+	_assert(g.exp_points > 0 or g.level > 1, "kill reward gives exp")
+	g.free()
+
+func _test_explore_reward_claim() -> void:
+	var g = load("res://scripts/goblin.gd").new()
+	g.goblin_type = g.GoblinType.PEON
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	g.receive_bounty_reward(5, 10, "explore")
+	_assert(g.personal_gold == 5, "explore reward gives personal gold")
+	_assert(g.exp_points == 10 or g.level > 1, "explore reward gives exp")
+	g.free()

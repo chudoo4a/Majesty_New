@@ -1,0 +1,10 @@
+.godot/
+.import/
+*.tmp
+*.log
+tools/sim_dashboard/data/
+tools/sim_dashboard/__pycache__/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

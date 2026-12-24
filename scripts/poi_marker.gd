@@ -1,0 +1,30 @@
+extends Node2D
+
+class_name PoiMarker
+
+@export var poi_type: String = "rat_nest" # rat_nest, brute_den, bandit_camp
+
+func _draw() -> void:
+	match poi_type:
+		"rat_nest":
+			draw_circle(Vector2(0, 0), 14, Color(0.35, 0.28, 0.2, 0.9))
+			draw_circle(Vector2(0, -2), 7, Color(0.12, 0.1, 0.08, 0.9))
+			for i in range(5):
+				var a := float(i) * TAU / 5.0
+				draw_circle(Vector2(cos(a)*9, sin(a)*6), 2.0, Color(0.45,0.38,0.3,0.9))
+		"brute_den":
+			draw_arc(Vector2(0, 4), 16, PI, TAU, 16, Color(0.3,0.28,0.26,0.95), 3.0)
+			draw_rect(Rect2(-16, 2, 32, 10), Color(0.25,0.22,0.2,0.9))
+			draw_circle(Vector2(0, 4), 7, Color(0.08,0.07,0.07,0.95))
+			draw_circle(Vector2(8, -6), 3, Color(0.75,0.72,0.68,0.8))
+		"bandit_camp":
+			# tents
+			var t1 := PackedVector2Array([Vector2(-18,8), Vector2(-8,-8), Vector2(2,8)])
+			var t2 := PackedVector2Array([Vector2(2,8), Vector2(12,-6), Vector2(22,8)])
+			draw_colored_polygon(t1, Color(0.45,0.35,0.2,0.9))
+			draw_colored_polygon(t2, Color(0.5,0.38,0.22,0.9))
+			# fire
+			draw_circle(Vector2(-2, 10), 4, Color(0.9,0.45,0.15,0.9))
+			draw_circle(Vector2(-2, 8), 2.5, Color(1.0,0.8,0.2,0.9))
+		_:
+			draw_circle(Vector2(0,0), 8, Color(0.5,0.2,0.2,0.8))

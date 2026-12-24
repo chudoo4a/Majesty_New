@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Goblin King — Панель статистики ИИ</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Goblin King — Панель статистики поведения ИИ</h1>
+      <p class="muted">Локальное хранилище прогонов (SQLite). Цель: понять, почему юниты принимают решения, и где ломается логика.</p>
+    </div>
+    <div class="row">
+      <button id="refreshBtn">Обновить</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>Фильтр выборки</h2>
+      <p class="muted">Фильтр применяется к сводке, графикам и списку прогонов. "Время прогона" — длительность симуляции в секундах.</p>
+      <div class="filters">
+        <label>Сценарий
+          <select id="fScenario">
+            <option value="">Все</option>
+            <option value="escort">Сопровождение (escort)</option>
+            <option value="idle">Простой (idle)</option>
+            <option value="combat">Бой (combat)</option>
+            <option value="mixed">Смешанный (mixed)</option>
+          </select>
+        </label>
+        <label>Мин. время прогона (сек)
+          <input id="fMinSec" type="number" min="0" step="1" placeholder="например 10" />
+        </label>
+        <label>Макс. время прогона (сек)
+          <input id="fMaxSec" type="number" min="0" step="1" placeholder="например 60" />
+        </label>
+        <div class="row" style="margin-top:22px;">
+          <button id="applyFilterBtn">Применить фильтр</button>
+          <button id="resetFilterBtn" class="secondary">Сбросить</button>
+          <span id="filterStatus" class="muted"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="cards" id="summaryCards"></section>
+
+    <section class="grid2">
+      <div class="panel">
+        <h2>Сводка по счётчикам (что происходило)</h2>
+        <div id="countersTable"></div>
+      </div>
+      <div class="panel">
+        <h2>Распределение состояний (где юниты проводят время)</h2>
+        <div id="stateBars"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Что означают состояния</h2>
+      <div class="grid2">
+        <div>
+          <h3>Гоблины (союзники)</h3>
+          <div id="goblinStateLegend"></div>
+        </div>
+        <div>
+          <h3>Враги</h3>
+          <div id="enemyStateLegend"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Как читать это для понимания ИИ</h2>
+      <div id="aiGuide" class="guide"></div>
+    </section>
+
+    <section class="grid2">
+      <div class="panel">
+        <h2>Воронка экономики/поручений</h2>
+        <div id="funnel"></div>
+      </div>
+      <div class="panel">
+        <h2>Авто-диагностика (подозрения)</h2>
+        <div id="diagnostics"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Сравнение прогонов (A/B)</h2>
+      <p class="muted">Сравни два прогона по счётчикам и итогам (до/после изменения ИИ).</p>
+      <div class="row">
+        <label>Прогон A (ID)<input id="cmpA" type="number" min="1" placeholder="например 1" /></label>
+        <label>Прогон B (ID)<input id="cmpB" type="number" min="1" placeholder="например 2" /></label>
+        <div style="margin-top:22px"><button id="compareBtn">Сравнить</button></div>
+      </div>
+      <div id="compareResult" style="margin-top:10px;"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Why not X? (отказы / срывы / риски)</h2>
+      <p class="muted">Быстрый срез: почему не атаковали, почему отцепились, почему убежали, ошибки пути, урон/смерти.</p>
+      <div id="whyNot"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Список прогонов</h2>
+      <div id="runsTable"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Причины решений ИИ (по выборке/прогону)</h2>
+      <p class="muted">Показывает, какие действия и по каким причинам выбирал ИИ. Это основа для ответа “почему юнит сделал X”.</p>
+      <div id="decisionReasons"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Детали прогона</h2>
+      <div id="runDetail" class="muted">Выбери прогон в таблице.</div>
+    </section>
+
+    <section class="panel">
+      <h2>Добавить прогон вручную (JSON)</h2>
+      <p class="muted">Можно вставить JSON из строки <code>[SIM_JSON] ...</code> после симуляции.</p>
+      <textarea id="jsonInput" placeholder='{"scenario":"escort","seed":123,...}'></textarea>
+      <div class="row">
+        <button id="saveBtn">Сохранить прогон</button>
+        <span id="saveStatus" class="muted"></span>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1565 @@
+extends Node2D
+## Main prototype scene.
+## Controls:
+## - RMB: set stretcher destination (flag marker)
+## - G: place GOLD (motivates gold-activities)
+## - H: place FOOD (motivates carriers to carry)
+## - B: place DRUM (motivates carriers to carry / rally)
+## - V: place WHIP (motivates carriers by fear)
+## - 1/2/3: spawn Carrier/Warrior/Gatherer near king
+## - WASD: camera, Wheel: zoom, R: regenerate, Space: debug, C/X: debug carrier
+
+const MapGenerator = preload("res://scripts/map_generator.gd")
+const KingStretcher = preload("res://scripts/king_stretcher.gd")
+const Goblin = preload("res://scripts/goblin.gd")
+const Stimulus = preload("res://scripts/stimulus.gd")
+const Enemy = preload("res://scripts/enemy.gd")
+const PoiMarker = preload("res://scripts/poi_marker.gd")
+
+@export var map_width: int = 64
+@export var map_height: int = 48
+@export var tile_size: int = 32
+
+var map: MapGenerator
+var king: KingStretcher
+var camera: Camera2D
+var hud: CanvasLayer
+var info_label: Label
+var debug_draw: bool = true
+
+var goblins: Array = []
+var stimuli: Array = []
+var enemies: Array = []
+var gold: int = 20
+var _stim_id_seq: int = 1
+# World pressure (gradual difficulty, no hard timer)
+var world_pressure_level: int = 0
+var _pressure_timer: float = 0.0
+var _pressure_interval: float = 45.0
+var _distance_progress: float = 0.0
+var _last_king_pos: Vector2 = Vector2.ZERO
+var selected_goblin: Node = null
+var goblin_info_label: Label = null
+var poi_spawn_mode: String = "" # "rat_nest", "brute_den", "bandit_camp" or ""
+var lair_mode_label: Label = null
+
+# --- Game flow / P0 ---
+enum GamePhase { PLAYING, WON, LOST }
+var phase: GamePhase = GamePhase.PLAYING
+var status_label: Label = null
+
+# Stimulus costs/cooldowns/limits
+var stim_costs := {
+	Stimulus.StimulusType.FOOD: 4,
+	Stimulus.StimulusType.DRUM: 6,
+	Stimulus.StimulusType.WHIP: 5,
+	Stimulus.StimulusType.BOUNTY: 8,
+	Stimulus.StimulusType.GOLD: 0,
+	Stimulus.StimulusType.FLAG: 0,
+	Stimulus.StimulusType.EXPLORE: 5,
+}
+var stim_cooldowns := {
+	Stimulus.StimulusType.FOOD: 2.0,
+	Stimulus.StimulusType.DRUM: 4.0,
+	Stimulus.StimulusType.WHIP: 3.0,
+	Stimulus.StimulusType.BOUNTY: 2.0,
+	Stimulus.StimulusType.GOLD: 1.0,
+	Stimulus.StimulusType.FLAG: 0.0,
+	Stimulus.StimulusType.EXPLORE: 2.0,
+}
+var stim_cd_left := {}
+var stim_max_active := {
+	Stimulus.StimulusType.FOOD: 3,
+	Stimulus.StimulusType.DRUM: 2,
+	Stimulus.StimulusType.WHIP: 2,
+	Stimulus.StimulusType.BOUNTY: 4,
+	Stimulus.StimulusType.GOLD: 8,
+	Stimulus.StimulusType.EXPLORE: 4,
+}
+var hud_note: String = ""
+var hud_note_timer: float = 0.0
+
+var goblin_name_pool: Array[String] = [
+	"Кусака","Ломозуб","Кривух","Грызло","Хрипун","Шмыг","Тупорыл","Костолом",
+	"Вонючка","Гнилозуб","Царапыч","Бугай","Клепыш","Рвань","Жмур","Скрипун",
+	"Пыхтун","Дробила","Когтень","Гнус","Хватай","Трещотка","Брюзга","Криволап",
+	"Зубастик","Мордоворот","Пузырь","Шкерка","Громых","Лютыш","Плевун","Сопун"
+]
+var used_goblin_names: Array[String] = []
+
+# --- Upgrades (MVP) ---
+var upgrades_open: bool = false
+var upgrades_panel: PanelContainer = null
+var upgrades_list: VBoxContainer = null
+var king_upgrades := {
+	"padded_litter": {"name":"Мягкие подушки", "cost":40, "desc":"+30 HP королю", "prereq":[]},
+	"royal_coin_purse": {"name":"Королевский кошель", "cost":35, "desc":"+20% к золоту", "prereq":[]},
+	"reinforced_straps": {"name":"Усиленные ремни", "cost":60, "desc":"-20% расход мотивации при переноске", "prereq":["padded_litter"]},
+	"war_drum_skin": {"name":"Кожа барабана", "cost":55, "desc":"Барабан: радиус +25%, эффект +15%", "prereq":["royal_coin_purse"]},
+	"hearty_stew_pot": {"name":"Сытная похлёбка", "cost":55, "desc":"Еда: бонус мотивации +40%", "prereq":["royal_coin_purse"]},
+	"royal_banner": {"name":"Королевское знамя", "cost":100, "desc":"Аура короля: +10% скорость и урон рядом", "prereq":["reinforced_straps","war_drum_skin"]},
+}
+var king_upgrades_order := ["padded_litter","royal_coin_purse","reinforced_straps","war_drum_skin","hearty_stew_pot","royal_banner"]
+var owned_king_upgrades: Dictionary = {}
+
+# Simple runtime stats for simulations/debug
+var sim_stats := {
+	"goblin_spawned": 0,
+	"enemy_spawned": 0,
+	"goblin_died": 0,
+	"enemy_died": 0,
+	"attack_started": 0,
+	"flee_started": 0,
+	"no_attack": 0,
+	"carry_attached": 0,
+	"carry_detached": 0,
+	"reward_claimed": 0,
+	"gold_picked": 0,
+}
+
+# Decision/event log for AI debugging (capped)
+var decision_log: Array = []
+const DECISION_LOG_MAX := 2000
+
+func record_decision(d: Dictionary) -> void:
+	d["t"] = float(Time.get_ticks_msec()) / 1000.0
+	decision_log.append(d)
+	if decision_log.size() > DECISION_LOG_MAX:
+		decision_log = decision_log.slice(decision_log.size() - DECISION_LOG_MAX, decision_log.size())
+
+var world_event_log: Array = []
+const WORLD_EVENT_LOG_MAX := 1000
+
+func record_world_event(event: String, meta: Dictionary = {}) -> void:
+	world_event_log.append({"t": float(Time.get_ticks_msec()) / 1000.0, "event": event, "meta": meta})
+	if world_event_log.size() > WORLD_EVENT_LOG_MAX:
+		world_event_log = world_event_log.slice(world_event_log.size() - WORLD_EVENT_LOG_MAX, world_event_log.size())
+
+func get_ai_config() -> Dictionary:
+	return {
+		"stim_costs": stim_costs.duplicate(),
+		"stim_cooldowns": stim_cooldowns.duplicate(),
+		"stim_max_active": stim_max_active.duplicate(),
+		"king_upgrades_owned": owned_king_upgrades.keys(),
+		"goblin_ai": {
+			"FLEE_HP_RATIO": 0.30, "FLEE_BURST_RATIO": 0.35, "MORALE_FLEE": 0.25,
+			"ATTACK_RATIO_REQUIRED": 1.00, "BOUNTY_RATIO_DISCOUNT": 0.25,
+			"HOLD_RATIO_MARGIN": 0.15, "ATTACK_COMMIT_TIME": 1.5, "ENGAGE_LOCK_TIME": 1.5,
+			"AGGRO_SEE_RADIUS": 240.0, "SAFE_EXTRA_MARGIN": 25.0,
+		},
+		"economy": {"start_gold": 20},
+	}
+
+func _ready() -> void:
+	_setup_camera()
+	_setup_map()
+	_setup_king()
+	_spawn_initial_goblins()
+	_spawn_initial_enemies()
+	_setup_hud()
+	_center_camera_on_king()
+
+func _setup_camera() -> void:
+	camera = Camera2D.new()
+	camera.name = "Camera"
+	add_child(camera)
+
+func _setup_map() -> void:
+	map = MapGenerator.new()
+	map.name = "Map"
+	map.map_width = map_width
+	map.map_height = map_height
+	map.tile_size = tile_size
+	add_child(map)
+	map.generate()
+	_spawn_stones()
+
+func _setup_king() -> void:
+	king = KingStretcher.new()
+	king.name = "KingStretcher"
+	king.tile_size = tile_size
+	add_child(king)
+	var start_world: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+	king.global_position = start_world
+	king.set_map(map)
+
+func _setup_hud() -> void:
+	hud = CanvasLayer.new()
+	hud.name = "HUD"
+	add_child(hud)
+
+	# Top-left info panel (compact)
+	var panel := PanelContainer.new()
+	panel.name = "InfoPanel"
+	panel.position = Vector2(10, 10)
+	panel.scale = Vector2(1.0, 1.0)
+	hud.add_child(panel)
+	var margin := MarginContainer.new()
+	for k: String in ["margin_left","margin_right","margin_top","margin_bottom"]:
+		margin.add_theme_constant_override(k, 8)
+	panel.add_child(margin)
+	info_label = Label.new()
+	info_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	margin.add_child(info_label)
+
+	# Bottom-left controls hint
+	var controls_panel := PanelContainer.new()
+	controls_panel.name = "ControlsPanel"
+	controls_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	controls_panel.offset_left = 10
+	controls_panel.offset_top = -290
+	controls_panel.offset_right = 430
+	controls_panel.offset_bottom = -10
+	controls_panel.scale = Vector2(1.0, 1.0)
+	hud.add_child(controls_panel)
+	var cm := MarginContainer.new()
+	for k: String in ["margin_left","margin_right","margin_top","margin_bottom"]:
+		cm.add_theme_constant_override(k, 7)
+	controls_panel.add_child(cm)
+	var controls_label := Label.new()
+	controls_label.text = "ПКМ цель | H еда(4g) B барабан(6g) V кнут(5g)\nG золото | T награда за врага(8g) | E флаг разведки(5g)\n2xЛКМ король подгон | ЛКМ по награде — отмена\n1-4 спавн P/War/Arch/Drum | 7-9 враги | U прокачка R рестарт"
+	cm.add_child(controls_label)
+
+	var lair_box := VBoxContainer.new()
+	lair_box.add_theme_constant_override("separation", 2)
+	cm.add_child(lair_box)
+	lair_mode_label = Label.new()
+	lair_mode_label.text = "Логова (кнопка + клик по карте):"
+	lair_box.add_child(lair_mode_label)
+	var lair_row := HBoxContainer.new()
+	lair_row.add_theme_constant_override("separation", 4)
+	lair_box.add_child(lair_row)
+	var b1 := Button.new(); b1.text = "Крысы"; b1.pressed.connect(func(): _set_poi_spawn_mode("rat_nest")); lair_row.add_child(b1)
+	var b2 := Button.new(); b2.text = "Брут"; b2.pressed.connect(func(): _set_poi_spawn_mode("brute_den")); lair_row.add_child(b2)
+	var b3 := Button.new(); b3.text = "Лучники"; b3.pressed.connect(func(): _set_poi_spawn_mode("bandit_camp")); lair_row.add_child(b3)
+	var b4 := Button.new(); b4.text = "Отмена"; b4.pressed.connect(func(): _set_poi_spawn_mode("")); lair_row.add_child(b4)
+
+	# Selected goblin info (toggle by click) - top right
+	var gob_panel := PanelContainer.new()
+	gob_panel.name = "GoblinInfoPanel"
+	gob_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	gob_panel.offset_left = -340
+	gob_panel.offset_top = 10
+	gob_panel.offset_right = -10
+	gob_panel.offset_bottom = 190
+	gob_panel.scale = Vector2(1.0, 1.0)
+	hud.add_child(gob_panel)
+	var gm := MarginContainer.new()
+	for k: String in ["margin_left","margin_right","margin_top","margin_bottom"]:
+		gm.add_theme_constant_override(k, 8)
+	gob_panel.add_child(gm)
+	goblin_info_label = Label.new()
+	goblin_info_label.text = ""
+	goblin_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	gm.add_child(goblin_info_label)
+	gob_panel.visible = false
+
+	# Status overlay (win/lose)
+	var status_panel := PanelContainer.new()
+	status_panel.name = "StatusPanel"
+	status_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	status_panel.offset_left = -260
+	status_panel.offset_top = 12
+	status_panel.offset_right = 260
+	status_panel.offset_bottom = 90
+	status_panel.visible = false
+	hud.add_child(status_panel)
+	var sm := MarginContainer.new()
+	for k: String in ["margin_left","margin_right","margin_top","margin_bottom"]:
+		sm.add_theme_constant_override(k, 10)
+	status_panel.add_child(sm)
+	status_label = Label.new()
+	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sm.add_child(status_label)
+
+	_build_upgrades_panel()
+	_init_stim_cooldowns()
+	_refresh_hud()
+
+func _spawn_initial_goblins() -> void:
+	_clear_goblins()
+	var start: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+	# All start as Peons
+	for i in range(6):
+		_spawn_goblin(Goblin.GoblinType.PEON, start + Vector2(randf_range(-40, 40), randf_range(-40, 40)))
+
+func _spawn_goblin(type: Goblin.GoblinType, pos: Vector2) -> void:
+	var g: Goblin = Goblin.new()
+	g.goblin_type = type
+	add_child(g)
+	g.global_position = pos
+	g.setup(map, king, self)
+	g.goblin_name = _take_goblin_name()
+	# At start goblins are maximally motivated to carry
+	g.carry_motivation = 100.0
+	goblins.append(g)
+	sim_stats["goblin_spawned"] = int(sim_stats.get("goblin_spawned",0)) + 1
+	_log("spawn_goblin name=%s type=%s pos=%s" % [g.goblin_name, str(type), str(pos)])
+
+func _take_goblin_name() -> String:
+	# unique name from pool; if exhausted, add suffix
+	var available: Array[String] = []
+	for n: String in goblin_name_pool:
+		if not used_goblin_names.has(n):
+			available.append(n)
+	var picked: String = ""
+	if available.size() > 0:
+		picked = available[randi() % available.size()]
+	else:
+		picked = goblin_name_pool[randi() % goblin_name_pool.size()] + "-" + str(randi() % 100)
+	used_goblin_names.append(picked)
+	return picked
+
+func _spawn_initial_enemies() -> void:
+	_clear_enemies()
+	_clear_poi_markers()
+	# Place 3 POIs: rat nest, brute den, bandit camp
+	var p1: Vector2 = _find_poi_spot(0.30)
+	var p2: Vector2 = _find_poi_spot(0.55)
+	var p3: Vector2 = _find_poi_spot(0.75)
+	if p1 != Vector2.ZERO:
+		_place_poi("rat_nest", p1)
+	if p2 != Vector2.ZERO:
+		_place_poi("bandit_camp", p2)
+	if p3 != Vector2.ZERO:
+		_place_poi("brute_den", p3)
+	_spawn_biome_inhabitants()
+	_spawn_biome_resources()
+
+func _find_poi_spot(t: float) -> Vector2:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = map.map_seed + int(t * 1000)
+	for _i in range(80):
+		var base: Vector2 = map.grid_to_world(map.start_cell).lerp(map.grid_to_world(map.finish_cell), t)
+		var off: Vector2 = Vector2(rng.randf_range(-260, 260), rng.randf_range(-260, 260))
+		var pos: Vector2 = _snap_world_pos(base + off)
+		if pos.distance_to(map.grid_to_world(map.start_cell) + Vector2(tile_size/2.0,tile_size/2.0)) < 140:
+			continue
+		if pos.distance_to(map.grid_to_world(map.finish_cell) + Vector2(tile_size/2.0,tile_size/2.0)) < 140:
+			continue
+		return pos
+	return Vector2.ZERO
+
+func _clear_poi_markers() -> void:
+	for c in get_children():
+		if c is PoiMarker:
+			c.queue_free()
+
+func _spawn_enemy(type: Enemy.EnemyType, pos: Vector2) -> void:
+	sim_stats["enemy_spawned"] = int(sim_stats.get("enemy_spawned",0)) + 1
+	var e: Enemy = Enemy.new()
+	e.enemy_type = type
+	add_child(e)
+	e.global_position = pos
+	e.setup(map, king, self)
+	# gradual world pressure scaling
+	if world_pressure_level > 0:
+		var mult := 1.0 + minf(float(world_pressure_level) * 0.06, 0.6)
+		e.max_hp = int(ceil(float(e.max_hp) * mult))
+		e.hp = e.max_hp
+		e.attack_damage = int(ceil(float(e.attack_damage) * (1.0 + minf(float(world_pressure_level)*0.03, 0.3))))
+	enemies.append(e)
+
+func _random_walkable_pos(rng: RandomNumberGenerator, min_t: float, max_t: float) -> Vector2:
+	# pick a point biased between start and finish
+	for _i in range(60):
+		var t: float = rng.randf_range(min_t, max_t)
+		var base: Vector2 = map.grid_to_world(map.start_cell).lerp(map.grid_to_world(map.finish_cell), t)
+		var off: Vector2 = Vector2(rng.randf_range(-200, 200), rng.randf_range(-200, 200))
+		var cell: Vector2i = map.world_to_grid(base + off)
+		if map.is_walkable(cell):
+			return map.grid_to_world(cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+	return Vector2.ZERO
+
+func _clear_goblins() -> void:
+	for g: Variant in goblins:
+		if is_instance_valid(g):
+			if "alive" in g:
+				g.alive = false
+			g.queue_free()
+	goblins.clear()
+
+func _clear_enemies() -> void:
+	for e: Variant in enemies:
+		if is_instance_valid(e):
+			if "alive" in e:
+				e.alive = false
+			e.queue_free()
+	enemies.clear()
+
+func _clear_stimuli() -> void:
+	for s: Variant in stimuli:
+		if is_instance_valid(s):
+			if "taken" in s:
+				s.taken = true
+			s.queue_free()
+	stimuli.clear()
+
+func _refresh_hud() -> void:
+	if info_label == null or king == null or map == null:
+		return
+	var carriers := king.attached_carriers
+	var dist := 0.0
+	if king.has_target:
+		dist = king.global_position.distance_to(king.target_position)
+	var gc: Array = _count_goblins()
+	var ec: Array = _count_enemies()
+	var avg_mot: float = _avg_carry_motivation()
+	var blocker: String = _stretcher_blocker_reason(avg_mot)
+	var cd_h: int = int(ceil(float(stim_cd_left.get(Stimulus.StimulusType.FOOD, 0.0))))
+	var cd_b: int = int(ceil(float(stim_cd_left.get(Stimulus.StimulusType.DRUM, 0.0))))
+	var cd_v: int = int(ceil(float(stim_cd_left.get(Stimulus.StimulusType.WHIP, 0.0))))
+	var cd_t: int = int(ceil(float(stim_cd_left.get(Stimulus.StimulusType.BOUNTY, 0.0))))
+	var biome := "meadow"
+	var biome_ru := "Луг"
+	if map != null and map.has_method("get_biome_at_world"):
+		biome = map.get_biome_at_world(king.global_position)
+		biome_ru = map.get_biome_name_ru(biome) if map.has_method("get_biome_name_ru") else biome
+	info_label.text = "Король гоблинов (прототип)\n" \
+		+ "HP короля: %d/%d | Казна: %d | Носильщики: %d/%d (нужно %d)\n" % [king.hp, king.max_hp, gold, carriers, king.max_carriers, king.carriers_needed] \
+		+ "Средняя мотивация: %d%% | Статус: %s | Давление: %d | Биом: %s\n" % [int(avg_mot), blocker, world_pressure_level, biome_ru] \
+		+ "Гоблины П/В/Л/Б: %d/%d/%d/%d | Враги К/Л/Бр/Каб/Паук/Рейд: %d/%d/%d/%d/%d/%d\n" % [gc[0],gc[1],gc[2],gc[3], ec[0],ec[1],ec[2],ec[3],ec[4],ec[5]] \
+		+ "КД: Еда%d Барабан%d Кнут%d Награда%d | Цель: %s  Дист: %d  Seed: %d | Дебаг:%s" % [cd_h, cd_b, cd_v, cd_t, ("есть" if king.has_target else "нет"), int(dist), map.map_seed, ("ВКЛ" if debug_draw else "выкл")]
+	if hud_note != "":
+		info_label.text += "\n" + hud_note
+
+func _avg_carry_motivation() -> float:
+	var total: float = 0.0
+	var count: int = 0
+	for g: Variant in goblins:
+		if not is_instance_valid(g): continue
+		total += float(g.carry_motivation)
+		count += 1
+	if count == 0:
+		return 0.0
+	return total / float(count)
+
+func _stretcher_blocker_reason(avg_mot: float) -> String:
+	if phase == GamePhase.WON:
+		return "ПОБЕДА"
+	if phase == GamePhase.LOST:
+		return "ПОРАЖЕНИЕ"
+	if not king.has_target:
+		return "нет цели (ПКМ)"
+	if king.attached_carriers < king.carriers_needed:
+		return "не хватает носильщиков (%d/%d)" % [king.attached_carriers, king.carriers_needed]
+	if avg_mot < 5.0:
+		return "мало мотивации (дай еду/барабан/кнут)"
+	if king.path.is_empty() and king.global_position.distance_to(king.target_position) > 8.0:
+		return "нет пути к цели"
+	if king.can_move():
+		return "движемся"
+	return "ждём"
+
+func _count_goblins() -> Array:
+	var p := 0; var w := 0; var a := 0; var d := 0
+	for gob: Variant in goblins:
+		if not is_instance_valid(gob): continue
+		match gob.goblin_type:
+			Goblin.GoblinType.PEON: p += 1
+			Goblin.GoblinType.WARRIOR: w += 1
+			Goblin.GoblinType.ARCHER: a += 1
+			Goblin.GoblinType.DRUMMER: d += 1
+			_:
+				p += 1
+	return [p, w, a, d]
+
+func _count_enemies() -> Array:
+	var r := 0; var a := 0; var b := 0; var bo := 0; var sp := 0; var rr := 0
+	for e: Variant in enemies:
+		if not is_instance_valid(e): continue
+		match e.enemy_type:
+			Enemy.EnemyType.RAT: r += 1
+			Enemy.EnemyType.ARCHER: a += 1
+			Enemy.EnemyType.BRUTE: b += 1
+			Enemy.EnemyType.WILD_BOAR: bo += 1
+			Enemy.EnemyType.FOREST_SPIDER: sp += 1
+			Enemy.EnemyType.ROAD_RAIDER: rr += 1
+	return [r, a, b, bo, sp, rr]
+
+func _center_camera_on_king() -> void:
+	if king:
+		camera.global_position = king.global_position
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("set_target"):
+		if phase == GamePhase.PLAYING:
+			_set_target_at(get_global_mouse_position())
+
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed:
+			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				camera.zoom = (camera.zoom * 1.1).clamp(Vector2(0.4, 0.4), Vector2(3, 3))
+			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				camera.zoom = (camera.zoom / 1.1).clamp(Vector2(0.4, 0.4), Vector2(3, 3))
+			elif mb.button_index == MOUSE_BUTTON_LEFT and mb.double_click:
+				var world_pos: Vector2 = get_global_mouse_position()
+				if phase == GamePhase.PLAYING and king != null and world_pos.distance_to(king.global_position) < 40.0:
+					_king_rally_boost()
+			elif mb.button_index == MOUSE_BUTTON_LEFT and not mb.double_click:
+				var world_pos: Vector2 = get_global_mouse_position()
+				var gob_clicked := _try_select_goblin(world_pos)
+				if phase != GamePhase.PLAYING:
+					return
+				if poi_spawn_mode != "":
+					_spawn_poi_at(world_pos, poi_spawn_mode)
+					_set_poi_spawn_mode("")
+				elif not gob_clicked:
+					var marker := _find_reward_marker_near_point(world_pos, 24.0)
+					if marker != null:
+						if mb.ctrl_pressed:
+							_cancel_reward_marker(marker)
+						else:
+							_boost_reward_marker(marker)
+
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key := event as InputEventKey
+		match key.physical_keycode:
+			KEY_R: _regenerate()
+			KEY_SPACE:
+				_toggle_debug_draw()
+			KEY_F3:
+				_toggle_debug_draw()
+			KEY_C:
+				if phase == GamePhase.PLAYING: king.attach_carrier()
+			KEY_X:
+				if phase == GamePhase.PLAYING: king.detach_carrier()
+			KEY_G:
+				if phase == GamePhase.PLAYING: _place_stimulus_at(get_global_mouse_position(), Stimulus.StimulusType.GOLD)
+			KEY_H:
+				if phase == GamePhase.PLAYING: _place_stimulus_at(get_global_mouse_position(), Stimulus.StimulusType.FOOD)
+			KEY_B:
+				if phase == GamePhase.PLAYING: _place_stimulus_at(get_global_mouse_position(), Stimulus.StimulusType.DRUM)
+			KEY_V:
+				if phase == GamePhase.PLAYING: _place_stimulus_at(get_global_mouse_position(), Stimulus.StimulusType.WHIP)
+			KEY_1:
+				if phase == GamePhase.PLAYING: _spawn_goblin(Goblin.GoblinType.PEON, _mouse_world_snapped())
+			KEY_2:
+				if phase == GamePhase.PLAYING: _spawn_goblin(Goblin.GoblinType.WARRIOR, _mouse_world_snapped())
+			KEY_3:
+				if phase == GamePhase.PLAYING: _spawn_goblin(Goblin.GoblinType.ARCHER, _mouse_world_snapped())
+			KEY_4:
+				if phase == GamePhase.PLAYING: _spawn_goblin(Goblin.GoblinType.DRUMMER, _mouse_world_snapped())
+			KEY_7:
+				if phase == GamePhase.PLAYING: _spawn_enemy(Enemy.EnemyType.RAT, _mouse_world_snapped())
+			KEY_8:
+				if phase == GamePhase.PLAYING: _spawn_enemy(Enemy.EnemyType.ARCHER, _mouse_world_snapped())
+			KEY_9:
+				if phase == GamePhase.PLAYING: _spawn_enemy(Enemy.EnemyType.BRUTE, _mouse_world_snapped())
+			KEY_T:
+				if phase == GamePhase.PLAYING: _place_attack_bounty_at(get_global_mouse_position())
+			KEY_E:
+				if phase == GamePhase.PLAYING: _place_explore_reward_at(get_global_mouse_position())
+			KEY_U:
+				if phase != GamePhase.PLAYING:
+					_show_note("Игра окончена (R - рестарт)")
+					return
+				upgrades_open = not upgrades_open
+				if upgrades_panel != null:
+					upgrades_panel.visible = upgrades_open
+				_refresh_upgrades_ui()
+
+func _toggle_debug_draw() -> void:
+	debug_draw = not debug_draw
+	map.debug_draw = debug_draw
+	king.debug_draw = debug_draw
+	map.queue_redraw(); king.queue_redraw()
+	for g in goblins:
+		if is_instance_valid(g): g.queue_redraw()
+	for e in enemies:
+		if is_instance_valid(e): e.queue_redraw()
+	for s in stimuli:
+		if is_instance_valid(s) and s is Node2D: (s as Node2D).queue_redraw()
+	_show_note("Дебаг-режим: " + ("ВКЛ (радиусы/агро/атака/баф)" if debug_draw else "ВЫКЛ"))
+
+func _mouse_world_snapped() -> Vector2:
+	var world_pos: Vector2 = get_global_mouse_position()
+	var cell: Vector2i = map.world_to_grid(world_pos)
+	if map.is_walkable(cell):
+		return world_pos
+	var tc: Vector2i = map.find_nearest_walkable(cell)
+	if tc == Vector2i(-1,-1):
+		return king.global_position
+	return map.grid_to_world(tc) + Vector2(tile_size/2.0, tile_size/2.0)
+
+func _set_target_at(world_pos: Vector2) -> void:
+	var cell: Vector2i = map.world_to_grid(world_pos)
+	var target_cell: Vector2i = cell if map.is_walkable(cell) else map.find_nearest_walkable(cell)
+	if target_cell == Vector2i(-1, -1): return
+	var snapped: Vector2 = map.grid_to_world(target_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+	king.set_target(snapped)
+	record_world_event("set_target", {"x": snapped.x, "y": snapped.y})
+	_place_flag_marker(snapped)
+	_poke_goblins()
+
+func _place_flag_marker(pos: Vector2) -> void:
+	for s: Variant in stimuli:
+		if is_instance_valid(s) and s.stimulus_type == Stimulus.StimulusType.FLAG and s.has_meta("main_flag"):
+			s.global_position = pos
+			return
+	var f: Stimulus = Stimulus.new()
+	f.stimulus_type = Stimulus.StimulusType.FLAG
+	f.global_position = pos
+	f.set_meta("main_flag", true)
+	add_child(f)
+	stimuli.append(f)
+
+func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> void:
+	if phase != GamePhase.PLAYING:
+		return
+	var cost: int = int(stim_costs.get(type, 0))
+	var cd: float = float(stim_cd_left.get(type, 0.0))
+	if cd > 0.0:
+		_show_note("Кулдаун: %.1fс" % cd)
+		return
+	if stim_max_active.has(type):
+		var max_active: int = int(stim_max_active[type])
+		if _count_active_stimuli(type) >= max_active:
+			_show_note("Лимит активных стимулов этого типа")
+			return
+	if gold < cost:
+		_show_note("Не хватает золота (%d)" % cost)
+		return
+	var snapped := _mouse_world_snapped()
+	var s: Stimulus = Stimulus.new()
+	s.stimulus_type = type
+	s.global_position = snapped
+	# Some stimuli expire
+	match type:
+		Stimulus.StimulusType.WHIP:
+			s.lifetime = 6.0
+			s.radius = 220.0
+		Stimulus.StimulusType.DRUM:
+			s.lifetime = 12.0
+			s.radius = 260.0
+		Stimulus.StimulusType.FOOD:
+			s.lifetime = 20.0
+			s.radius = 220.0
+		Stimulus.StimulusType.GOLD:
+			s.lifetime = -1.0
+			s.radius = 220.0
+		Stimulus.StimulusType.BOUNTY:
+			s.lifetime = 15.0
+			s.radius = 260.0
+			s.power = 1.5
+	s.name = "Stim_%d" % _stim_id_seq
+	_stim_id_seq += 1
+	add_child(s)
+	stimuli.append(s)
+	record_world_event("place_stimulus", {"type": str(type), "x": snapped.x, "y": snapped.y, "cost": cost, "id": s.name})
+	if cost > 0:
+		gold -= cost
+	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
+	_poke_goblins()
+
+func _count_active_stimuli(type: Stimulus.StimulusType) -> int:
+	var n: int = 0
+	for s: Variant in stimuli:
+		if not is_instance_valid(s): continue
+		if "taken" in s and s.taken: continue
+		if "stimulus_type" in s and int(s.stimulus_type) == int(type):
+			# don't count loot gold piles against player placement limit
+			if type == Stimulus.StimulusType.GOLD and ("is_loot" in s) and s.is_loot:
+				continue
+			n += 1
+	return n
+
+func _find_enemy_near_point(world_pos: Vector2, radius: float = 40.0) -> Node:
+	var best: Node = null
+	var best_d: float = radius
+	for e: Variant in enemies:
+		if not is_instance_valid(e): continue
+		if "alive" in e and not e.alive: continue
+		var d: float = world_pos.distance_to(e.global_position)
+		if d < best_d:
+			best_d = d
+			best = e
+	return best
+
+func _find_reward_marker_near_point(world_pos: Vector2, radius: float = 24.0) -> Node:
+	for s: Variant in stimuli:
+		if not is_instance_valid(s): continue
+		if "taken" in s and s.taken: continue
+		if not ("stimulus_type" in s): continue
+		var st: int = int(s.stimulus_type)
+		if st == int(Stimulus.StimulusType.BOUNTY) or st == int(Stimulus.StimulusType.EXPLORE):
+			if world_pos.distance_to(s.global_position) < radius:
+				return s
+	return null
+
+func _boost_reward_marker(marker: Node) -> void:
+	if marker == null or not is_instance_valid(marker): return
+	if "taken" in marker and marker.taken: return
+	if not ("stimulus_type" in marker): return
+	var st := int(marker.stimulus_type)
+	if st != int(Stimulus.StimulusType.BOUNTY) and st != int(Stimulus.StimulusType.EXPLORE):
+		return
+	var add_gold := 2
+	if gold < add_gold:
+		_show_note("Не хватает золота для усиления награды (%dg)" % add_gold)
+		return
+	gold -= add_gold
+	if "reward_gold" in marker: marker.reward_gold = int(marker.reward_gold) + add_gold
+	if "reward_exp" in marker: marker.reward_exp = int(marker.reward_exp) + 2
+	if "radius" in marker: marker.radius = minf(float(marker.radius) + 20.0, 420.0)
+	if "power" in marker: marker.power = minf(float(marker.power) + 0.15, 3.0)
+	_log("reward_boosted id=%s total_gold=%s" % [str(marker.name), str(marker.reward_gold) if "reward_gold" in marker else "?"])
+	record_world_event("reward_boosted", {"stim_id": str(marker.name), "type": str(st), "total_gold": int(marker.reward_gold) if "reward_gold" in marker else 0, "power": float(marker.power) if "power" in marker else 0.0, "radius": float(marker.radius) if "radius" in marker else 0.0})
+	_poke_goblins()
+	_show_note("Награда усилена: +%dg (всего %d)" % [add_gold, int(marker.reward_gold) if "reward_gold" in marker else add_gold])
+
+func _cancel_reward_marker(marker: Node) -> void:
+	if marker == null or not is_instance_valid(marker): return
+	if "taken" in marker and marker.taken:
+		return
+	var did_take: bool = true
+	if marker.has_method("take"):
+		did_take = marker.take()
+	else:
+		marker.queue_free()
+	if not did_take:
+		return
+	var refund: int = 0
+	if "reward_gold" in marker:
+		refund = int(marker.reward_gold)
+	if refund > 0:
+		gold += refund
+	_log("cancel_reward refund=%d type=%s" % [refund, str(marker.stimulus_type) if "stimulus_type" in marker else "?"])
+	record_world_event("reward_cancelled", {"type": str(marker.stimulus_type) if "stimulus_type" in marker else "?", "refund": refund, "stim_id": str(marker.name)})
+	_show_note("Награда отменена (+%dg в казну)" % refund)
+
+func _place_attack_bounty_at(world_pos: Vector2) -> void:
+	_log("place_attack_bounty_at %s" % str(world_pos))
+	record_world_event("intent_bounty_place", {"x": world_pos.x, "y": world_pos.y})
+	if phase != GamePhase.PLAYING:
+		return
+	var type: Stimulus.StimulusType = Stimulus.StimulusType.BOUNTY
+	var cost: int = int(stim_costs.get(type, 0))
+	var cd: float = float(stim_cd_left.get(type, 0.0))
+	if cd > 0.0:
+		_show_note("Кулдаун: %.1fс" % cd)
+		return
+	if _count_active_stimuli(type) >= int(stim_max_active.get(type, 99)):
+		_show_note("Лимит наград за атаку")
+		return
+	if gold < cost:
+		_show_note("Не хватает золота (%d)" % cost)
+		return
+	var enemy: Node = _find_enemy_near_point(world_pos, 50.0)
+	if enemy == null:
+		_show_note("Кликни по врагу для награды")
+		return
+	# prevent duplicate bounty on same enemy
+	for ex: Variant in stimuli:
+		if not is_instance_valid(ex): continue
+		if "taken" in ex and ex.taken: continue
+		if "stimulus_type" in ex and int(ex.stimulus_type) == int(Stimulus.StimulusType.BOUNTY):
+			if "target_enemy" in ex and ex.target_enemy == enemy:
+				_show_note("На этого врага уже есть награда")
+				return
+	var s: Stimulus = Stimulus.new()
+	s.stimulus_type = type
+	s.global_position = enemy.global_position + Vector2(0, -18)
+	s.lifetime = -1.0
+	s.radius = 260.0
+	s.reward_gold = cost
+	s.reward_exp = 12
+	s.target_enemy = enemy
+	s.name = "Stim_%d" % _stim_id_seq
+	_stim_id_seq += 1
+	add_child(s)
+	stimuli.append(s)
+	record_world_event("bounty_placed", {"stim_id": s.name, "enemy": str(enemy.name), "enemy_id": str(enemy.get_instance_id()), "x": s.global_position.x, "y": s.global_position.y, "gold": cost})
+	gold -= cost
+	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
+	_poke_goblins()
+	_show_note("Награда за врага назначена (%dg)" % cost)
+
+func _place_explore_reward_at(world_pos: Vector2) -> void:
+	_log("place_explore_reward_at %s" % str(world_pos))
+	record_world_event("intent_explore_place", {"x": world_pos.x, "y": world_pos.y})
+	if phase != GamePhase.PLAYING:
+		return
+	var type: Stimulus.StimulusType = Stimulus.StimulusType.EXPLORE
+	var cost: int = int(stim_costs.get(type, 0))
+	var cd: float = float(stim_cd_left.get(type, 0.0))
+	if cd > 0.0:
+		_show_note("Кулдаун: %.1fс" % cd)
+		return
+	if _count_active_stimuli(type) >= int(stim_max_active.get(type, 99)):
+		_show_note("Лимит флагов разведки")
+		return
+	if gold < cost:
+		_show_note("Не хватает золота (%d)" % cost)
+		return
+	var snapped := _mouse_world_snapped()
+	var s: Stimulus = Stimulus.new()
+	s.stimulus_type = type
+	s.global_position = snapped
+	s.lifetime = -1.0
+	s.radius = 80.0
+	s.reward_gold = cost
+	s.reward_exp = 10
+	s.name = "Stim_%d" % _stim_id_seq
+	_stim_id_seq += 1
+	add_child(s)
+	stimuli.append(s)
+	record_world_event("explore_placed", {"stim_id": s.name, "x": snapped.x, "y": snapped.y, "gold": cost})
+	gold -= cost
+	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
+	_poke_goblins()
+	_show_note("Флаг разведки поставлен (%dg)" % cost)
+
+func _poke_goblins() -> void:
+	for g: Variant in goblins:
+		if is_instance_valid(g):
+			g._think_timer = min(g._think_timer, 0.15)
+
+func _regenerate() -> void:
+	_clear_stimuli(); _clear_goblins(); _clear_enemies(); _clear_poi_markers()
+	selected_goblin = null
+	used_goblin_names.clear()
+	poi_spawn_mode = ""
+	if lair_mode_label != null:
+		lair_mode_label.text = "Логова (кнопка + клик по карте):"
+	phase = GamePhase.PLAYING
+	if status_label != null:
+		status_label.text = ""
+		var sp := status_label.get_parent().get_parent() as CanvasItem
+		if sp: sp.visible = false
+	hud_note = ""; hud_note_timer = 0.0
+	gold = 20
+	owned_king_upgrades.clear()
+	upgrades_open = false
+	if upgrades_panel != null:
+		upgrades_panel.visible = false
+	_refresh_upgrades_ui()
+	_init_stim_cooldowns()
+	decision_log.clear()
+	world_event_log.clear()
+	for k in sim_stats.keys():
+		sim_stats[k] = 0
+	world_pressure_level = 0
+	_pressure_timer = 0.0
+	_distance_progress = 0.0
+	_last_king_pos = Vector2.ZERO
+	map.map_seed = randi()
+	map.generate()
+	_spawn_stones()
+	var start_world: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+	king.global_position = start_world
+	king.max_hp = 100
+	king.hp = king.max_hp
+	king.under_attack_timer = 0.0
+	king.speed_boost_timer = 0.0
+	king._regen_timer = 0.0
+	king.clear_target(); king.detach_all(); king.set_map(map)
+	_spawn_initial_goblins(); _spawn_initial_enemies()
+	_center_camera_on_king(); _refresh_hud()
+	_log("RESET seed=%d" % map.map_seed)
+
+func _process(delta: float) -> void:
+	_handle_camera_pan(delta)
+	_cleanup_arrays()
+	_update_stim_cooldowns(delta)
+	if hud_note_timer > 0.0:
+		hud_note_timer -= delta
+		if hud_note_timer <= 0.0:
+			hud_note = ""
+	if phase == GamePhase.PLAYING:
+		_update_world_pressure(delta)
+		_check_win_lose()
+	if debug_draw:
+		for g in goblins:
+			if is_instance_valid(g): g.queue_redraw()
+		for e in enemies:
+			if is_instance_valid(e): e.queue_redraw()
+	_refresh_hud()
+	_update_goblin_info()
+	# Avoid per-frame redraw spam; map is static, king redraws on changes
+	# (debug redraw kept manual/light)
+
+func _init_stim_cooldowns() -> void:
+	stim_cd_left.clear()
+	for k in stim_cooldowns.keys():
+		stim_cd_left[k] = 0.0
+
+func _update_stim_cooldowns(delta: float) -> void:
+	for k in stim_cd_left.keys():
+		stim_cd_left[k] = maxf(0.0, float(stim_cd_left[k]) - delta)
+
+func _update_world_pressure(delta: float) -> void:
+	if king == null or not is_instance_valid(king): return
+	# track progress distance (rewards movement slightly, but pressure still grows over time)
+	var moved := king.global_position.distance_to(_last_king_pos)
+	if _last_king_pos != Vector2.ZERO:
+		_distance_progress += moved
+	_last_king_pos = king.global_position
+	_pressure_timer += delta
+	# Escalate every interval; slightly faster if king barely moves
+	var interval := _pressure_interval
+	if king.has_target and king.can_move():
+		interval = _pressure_interval + 10.0
+	if _pressure_timer < interval:
+		return
+	_pressure_timer = 0.0
+	world_pressure_level += 1
+	record_world_event("pressure_up", {"level": world_pressure_level, "dist": _distance_progress})
+	_show_note("Мир становится опаснее (уровень %d)" % world_pressure_level)
+	_spawn_pressure_wave()
+
+func _spawn_biome_resources() -> void:
+	if map == null: return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = map.map_seed + 9090
+	# Грибы в тёмном лесу (еда)
+	for _i in range(2):
+		var p := map.get_random_walkable_in_biome(rng, "dark_forest")
+		if p != Vector2.ZERO:
+			var s := Stimulus.new()
+			s.stimulus_type = Stimulus.StimulusType.FOOD
+			s.global_position = p
+			s.lifetime = -1.0
+			s.radius = 240.0
+			s.amount = 1
+			s.name = "ResFood_%d" % _stim_id_seq; _stim_id_seq += 1
+			add_child(s); stimuli.append(s)
+	# Травы в топи (еда/лечебный бонус)
+	for _i in range(2):
+		var p := map.get_random_walkable_in_biome(rng, "bog")
+		if p != Vector2.ZERO:
+			var s := Stimulus.new()
+			s.stimulus_type = Stimulus.StimulusType.FOOD
+			s.global_position = p
+			s.lifetime = -1.0
+			s.radius = 220.0
+			s.amount = 1
+			s.name = "ResHerb_%d" % _stim_id_seq; _stim_id_seq += 1
+			add_child(s); stimuli.append(s)
+	# Золотая жила в каменистом кряже
+	for _i in range(2):
+		var p := map.get_random_walkable_in_biome(rng, "rocky_ridge")
+		if p != Vector2.ZERO:
+			_spawn_gold_stash(p, 10)
+	# Брошенная телега на дороге (золото + камни)
+	for _i in range(1):
+		var p := map.get_random_walkable_in_biome(rng, "old_road")
+		if p != Vector2.ZERO:
+			_spawn_gold_stash(p, 8)
+			var st := Stimulus.new()
+			st.stimulus_type = Stimulus.StimulusType.STONE
+			st.global_position = p + Vector2(10, 6)
+			st.lifetime = -1.0
+			st.amount = 1
+			st.name = "ResStone_%d" % _stim_id_seq; _stim_id_seq += 1
+			add_child(st); stimuli.append(st)
+
+func _spawn_biome_inhabitants() -> void:
+	if map == null: return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = map.map_seed + 7777
+	# wild boars in meadow
+	for _i in range(2):
+		var p := map.get_random_walkable_in_biome(rng, "meadow")
+		if p != Vector2.ZERO and p.distance_to(king.global_position) > 180.0:
+			_spawn_enemy_home(Enemy.EnemyType.WILD_BOAR, p, p, [])
+	# forest spiders in dark forest
+	for _i in range(3):
+		var p := map.get_random_walkable_in_biome(rng, "dark_forest")
+		if p != Vector2.ZERO and p.distance_to(king.global_position) > 180.0:
+			_spawn_enemy_home(Enemy.EnemyType.FOREST_SPIDER, p, p, [])
+	# road raiders on old road
+	for _i in range(2):
+		var p := map.get_random_walkable_in_biome(rng, "old_road")
+		if p != Vector2.ZERO and p.distance_to(king.global_position) > 220.0:
+			_spawn_enemy_home(Enemy.EnemyType.ROAD_RAIDER, p, p, [])
+	# rocky ridge brute
+	var pbr := map.get_random_walkable_in_biome(rng, "rocky_ridge")
+	if pbr != Vector2.ZERO and pbr.distance_to(king.global_position) > 220.0:
+		_spawn_enemy_home(Enemy.EnemyType.BRUTE, pbr, pbr, [])
+
+func _spawn_pressure_wave() -> void:
+	# Spawn enemies gradually farther/stronger as pressure grows.
+	var n := 1
+	if world_pressure_level >= 2: n = 2
+	if world_pressure_level >= 4: n = 3
+	for i in n:
+		var pos := _find_pressure_spawn_pos()
+		if pos == Vector2.ZERO:
+			continue
+		var biome := map.get_biome_at_world(pos) if map != null and map.has_method("get_biome_at_world") else "meadow"
+		var t := Enemy.EnemyType.RAT
+		var r := randf()
+		match biome:
+			"dark_forest":
+				t = Enemy.EnemyType.FOREST_SPIDER if r < 0.55 else Enemy.EnemyType.ARCHER
+			"rocky_ridge":
+				t = Enemy.EnemyType.BRUTE if r < 0.45 else Enemy.EnemyType.ROAD_RAIDER
+			"old_road":
+				t = Enemy.EnemyType.ROAD_RAIDER if r < 0.6 else Enemy.EnemyType.RAT
+			"bog":
+				t = Enemy.EnemyType.FOREST_SPIDER if r < 0.4 else Enemy.EnemyType.RAT
+			_:
+				t = Enemy.EnemyType.WILD_BOAR if r < 0.25 else Enemy.EnemyType.RAT
+		if world_pressure_level >= 3 and randf() < 0.2:
+			t = Enemy.EnemyType.BRUTE
+		_spawn_enemy(t, pos)
+	# small economy drip so player can respond
+	if world_pressure_level % 2 == 0:
+		gold += 2
+
+func _find_pressure_spawn_pos() -> Vector2:
+	if king == null or not is_instance_valid(king) or map == null:
+		return Vector2.ZERO
+	for _i in 20:
+		var ang := randf() * TAU
+		var dist := randf_range(260.0, 520.0)
+		var p := king.global_position + Vector2(cos(ang), sin(ang)) * dist
+		var cell := map.world_to_grid(p)
+		cell = map.find_nearest_walkable(cell)
+		if cell.x < 0: continue
+		var wp := map.grid_to_world(cell) + Vector2(tile_size/2.0, tile_size/2.0)
+		if wp.distance_to(king.global_position) < 220.0: continue
+		return wp
+	return Vector2.ZERO
+
+func _show_note(msg: String) -> void:
+	hud_note = msg
+	hud_note_timer = 1.8
+	_log("NOTE: " + msg)
+
+func _cleanup_arrays() -> void:
+	stimuli = stimuli.filter(func(s): return is_instance_valid(s))
+	goblins = goblins.filter(func(g): return is_instance_valid(g))
+	enemies = enemies.filter(func(e): return is_instance_valid(e))
+
+func _check_win_lose() -> void:
+	if phase != GamePhase.PLAYING:
+		return
+	var finish_world: Vector2 = map.grid_to_world(map.finish_cell) + Vector2(tile_size/2.0, tile_size/2.0)
+	if king.global_position.distance_to(finish_world) < tile_size * 1.2:
+		phase = GamePhase.WON
+		_log("WIN")
+		_show_status("*** ПОБЕДА: короля донесли! ***\nR — новая карта")
+		return
+	if king.hp <= 0:
+		phase = GamePhase.LOST
+		_log("LOSE")
+		_show_status("*** ПОРАЖЕНИЕ: короля потеряли! ***\nR — новая карта")
+
+func _show_status(text: String) -> void:
+	if status_label == null:
+		return
+	status_label.text = text
+	var panel := status_label.get_parent().get_parent() as CanvasItem
+	if panel:
+		panel.visible = true
+
+func is_sim_active() -> bool:
+	return phase == GamePhase.PLAYING
+
+func _handle_camera_pan(delta: float) -> void:
+	var speed: float = 600.0 / camera.zoom.x
+	var dir: Vector2 = Vector2.ZERO
+	if Input.is_key_pressed(KEY_W) or Input.is_action_pressed("ui_up"): dir.y -= 1
+	if Input.is_key_pressed(KEY_S) or Input.is_action_pressed("ui_down"): dir.y += 1
+	if Input.is_key_pressed(KEY_A) or Input.is_action_pressed("ui_left"): dir.x -= 1
+	if Input.is_key_pressed(KEY_D) or Input.is_action_pressed("ui_right"): dir.x += 1
+	if dir != Vector2.ZERO:
+		camera.global_position += dir.normalized() * speed * delta
+
+# --- API for goblins/enemies ---
+func get_stimuli(kind: String) -> Array:
+	var out: Array = []
+	for s: Variant in stimuli:
+		if not is_instance_valid(s): continue
+		if "taken" in s and s.taken: continue
+		match kind:
+			"gold": if s.stimulus_type == Stimulus.StimulusType.GOLD: out.append(s)
+			"food": if s.stimulus_type == Stimulus.StimulusType.FOOD: out.append(s)
+			"drum": if s.stimulus_type == Stimulus.StimulusType.DRUM: out.append(s)
+			"whip": if s.stimulus_type == Stimulus.StimulusType.WHIP: out.append(s)
+			"flag": if s.stimulus_type == Stimulus.StimulusType.FLAG: out.append(s)
+			"bounty": if s.stimulus_type == Stimulus.StimulusType.BOUNTY: out.append(s)
+			"explore": if s.stimulus_type == Stimulus.StimulusType.EXPLORE: out.append(s)
+			"stone": if s.stimulus_type == Stimulus.StimulusType.STONE: out.append(s)
+	return out
+
+func get_goblins() -> Array:
+	return goblins.filter(func(g): return is_instance_valid(g) and (not ("alive" in g) or g.alive))
+
+func get_enemies() -> Array:
+	return enemies.filter(func(e): return is_instance_valid(e) and (not ("alive" in e) or e.alive))
+
+func add_gold(amount: int) -> void:
+	var final_amount: int = amount
+	if has_king_upgrade("royal_coin_purse"):
+		final_amount = int(ceil(float(amount) * 1.2))
+	gold += final_amount
+
+func on_goblin_died(g: Node) -> void:
+	sim_stats["goblin_died"] = int(sim_stats.get("goblin_died",0)) + 1
+	if g != null and "goblin_name" in g:
+		used_goblin_names.erase(g.goblin_name)
+	if selected_goblin == g:
+		selected_goblin = null
+	goblins.erase(g)
+
+func on_enemy_died(e: Node, killer: Node = null) -> void:
+	sim_stats["enemy_died"] = int(sim_stats.get("enemy_died",0)) + 1
+	enemies.erase(e)
+	# Drop gold from enemy (more dangerous / higher level = more)
+	var drop_amount: int = 3
+	if e != null and is_instance_valid(e):
+		var lvl: int = e.level if "level" in e else 1
+		var strv: int = e.strength if "strength" in e else 1
+		drop_amount = 3 + lvl * 2 + strv
+		if "enemy_type" in e:
+			match e.enemy_type:
+				Enemy.EnemyType.RAT:
+					drop_amount += 1
+				Enemy.EnemyType.ARCHER:
+					drop_amount += 4
+				Enemy.EnemyType.BRUTE:
+					drop_amount += 8
+				Enemy.EnemyType.WILD_BOAR:
+					drop_amount += 2
+					# кабан даёт еду
+					var food := Stimulus.new()
+					food.stimulus_type = Stimulus.StimulusType.FOOD
+					food.global_position = e.global_position + Vector2(8, 0)
+					food.lifetime = -1.0
+					food.radius = 220.0
+					food.amount = 1
+					food.name = "DropFood_%d" % _stim_id_seq; _stim_id_seq += 1
+					add_child(food); stimuli.append(food)
+				Enemy.EnemyType.FOREST_SPIDER:
+					drop_amount += 2
+				Enemy.EnemyType.ROAD_RAIDER:
+					drop_amount += 5
+		_spawn_gold_drop(e.global_position, drop_amount)
+	# Attack bounty reward goes to killer
+	_claim_kill_bounty_for_enemy(e, killer)
+	# EXP is awarded to the killer only (handled in take_damage).
+
+func _claim_kill_bounty_for_enemy(enemy: Node, killer: Node) -> void:
+	if enemy == null:
+		return
+	for s: Variant in stimuli:
+		if not is_instance_valid(s): continue
+		if "taken" in s and s.taken: continue
+		if not ("stimulus_type" in s): continue
+		if int(s.stimulus_type) != int(Stimulus.StimulusType.BOUNTY): continue
+		if not ("target_enemy" in s): continue
+		if s.target_enemy != enemy:
+			continue
+		# found bounty for this enemy
+		if killer != null and is_instance_valid(killer) and killer.has_method("receive_bounty_reward"):
+			var rg: int = int(s.reward_gold) if "reward_gold" in s else 0
+			var re: int = int(s.reward_exp) if "reward_exp" in s else 0
+			var taken_ok := true
+			if s.has_method("take"):
+				taken_ok = s.take()
+			else:
+				s.queue_free()
+			if taken_ok:
+				killer.receive_bounty_reward(rg, re, "kill")
+				spawn_float_text(killer.global_position + Vector2(0, -28), "+%d зол. +%d опыта" % [rg, re], Color(1.0,0.9,0.3))
+				_log("bounty_claimed killer=%s reward=%d exp=%d" % [str(killer.goblin_name) if ("goblin_name" in killer) else str(killer), rg, re])
+				inc_stat("reward_claimed")
+				record_world_event("bounty_claimed", {"by": str(killer.goblin_name) if ("goblin_name" in killer) else str(killer), "by_id": str(killer.get_instance_id()) if killer is Object else "", "gold": rg, "exp": re, "enemy": str(enemy.name) if enemy != null and is_instance_valid(enemy) else "", "enemy_id": str(enemy.get_instance_id()) if enemy != null and is_instance_valid(enemy) else "", "stim_id": str(s.name)})
+		else:
+			_log("bounty_unclaimed_no_killer enemy=%s (marker kept)" % str(enemy))
+			# keep marker; player can cancel it manually
+		return
+
+func _spawn_gold_drop(pos: Vector2, amount: int) -> void:
+	var s: Stimulus = Stimulus.new()
+	s.stimulus_type = Stimulus.StimulusType.GOLD
+	s.global_position = pos
+	s.amount = amount
+	s.lifetime = -1.0
+	s.radius = 220.0
+	s.is_loot = true
+	add_child(s)
+	stimuli.append(s)
+
+
+func _build_upgrades_panel() -> void:
+	upgrades_panel = PanelContainer.new()
+	upgrades_panel.name = "UpgradesPanel"
+	upgrades_panel.set_anchors_preset(Control.PRESET_CENTER)
+	upgrades_panel.offset_left = -280
+	upgrades_panel.offset_top = -220
+	upgrades_panel.offset_right = 280
+	upgrades_panel.offset_bottom = 220
+	upgrades_panel.visible = false
+	hud.add_child(upgrades_panel)
+
+	var margin := MarginContainer.new()
+	for k: String in ["margin_left","margin_right","margin_top","margin_bottom"]:
+		margin.add_theme_constant_override(k, 10)
+	upgrades_panel.add_child(margin)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	margin.add_child(v)
+
+	var title := Label.new()
+	title.text = "Прокачка короля (U — закрыть)"
+	v.add_child(title)
+
+	upgrades_list = VBoxContainer.new()
+	upgrades_list.add_theme_constant_override("separation", 4)
+	v.add_child(upgrades_list)
+
+	_refresh_upgrades_ui()
+
+func _refresh_upgrades_ui() -> void:
+	if upgrades_list == null:
+		return
+	for c in upgrades_list.get_children():
+		c.queue_free()
+	for id in king_upgrades_order:
+		var up: Dictionary = king_upgrades[id]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		upgrades_list.add_child(row)
+
+		var owned: bool = owned_king_upgrades.has(id)
+		var can_buy: bool = _can_buy_king_upgrade(id)
+		var prereq_ok: bool = _prereqs_ok(id)
+		var label := Label.new()
+		var status: String = "[КУПЛЕНО]" if owned else ("[%dg]" % int(up["cost"]))
+		label.text = "%s %s — %s" % [status, str(up["name"]), str(up["desc"])]
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if not prereq_ok and not owned:
+			label.text += " (нужен предыдущий апгрейд)"
+		row.add_child(label)
+
+		var btn := Button.new()
+		btn.text = "Купить"
+		btn.disabled = owned or not can_buy
+		btn.pressed.connect(func(): _buy_king_upgrade(id))
+		row.add_child(btn)
+
+func _prereqs_ok(id: String) -> bool:
+	var up: Dictionary = king_upgrades[id]
+	for req: Variant in up["prereq"]:
+		if not owned_king_upgrades.has(str(req)):
+			return false
+	return true
+
+func _can_buy_king_upgrade(id: String) -> bool:
+	if owned_king_upgrades.has(id):
+		return false
+	if not _prereqs_ok(id):
+		return false
+	return gold >= int(king_upgrades[id]["cost"])
+
+func _buy_king_upgrade(id: String) -> void:
+	if phase != GamePhase.PLAYING:
+		return
+	if not _can_buy_king_upgrade(id):
+		return
+	var up: Dictionary = king_upgrades[id]
+	gold -= int(up["cost"])
+	owned_king_upgrades[id] = true
+	_apply_king_upgrade(id)
+	record_world_event("buy_upgrade", {"id": id, "gold_left": gold})
+	_refresh_upgrades_ui()
+	_refresh_hud()
+
+func _apply_king_upgrade(id: String) -> void:
+	match id:
+		"padded_litter":
+			king.max_hp += 30
+			king.hp += 30
+		"royal_coin_purse":
+			pass # handled in add_gold
+		"reinforced_straps":
+			pass # handled in goblin drain
+		"war_drum_skin":
+			pass # handled in goblin/world
+		"hearty_stew_pot":
+			pass # handled in goblin food buff
+		"royal_banner":
+			pass # handled in goblin aura
+
+func has_king_upgrade(id: String) -> bool:
+	return owned_king_upgrades.has(id)
+
+func get_carry_drain_multiplier() -> float:
+	var m: float = 1.0
+	if has_king_upgrade("reinforced_straps"):
+		m *= 0.8
+	return m
+
+func get_food_buff_amount() -> float:
+	var v: float = 70.0
+	if has_king_upgrade("hearty_stew_pot"):
+		v *= 1.4
+	return v
+
+func get_drum_radius_bonus() -> float:
+	return 1.25 if has_king_upgrade("war_drum_skin") else 1.0
+
+func get_drum_power_bonus() -> float:
+	return 1.15 if has_king_upgrade("war_drum_skin") else 1.0
+
+
+func _spawn_stones() -> void:
+	# Scatter stones on walkable tiles
+	var rng := RandomNumberGenerator.new()
+	rng.seed = map.map_seed + 555
+	var count: int = 30
+	var placed: int = 0
+	for _i in range(400):
+		if placed >= count:
+			break
+		var x: int = rng.randi_range(2, map.map_width - 3)
+		var y: int = rng.randi_range(2, map.map_height - 3)
+		var cell: Vector2i = Vector2i(x, y)
+		if not map.is_walkable(cell):
+			continue
+		var pos: Vector2 = map.grid_to_world(cell) + Vector2(tile_size/2.0, tile_size/2.0)
+		# avoid start/finish
+		if pos.distance_to(map.grid_to_world(map.start_cell)) < 80: continue
+		if pos.distance_to(map.grid_to_world(map.finish_cell)) < 80: continue
+		var s: Stimulus = Stimulus.new()
+		s.stimulus_type = Stimulus.StimulusType.STONE
+		s.global_position = pos
+		s.amount = 1
+		add_child(s)
+		stimuli.append(s)
+		placed += 1
+
+
+func _king_rally_boost() -> void:
+	# Double-click on king: speed up carriers, but slightly reduce their carry motivation.
+	for g: Variant in goblins:
+		if not is_instance_valid(g):
+			continue
+		if g.state == Goblin.State.CARRYING:
+			g.carry_motivation = maxf(0.0, g.carry_motivation - 10.0)
+			if "speed_boost_timer" in g:
+				g.speed_boost_timer = 3.0
+			else:
+				g.set_meta("speed_boost_timer", 3.0)
+	# small visual/feedback via king pulse
+	king.speed_boost_timer = 3.0
+
+
+func _try_select_goblin(world_pos: Vector2) -> bool:
+	var clicked: Node = null
+	for g: Variant in goblins:
+		if not is_instance_valid(g): continue
+		if world_pos.distance_to(g.global_position) < 14.0:
+			clicked = g
+			break
+	var prev: Node = selected_goblin
+	# clear old highlight
+	if selected_goblin != null and is_instance_valid(selected_goblin) and "selected" in selected_goblin:
+		selected_goblin.selected = false
+	selected_goblin = null
+	if clicked == null:
+		_update_goblin_info()
+		return false
+	if prev == clicked:
+		_update_goblin_info()
+		return true
+	selected_goblin = clicked
+	if "selected" in selected_goblin:
+		selected_goblin.selected = true
+	_update_goblin_info()
+	return true
+
+func _ru_action(a: String) -> String:
+	return {
+		"wander":"Бродит","carry":"Идёт к носилкам","carry_attach":"Взялся за носилки","detach":"Бросил носилки",
+		"attack":"Атакует","attack_hit":"Удар/выстрел","no_attack":"Не атакует","flee":"Бежит","heal":"Лечится/отходит",
+		"eat_food":"Идёт за едой","gold":"Идёт за золотом","stone":"Ищет камни","pickup_gold":"Подобрал золото",
+		"explore":"Идёт к флагу разведки","claim_explore":"Забрал награду разведки","rally":"К барабану","drummer":"Поднимает мораль",
+		"defend_king":"Защищает короля","path_fail":"Нет пути","stuck":"Застрял","damage_taken":"Получил урон","dead":"Погиб"
+	}.get(a, a)
+
+func _ru_reason(r: String) -> String:
+	return {
+		"default":"обычное блуждание","carry_target":"есть цель переноски","at_stretcher":"дошёл до носилок","no_target":"нет цели",
+		"no_motivation":"нет мотивации","defend_king":"король под угрозой","attack_plan":"выгодная цель","no_target_ratio":"нет выгодной цели",
+		"too_risky_ratio":"слишком рискованно","out_of_range":"вне радиуса","plan_rejected":"план атаки отклонён",
+		"gather_stone":"нужны камни","food_or_motivation":"нужна еда/мотивация","gold_nearby":"видит золото","explore_reward":"видит флаг разведки",
+		"reward_taken":"награда получена","gold_taken":"золото подобрано","empty_path":"путь не найден","no_progress":"нет прогресса",
+		"melee_hit":"удар в ближнем бою","throw_hit":"бросок камня","hit":"получил удар","killed":"погиб","state_transition":"смена состояния"
+	}.get(r, r)
+
+func _ru_stim_name(t: int) -> String:
+	match t:
+		Stimulus.StimulusType.GOLD: return "Золото"
+		Stimulus.StimulusType.FOOD: return "Еда"
+		Stimulus.StimulusType.DRUM: return "Барабан"
+		Stimulus.StimulusType.WHIP: return "Кнут"
+		Stimulus.StimulusType.FLAG: return "Флаг"
+		Stimulus.StimulusType.BOUNTY: return "Награда за врага"
+		Stimulus.StimulusType.STONE: return "Камни"
+		Stimulus.StimulusType.EXPLORE: return "Флаг разведки"
+		_: return "Стимул"
+
+func _update_goblin_info() -> void:
+	if goblin_info_label == null:
+		return
+	var panel := goblin_info_label.get_parent().get_parent() as CanvasItem
+	if selected_goblin == null or not is_instance_valid(selected_goblin):
+		if panel: panel.visible = false
+		return
+	var g = selected_goblin
+	var role := "Пеон"
+	match g.goblin_type:
+		Goblin.GoblinType.PEON: role = "Пеон"
+		Goblin.GoblinType.WARRIOR: role = "Воин"
+		Goblin.GoblinType.ARCHER: role = "Лучник"
+		Goblin.GoblinType.DRUMMER: role = "Барабанщик"
+		Goblin.GoblinType.CARRIER: role = "Носильщик"
+		Goblin.GoblinType.GATHERER: role = "Собиратель"
+	var pg: int = int(g.personal_gold) if "personal_gold" in g else 0
+	var pers := str(g.personality) if "personality" in g else "normal"
+	var pers_ru: String = str({"brave":"Храбрый","greedy":"Жадный","coward":"Трусливый"}.get(pers, "Обычный"))
+	var why := _ru_action(str(g._last_logged_action)) if "_last_logged_action" in g else ""
+	var why_reason := _ru_reason(str(g._last_logged_reason)) if "_last_logged_reason" in g else ""
+	var why_target := str(g._last_logged_target) if "_last_logged_target" in g else ""
+	var why_cands_raw := str(g._last_candidates_summary) if "_last_candidates_summary" in g else ""
+	# translate candidate action names for UI
+	var why_cands := why_cands_raw
+	for k in ["wander","carry","attack","gold","stone","explore","eat_food","rally","drummer"]:
+		why_cands = why_cands.replace(k + ":", _ru_action(k) + ":")
+	if why_cands.length() > 220: why_cands = why_cands.substr(0, 220) + "..."
+	var status_extra := ""
+	if "slow_timer" in g and float(g.slow_timer) > 0.0:
+		status_extra = "\nСтатус: ЗАМЕДЛЕН (%.1fс)" % float(g.slow_timer)
+	goblin_info_label.text = "%s — %s (ур.%d) [%s]\nHP: %d/%d  СИЛ:%d ЛОВ:%d БРОН:%d\nОпыт: %d/%d  Урон:%d  Скор:%d\nМотивация:%d  Камни:%d  Кошелёк:%dg%s\nДействие: %s\nПричина: %s\nЦель: %s\nВарианты: %s" % [
+		str(g.goblin_name), role, g.level, pers_ru, g.hp, g.max_hp, g.strength, g.agility, g.armor,
+		g.exp_points, g.exp_to_next, g.attack_damage, int(g.move_speed),
+		int(g.carry_motivation), g.stones, pg, status_extra,
+		why, why_reason, why_target, why_cands
+	]
+	if panel: panel.visible = true
+
+
+func spawn_damage_number(pos: Vector2, amount: int, color: Color = Color(1,0.4,0.3)) -> void:
+	spawn_float_text(pos + Vector2(randf_range(-10, 10), -20), "-%d" % amount, color)
+
+func _log(msg: String) -> void:
+	print("[GK] " + msg)
+
+func log_event(msg: String) -> void:
+	_log(msg)
+
+func inc_stat(name: String, v: int = 1) -> void:
+	sim_stats[name] = int(sim_stats.get(name, 0)) + v
+
+func spawn_float_text(pos: Vector2, text: String, color: Color = Color(1,1,1)) -> void:
+	var label := Label.new()
+	label.text = text
+	label.position = pos
+	label.modulate = color
+	label.z_index = 50
+	label.scale = Vector2(0.8, 0.8)
+	add_child(label)
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(label, "position:y", label.position.y - 28, 0.8)
+	tw.tween_property(label, "modulate:a", 0.0, 0.8)
+	tw.set_parallel(false)
+	tw.tween_callback(label.queue_free)
+
+
+func _set_poi_spawn_mode(mode: String) -> void:
+	poi_spawn_mode = mode
+	if lair_mode_label != null:
+		if mode == "":
+			lair_mode_label.text = "Спавн логова (клик по карте):"
+		else:
+			lair_mode_label.text = "Режим: " + mode + " (кликни по карте)"
+
+func _spawn_poi_at(world_pos: Vector2, poi_type: String) -> void:
+	var pos: Vector2 = _snap_world_pos(world_pos)
+	_place_poi(poi_type, pos)
+
+func _snap_world_pos(world_pos: Vector2) -> Vector2:
+	var cell: Vector2i = map.world_to_grid(world_pos)
+	var tc: Vector2i = cell if map.is_walkable(cell) else map.find_nearest_walkable(cell)
+	if tc == Vector2i(-1,-1):
+		# fallback to king/start
+		if king != null and is_instance_valid(king):
+			return king.global_position
+		return world_pos
+	return map.grid_to_world(tc) + Vector2(tile_size/2.0, tile_size/2.0)
+
+func _place_poi(poi_type: String, center: Vector2) -> void:
+	var marker: PoiMarker = PoiMarker.new()
+	marker.poi_type = poi_type
+	marker.global_position = center
+	add_child(marker)
+
+	match poi_type:
+		"rat_nest":
+			_spawn_enemy_home(Enemy.EnemyType.RAT, center + Vector2(-10, 0), center, [])
+			_spawn_enemy_home(Enemy.EnemyType.RAT, center + Vector2(10, 4), center, [])
+			_spawn_enemy_home(Enemy.EnemyType.RAT, center + Vector2(0, 10), center, [])
+			_spawn_gold_stash(center + Vector2(12, -10), 6)
+		"brute_den":
+			_spawn_enemy_home(Enemy.EnemyType.BRUTE, center + Vector2(0, 0), center, [])
+			_spawn_enemy_home(Enemy.EnemyType.RAT, center + Vector2(16, 8), center, [])
+			_spawn_gold_stash(center + Vector2(-14, -10), 8)
+		"bandit_camp":
+			var p1 := _snap_world_pos(center + Vector2(80, 0))
+			var p2 := _snap_world_pos(center + Vector2(-70, 30))
+			var p3 := _snap_world_pos(center + Vector2(0, -70))
+			var patrol: Array[Vector2] = [p1, p2, p3]
+			_spawn_enemy_home(Enemy.EnemyType.ARCHER, center + Vector2(-12, 0), center, patrol, true)
+			_spawn_enemy_home(Enemy.EnemyType.ARCHER, center + Vector2(14, 6), center, patrol, true)
+			_spawn_gold_stash(center + Vector2(0, 18), 12)
+
+func _spawn_enemy_home(type: Enemy.EnemyType, pos: Vector2, home: Vector2, patrol: Array[Vector2], smart: bool = false) -> void:
+	sim_stats["enemy_spawned"] = int(sim_stats.get("enemy_spawned",0)) + 1
+	var e: Enemy = Enemy.new()
+	e.enemy_type = type
+	add_child(e)
+	var safe_pos := _snap_world_pos(pos)
+	var safe_home := _snap_world_pos(home)
+	e.global_position = safe_pos
+	e.setup(map, king, self, safe_home, patrol)
+	e.is_smart = smart
+	if type == Enemy.EnemyType.ARCHER:
+		e.is_smart = true
+	enemies.append(e)
+
+func _spawn_gold_stash(pos: Vector2, amount: int) -> void:
+	var s: Stimulus = Stimulus.new()
+	s.stimulus_type = Stimulus.StimulusType.GOLD
+	s.global_position = _snap_world_pos(pos)
+	s.amount = amount
+	s.lifetime = -1.0
+	s.radius = 220.0
+	s.is_loot = true
+	add_child(s)
+	stimuli.append(s)
+
+func alert_enemies_near(pos: Vector2, radius: float, target: Node2D = null) -> void:
+	for e: Variant in enemies:
+		if not is_instance_valid(e): continue
+		if "alive" in e and not e.alive: continue
+		if e.global_position.distance_to(pos) <= radius:
+			if "state" in e and "last_seen_pos" in e:
+				e.last_seen_pos = target.global_position if target != null and is_instance_valid(target) else pos
+				if target != null and is_instance_valid(target):
+					e._target = target
+				if e.state in [Enemy.EnemyState.HOME_IDLE, Enemy.EnemyState.WANDER_HOME, Enemy.EnemyState.SLEEP, Enemy.EnemyState.PATROL, Enemy.EnemyState.GUARD, Enemy.EnemyState.RETURN_HOME]:
+					if e.has_method("_enter_state"):
+						e._enter_state(Enemy.EnemyState.ALERT)
+					else:
+						e.state = Enemy.EnemyState.ALERT
+						e.idle_timer = 0.6
+						e.search_timer = 2.0

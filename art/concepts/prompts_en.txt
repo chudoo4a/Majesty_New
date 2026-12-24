@@ -1,0 +1,30 @@
+# Goblin King prompts (EN)
+
+Goal: one reference image first, then a sprite sheet based on it.
+Character: VERY FAT goblin king in a crown, on a pile of pillows, on a wooden stretcher that can be carried by 6 goblins (3 per side).
+
+## Workflow
+1. Generate STEP 1 (single reference image).
+2. Pick the best result.
+3. Generate STEP 2 (sprite sheet) using STEP 1 image as reference/image-to-image.
+
+## STEP 1 — single reference image (use this one)
+top-down 3/4 game sprite concept, 2D fantasy strategy game, Majesty-inspired, readable silhouette, chunky proportions, thick clean outline, vibrant but dirty fantasy colors, simple materials, game-ready character design, plain neutral background. Very fat goblin king, green skin, huge belly, smug greedy expression, oversized golden crown with red jewel, sitting on a pile of colorful pillows (red, purple, gold tassels), on a wooden litter/stretcher. Six small goblin bearers carrying the stretcher, three on the left side and three on the right side, holding wooden handles, strained but determined poses. Full group centered, single composition.
+
+## STEP 2 — sprite sheet based on STEP 1 (use STEP 1 as reference)
+Use the STEP 1 image as reference. Keep the SAME character, SAME style, SAME colors, SAME proportions.
+
+2D game sprite sheet, top-down 3/4 view, plain neutral background. Same fat goblin king from reference: green skin, huge belly, smug greedy face, oversized golden crown with red jewel, pile of red/purple pillows with gold tassels, wooden stretcher with 6 handle positions (3 per side). Thick clean outline, chunky proportions, vibrant but dirty fantasy colors, Majesty-inspired readable silhouette.
+
+Frames in one sheet (evenly spaced, labeled):
+1. Idle — king sits on pillows, slight calm pose
+2. Commanding — king raises arm and shouts
+3. Happy/greedy — king rubs hands, pleased
+4. Hurt/worried — king looks scared/worried
+5. Carried — on stretcher carried by 6 goblins, movement pose
+6. Empty stretcher — same king on stretcher, no carriers, 6 empty handles visible
+
+Consistent size, same camera angle, same style across all frames, game-ready sprite sheet.
+
+## Negative prompt (if supported)
+3D render, photorealistic, blurry, low contrast silhouette, cluttered background, too many details, text, watermark, side view platformer, isometric 3D, different character design between frames

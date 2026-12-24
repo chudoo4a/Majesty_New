@@ -1,0 +1,374 @@
+extends Node2D
+## Procedural top-down map generator (prototype).
+## Generates walkable ground + walls using cellular automata, ensures start->finish path.
+## Provides grid/world conversion and AStarGrid2D pathfinding.
+
+class_name MapGenerator
+
+signal map_generated
+
+@export var map_width: int = 64
+@export var map_height: int = 48
+@export var tile_size: int = 32
+@export var wall_chance: float = 0.42
+@export var smooth_steps: int = 4
+@export var border_thickness: int = 2
+@export var map_seed: int = 0
+
+var grid: Array = [] # 2D: 0 = floor, 1 = wall
+var biome_grid: Array = [] # 2D: String biome id
+var astar: AStarGrid2D
+var start_cell: Vector2i = Vector2i(2, 2)
+var finish_cell: Vector2i = Vector2i(61, 45)
+var debug_draw: bool = true
+
+const FLOOR_COLOR := Color(0.36, 0.45, 0.28)
+const FLOOR_ALT_COLOR := Color(0.33, 0.42, 0.26)
+const WALL_COLOR := Color(0.28, 0.24, 0.22)
+const WALL_TOP_COLOR := Color(0.35, 0.30, 0.27)
+const START_COLOR := Color(0.2, 0.8, 0.3, 0.8)
+const FINISH_COLOR := Color(0.9, 0.75, 0.2, 0.9)
+const GRID_LINE_COLOR := Color(0, 0, 0, 0.08)
+
+const BIOME_COLORS := {
+	"meadow": [Color(0.36, 0.45, 0.28), Color(0.33, 0.42, 0.26)],
+	"dark_forest": [Color(0.20, 0.32, 0.18), Color(0.17, 0.28, 0.16)],
+	"bog": [Color(0.32, 0.36, 0.22), Color(0.29, 0.33, 0.20)],
+	"rocky_ridge": [Color(0.42, 0.40, 0.36), Color(0.38, 0.36, 0.33)],
+	"old_road": [Color(0.46, 0.40, 0.30), Color(0.43, 0.37, 0.28)],
+}
+const BIOME_NAMES_RU := {
+	"meadow": "Луг",
+	"dark_forest": "Темный лес",
+	"bog": "Топь",
+	"rocky_ridge": "Каменистый кряж",
+	"old_road": "Старая дорога",
+}
+const BIOME_MOVE_MULT := {
+	"meadow": 1.0,
+	"dark_forest": 0.80,
+	"bog": 0.60,
+	"rocky_ridge": 0.75,
+	"old_road": 1.25,
+}
+const BIOME_CARRY_MULT := {
+	"meadow": 1.0,
+	"dark_forest": 0.85,
+	"bog": 0.55,
+	"rocky_ridge": 0.80,
+	"old_road": 1.20,
+}
+
+func generate() -> void:
+	if map_seed == 0:
+		map_seed = randi()
+	_init_grid()
+	_random_fill()
+	for i in range(smooth_steps):
+		_smooth()
+	_apply_borders()
+	_pick_start_finish()
+	_carve_corridor(start_cell, finish_cell, 2)
+	_clear_around(start_cell, 3)
+	_clear_around(finish_cell, 3)
+	_build_astar()
+	# Ensure connectivity; if not, carve a wider corridor.
+	var path := astar.get_id_path(start_cell, finish_cell)
+	if path.is_empty():
+		_carve_corridor(start_cell, finish_cell, 4)
+		_build_astar()
+	_generate_biomes()
+	queue_redraw()
+	map_generated.emit()
+
+func _init_grid() -> void:
+	grid.clear()
+	biome_grid.clear()
+	for y in range(map_height):
+		var row: Array = []
+		row.resize(map_width)
+		var brow: Array = []
+		brow.resize(map_width)
+		for x in range(map_width):
+			row[x] = 0
+			brow[x] = "meadow"
+		grid.append(row)
+		biome_grid.append(brow)
+
+func _random_fill() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = map_seed
+	for y in range(map_height):
+		for x in range(map_width):
+			grid[y][x] = 1 if rng.randf() < wall_chance else 0
+
+func _smooth() -> void:
+	var new_grid: Array = []
+	for y in range(map_height):
+		var row: Array = []
+		row.resize(map_width)
+		for x in range(map_width):
+			var walls := _count_wall_neighbors(x, y)
+			if walls > 4:
+				row[x] = 1
+			elif walls < 4:
+				row[x] = 0
+			else:
+				row[x] = grid[y][x]
+		new_grid.append(row)
+	grid = new_grid
+
+func _count_wall_neighbors(cx: int, cy: int) -> int:
+	var count := 0
+	for y in range(cy - 1, cy + 2):
+		for x in range(cx - 1, cx + 2):
+			if x == cx and y == cy:
+				continue
+			if x < 0 or y < 0 or x >= map_width or y >= map_height:
+				count += 1 # out of bounds counts as wall
+			elif grid[y][x] == 1:
+				count += 1
+	return count
+
+func _apply_borders() -> void:
+	for y in range(map_height):
+		for x in range(map_width):
+			if x < border_thickness or y < border_thickness \
+				or x >= map_width - border_thickness or y >= map_height - border_thickness:
+				grid[y][x] = 1
+
+func _pick_start_finish() -> void:
+	start_cell = Vector2i(border_thickness + 2, border_thickness + 2)
+	finish_cell = Vector2i(map_width - border_thickness - 3, map_height - border_thickness - 3)
+	# Nudge to nearest floor-ish spot if needed (we'll carve anyway).
+	start_cell = _clamp_cell(start_cell)
+	finish_cell = _clamp_cell(finish_cell)
+
+func _clamp_cell(c: Vector2i) -> Vector2i:
+	return Vector2i(clampi(c.x, border_thickness, map_width - border_thickness - 1),
+		clampi(c.y, border_thickness, map_height - border_thickness - 1))
+
+func _clear_around(cell: Vector2i, radius: int) -> void:
+	for y in range(cell.y - radius, cell.y + radius + 1):
+		for x in range(cell.x - radius, cell.x + radius + 1):
+			if x >= 0 and y >= 0 and x < map_width and y < map_height:
+				grid[y][x] = 0
+
+func _carve_corridor(a: Vector2i, b: Vector2i, radius: int) -> void:
+	# Carve an L-shaped corridor with some noise to feel organic.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = map_seed + 1337
+	var cur := a
+	var horizontal_first := rng.randf() > 0.5
+	if horizontal_first:
+		cur = _carve_line_x(cur, b.x, cur.y, radius)
+		_carve_line_y(cur, b.y, cur.x, radius)
+	else:
+		cur = _carve_line_y(cur, b.y, cur.x, radius)
+		_carve_line_x(cur, b.x, cur.y, radius)
+
+func _carve_line_x(cur: Vector2i, target_x: int, y: int, radius: int) -> Vector2i:
+	var step := 1 if target_x > cur.x else -1
+	var x := cur.x
+	while x != target_x:
+		_clear_around(Vector2i(x, y), radius)
+		x += step
+	_clear_around(Vector2i(target_x, y), radius)
+	return Vector2i(target_x, y)
+
+func _carve_line_y(cur: Vector2i, target_y: int, x: int, radius: int) -> Vector2i:
+	var step := 1 if target_y > cur.y else -1
+	var y := cur.y
+	while y != target_y:
+		_clear_around(Vector2i(x, y), radius)
+		y += step
+	_clear_around(Vector2i(x, target_y), radius)
+	return Vector2i(x, target_y)
+
+func _build_astar() -> void:
+	astar = AStarGrid2D.new()
+	astar.region = Rect2i(0, 0, map_width, map_height)
+	astar.cell_size = Vector2(tile_size, tile_size)
+	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	astar.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	astar.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	astar.update()
+	for y in range(map_height):
+		for x in range(map_width):
+			if grid[y][x] == 1:
+				astar.set_point_solid(Vector2i(x, y), true)
+
+func is_walkable(cell: Vector2i) -> bool:
+	if cell.x < 0 or cell.y < 0 or cell.x >= map_width or cell.y >= map_height:
+		return false
+	return grid[cell.y][cell.x] == 0
+
+func world_to_grid(pos: Vector2) -> Vector2i:
+	return Vector2i(floori(pos.x / tile_size), floori(pos.y / tile_size))
+
+func grid_to_world(cell: Vector2i) -> Vector2:
+	return Vector2(cell.x * tile_size, cell.y * tile_size)
+
+func get_path_world(from_world: Vector2, to_world: Vector2) -> PackedVector2Array:
+	var from_cell := world_to_grid(from_world)
+	var to_cell := world_to_grid(to_world)
+	if not is_walkable(to_cell):
+		to_cell = find_nearest_walkable(to_cell)
+	if to_cell == Vector2i(-1, -1) or not is_walkable(from_cell):
+		return PackedVector2Array()
+	var id_path := astar.get_id_path(from_cell, to_cell)
+	var world_path := PackedVector2Array()
+	for c: Vector2i in id_path:
+		world_path.append(grid_to_world(c) + Vector2(tile_size / 2.0, tile_size / 2.0))
+	return world_path
+
+func find_nearest_walkable(cell: Vector2i, max_radius: int = 20) -> Vector2i:
+	if is_walkable(cell):
+		return cell
+	for r in range(1, max_radius + 1):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if abs(dx) != r and abs(dy) != r:
+					continue
+				var c := Vector2i(cell.x + dx, cell.y + dy)
+				if is_walkable(c):
+					return c
+	return Vector2i(-1, -1)
+
+func _generate_biomes() -> void:
+	# default meadow
+	for y in range(map_height):
+		for x in range(map_width):
+			biome_grid[y][x] = "meadow"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = map_seed + 9001
+	# road along a main route (start->finish) and one side branch
+	_paint_road_corridor(start_cell, finish_cell, 1, rng)
+	var mid := Vector2i(int((start_cell.x+finish_cell.x)/2), int((start_cell.y+finish_cell.y)/2))
+	var side := Vector2i(clampi(mid.x + rng.randi_range(-10,10), border_thickness+2, map_width-border_thickness-3), clampi(border_thickness+4, border_thickness+2, map_height-border_thickness-3))
+	side = find_nearest_walkable(side)
+	if side.x >= 0:
+		_paint_road_corridor(mid, side, 1, rng)
+	# dark forest blobs
+	_paint_blob_biome(rng, "dark_forest", rng.randi_range(4, 7), 3, 6)
+	# rocky ridge blobs
+	_paint_blob_biome(rng, "rocky_ridge", rng.randi_range(3, 5), 2, 5)
+	# bog patches
+	_paint_blob_biome(rng, "bog", rng.randi_range(3, 6), 2, 4)
+	# keep start/finish clear and readable
+	_paint_circle_biome(start_cell, 4, "meadow")
+	_paint_circle_biome(finish_cell, 3, "old_road")
+
+func _paint_road_corridor(a: Vector2i, b: Vector2i, radius: int, rng: RandomNumberGenerator) -> void:
+	var cur := a
+	var horizontal_first := rng.randf() > 0.5
+	if horizontal_first:
+		cur = _paint_road_line_x(cur, b.x, cur.y, radius)
+		_paint_road_line_y(cur, b.y, cur.x, radius)
+	else:
+		cur = _paint_road_line_y(cur, b.y, cur.x, radius)
+		_paint_road_line_x(cur, b.x, cur.y, radius)
+
+func _paint_road_line_x(cur: Vector2i, target_x: int, y: int, radius: int) -> Vector2i:
+	var step := 1 if target_x > cur.x else -1
+	var x := cur.x
+	while x != target_x:
+		_paint_circle_biome(Vector2i(x,y), radius, "old_road")
+		x += step
+	_paint_circle_biome(Vector2i(target_x,y), radius, "old_road")
+	return Vector2i(target_x, y)
+
+func _paint_road_line_y(cur: Vector2i, target_y: int, x: int, radius: int) -> Vector2i:
+	var step := 1 if target_y > cur.y else -1
+	var y := cur.y
+	while y != target_y:
+		_paint_circle_biome(Vector2i(x,y), radius, "old_road")
+		y += step
+	_paint_circle_biome(Vector2i(x,target_y), radius, "old_road")
+	return Vector2i(x, target_y)
+
+func _paint_blob_biome(rng: RandomNumberGenerator, biome: String, count: int, rmin: int, rmax: int) -> void:
+	for _i in range(count):
+		for _try in range(30):
+			var c := Vector2i(rng.randi_range(border_thickness+2, map_width-border_thickness-3), rng.randi_range(border_thickness+2, map_height-border_thickness-3))
+			if not is_walkable(c): continue
+			if c.distance_to(start_cell) < 8 or c.distance_to(finish_cell) < 6: continue
+			_paint_circle_biome(c, rng.randi_range(rmin, rmax), biome)
+			break
+
+func _paint_circle_biome(cell: Vector2i, radius: int, biome: String) -> void:
+	for y in range(cell.y - radius, cell.y + radius + 1):
+		for x in range(cell.x - radius, cell.x + radius + 1):
+			if x < 0 or y < 0 or x >= map_width or y >= map_height: continue
+			if grid[y][x] == 1: continue
+			var dx := x - cell.x
+			var dy := y - cell.y
+			if dx*dx + dy*dy <= radius*radius:
+				biome_grid[y][x] = biome
+
+func get_biome_at_cell(cell: Vector2i) -> String:
+	if cell.x < 0 or cell.y < 0 or cell.x >= map_width or cell.y >= map_height:
+		return "rocky_ridge"
+	if grid[cell.y][cell.x] == 1:
+		return "rocky_ridge"
+	return str(biome_grid[cell.y][cell.x])
+
+func get_biome_at_world(pos: Vector2) -> String:
+	return get_biome_at_cell(world_to_grid(pos))
+
+func get_biome_name_ru(biome: String) -> String:
+	return str(BIOME_NAMES_RU.get(biome, biome))
+
+func get_move_mult_at_world(pos: Vector2) -> float:
+	return float(BIOME_MOVE_MULT.get(get_biome_at_world(pos), 1.0))
+
+func get_carry_mult_at_world(pos: Vector2) -> float:
+	return float(BIOME_CARRY_MULT.get(get_biome_at_world(pos), 1.0))
+
+func get_random_walkable_in_biome(rng: RandomNumberGenerator, biome: String, attempts: int = 80) -> Vector2:
+	for _i in range(attempts):
+		var c := Vector2i(rng.randi_range(border_thickness+1, map_width-border_thickness-2), rng.randi_range(border_thickness+1, map_height-border_thickness-2))
+		if is_walkable(c) and str(biome_grid[c.y][c.x]) == biome:
+			return grid_to_world(c) + Vector2(tile_size/2.0, tile_size/2.0)
+	return Vector2.ZERO
+
+func _draw() -> void:
+	# Draw tiles
+	for y in range(map_height):
+		for x in range(map_width):
+			var rect := Rect2(x * tile_size, y * tile_size, tile_size, tile_size)
+			if grid[y][x] == 1:
+				draw_rect(rect, WALL_COLOR)
+				draw_rect(Rect2(x * tile_size, y * tile_size, tile_size, 4), WALL_TOP_COLOR)
+			else:
+				var biome := str(biome_grid[y][x]) if biome_grid.size() > y else "meadow"
+				var pair: Array = BIOME_COLORS.get(biome, BIOME_COLORS["meadow"])
+				var c: Color = pair[0] if ((x + y) % 2 == 0) else pair[1]
+				draw_rect(rect, c)
+				# small biome details
+				if biome == "dark_forest":
+					if ((x*7 + y*13) % 5) == 0:
+						draw_circle(Vector2(x*tile_size + 10, y*tile_size + 10), 5, Color(0.10,0.22,0.10,0.55))
+						draw_circle(Vector2(x*tile_size + 22, y*tile_size + 20), 4, Color(0.08,0.18,0.08,0.45))
+				elif biome == "bog":
+					if ((x*11 + y*3) % 4) == 0:
+						draw_circle(Vector2(x*tile_size + 16, y*tile_size + 18), 5, Color(0.20,0.30,0.35,0.25))
+				elif biome == "rocky_ridge":
+					if ((x*5 + y*9) % 6) == 0:
+						draw_rect(Rect2(x*tile_size + 8, y*tile_size + 10, 8, 6), Color(0.55,0.52,0.48,0.35))
+				elif biome == "old_road":
+					if ((x*3 + y*5) % 7) == 0:
+						draw_rect(Rect2(x*tile_size + 6, y*tile_size + 14, 4, 3), Color(0.35,0.30,0.24,0.18))
+			if debug_draw:
+				draw_rect(rect, GRID_LINE_COLOR, false, 1.0)
+
+	# Start / Finish markers
+	_draw_marker(start_cell, START_COLOR, "СТАРТ")
+	_draw_marker(finish_cell, FINISH_COLOR, "ФИНИШ")
+
+func _draw_marker(cell: Vector2i, color: Color, label: String) -> void:
+	var center := grid_to_world(cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+	draw_circle(center, tile_size * 0.8, Color(color.r, color.g, color.b, 0.25))
+	draw_arc(center, tile_size * 0.8, 0, TAU, 24, color, 2.0)
+	draw_circle(center, tile_size * 0.25, color)
+	# Label via draw_string requires a font; skip in minimal prototype (HUD shows coords).

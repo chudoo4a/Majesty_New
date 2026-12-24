@@ -1,0 +1,527 @@
+extends Node2D
+
+class_name Enemy
+
+enum EnemyType { RAT, ARCHER, BRUTE, WILD_BOAR, FOREST_SPIDER, ROAD_RAIDER }
+enum EnemyState { HOME_IDLE, WANDER_HOME, SLEEP, PATROL, GUARD, ALERT, CHASE, RETURN_HOME }
+
+@export var enemy_type: EnemyType = EnemyType.RAT
+@export var move_speed: float = 55.0
+@export var max_hp: int = 18
+@export var attack_damage: int = 4
+@export var attack_range: float = 18.0
+@export var attack_cooldown: float = 1.0
+@export var aggro_range: float = 220.0
+
+# RPG stats
+@export var strength: int = 2
+@export var agility: int = 2
+@export var armor: int = 0
+@export var level: int = 1
+@export var exp_reward: int = 10
+
+var hp: int = 18
+var map: Node = null
+var king: Node = null
+var world: Node = null
+
+var path: PackedVector2Array = PackedVector2Array()
+var path_index: int = 0
+var _think_timer: float = 0.0
+var _attack_cd: float = 0.0
+var _bob_t: float = 0.0
+var _target: Node2D = null
+
+# home/life
+var state: EnemyState = EnemyState.HOME_IDLE
+var home_pos: Vector2 = Vector2.ZERO
+var home_radius: float = 120.0
+var leash_radius: float = 260.0
+var idle_timer: float = 0.0
+var patrol_points: Array[Vector2] = []
+var patrol_idx: int = 0
+var last_seen_pos: Vector2 = Vector2.ZERO
+var is_smart: bool = false
+var search_timer: float = 0.0
+var alive: bool = true
+
+func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, patrol: Array[Vector2] = []) -> void:
+	map = _map
+	king = _king
+	world = _world
+	home_pos = home if home != Vector2.ZERO else global_position
+	patrol_points = patrol
+	_apply_type_stats()
+	hp = max_hp
+	_enter_state(_default_idle_state())
+
+func _default_idle_state() -> EnemyState:
+	match enemy_type:
+		EnemyType.BRUTE:
+			return EnemyState.SLEEP
+		EnemyType.ARCHER:
+			return EnemyState.PATROL if patrol_points.size() > 0 else EnemyState.HOME_IDLE
+		_:
+			return EnemyState.HOME_IDLE
+
+var _base_max_hp: int = 18
+var _base_attack_damage: int = 4
+var _base_move_speed: float = 55.0
+var _base_attack_cooldown: float = 1.0
+var _base_exp_reward: int = 10
+var provoked: bool = false
+var neutral: bool = false
+
+func _apply_type_stats() -> void:
+	neutral = false
+	provoked = false
+	match enemy_type:
+		EnemyType.RAT:
+			_base_move_speed = 58.0; _base_max_hp = 12; _base_attack_damage = 2; attack_range = 16.0; _base_attack_cooldown = 0.7; aggro_range = 180.0
+			strength = 2; agility = 5; armor = 0; _base_exp_reward = 8
+			home_radius = 90.0; leash_radius = 220.0; is_smart = false
+		EnemyType.ARCHER:
+			_base_move_speed = 36.0; _base_max_hp = 16; _base_attack_damage = 5; attack_range = 140.0; _base_attack_cooldown = 1.4; aggro_range = 260.0
+			strength = 4; agility = 3; armor = 1; _base_exp_reward = 14
+			home_radius = 120.0; leash_radius = 320.0; is_smart = true
+		EnemyType.BRUTE:
+			_base_move_speed = 32.0; _base_max_hp = 40; _base_attack_damage = 8; attack_range = 20.0; _base_attack_cooldown = 1.2; aggro_range = 300.0
+			strength = 7; agility = 1; armor = 3; _base_exp_reward = 25
+			home_radius = 110.0; leash_radius = 280.0; is_smart = false
+		EnemyType.WILD_BOAR:
+			_base_move_speed = 72.0; _base_max_hp = 28; _base_attack_damage = 6; attack_range = 14.0; _base_attack_cooldown = 0.9; aggro_range = 90.0
+			strength = 5; agility = 4; armor = 1; _base_exp_reward = 18
+			home_radius = 120.0; leash_radius = 260.0; is_smart = false
+			neutral = true
+		EnemyType.FOREST_SPIDER:
+			_base_move_speed = 92.0; _base_max_hp = 16; _base_attack_damage = 5; attack_range = 14.0; _base_attack_cooldown = 0.8; aggro_range = 140.0
+			strength = 3; agility = 6; armor = 0; _base_exp_reward = 16
+			home_radius = 70.0; leash_radius = 220.0; is_smart = false
+		EnemyType.ROAD_RAIDER:
+			_base_move_speed = 62.0; _base_max_hp = 18; _base_attack_damage = 5; attack_range = 170.0; _base_attack_cooldown = 1.3; aggro_range = 240.0
+			strength = 4; agility = 4; armor = 1; _base_exp_reward = 16
+			home_radius = 150.0; leash_radius = 340.0; is_smart = true
+	_recalc_stats()
+
+func _recalc_stats() -> void:
+	max_hp = _base_max_hp + strength * 1 + (level - 1) * 3
+	attack_damage = _base_attack_damage + int(floor(strength * 0.5)) + (level - 1)
+	move_speed = _base_move_speed + agility * 1.0
+	attack_cooldown = maxf(0.3, _base_attack_cooldown - agility * 0.02)
+	exp_reward = _base_exp_reward + (level - 1) * 5
+
+func _process(delta: float) -> void:
+	if not alive:
+		return
+	if world != null and world.has_method("is_sim_active") and not world.is_sim_active():
+		return
+	_bob_t += delta
+	_attack_cd = maxf(0.0, _attack_cd - delta)
+	idle_timer = maxf(0.0, idle_timer - delta)
+	search_timer = maxf(0.0, search_timer - delta)
+	_think_timer -= delta
+	if _think_timer <= 0.0:
+		_think_timer = randf_range(0.3, 0.6)
+		_think()
+	_act(delta)
+	queue_redraw()
+
+func _enter_state(new_state: EnemyState) -> void:
+	var prev := state
+	state = new_state
+	path = PackedVector2Array()
+	path_index = 0
+	if world != null and world.has_method("record_decision"):
+		world.record_decision({
+			"unit_name": name,
+			"unit_type": str(enemy_type),
+			"team": "enemy",
+			"action": str(EnemyState.keys()[new_state]) if new_state < EnemyState.keys().size() else str(new_state),
+			"prev_action": str(EnemyState.keys()[prev]) if prev < EnemyState.keys().size() else str(prev),
+			"target": str(_target.name) if _target != null and is_instance_valid(_target) else "",
+			"reason": "state_transition",
+			"score": 0.0,
+			"hp": hp,
+			"hp_max": max_hp,
+			"motivation": 0.0,
+			"danger": 0.0,
+			"dist_target": global_position.distance_to(_target.global_position) if _target != null and is_instance_valid(_target) else 0.0,
+			"extra": {"pos_x": global_position.x, "pos_y": global_position.y, "state": str(new_state)},
+		})
+	match state:
+		EnemyState.HOME_IDLE:
+			idle_timer = randf_range(1.0, 2.0)
+		EnemyState.SLEEP:
+			idle_timer = randf_range(2.5, 4.0)
+		EnemyState.GUARD:
+			idle_timer = randf_range(1.2, 2.2)
+		EnemyState.ALERT:
+			idle_timer = randf_range(0.5, 1.0)
+			search_timer = 2.0
+		EnemyState.WANDER_HOME:
+			_pick_home_wander_target()
+		EnemyState.PATROL:
+			_pick_patrol_target()
+		EnemyState.RETURN_HOME:
+			_go_to(home_pos)
+
+func _think() -> void:
+	# sense targets
+	var sensed: Node2D = _sense_target()
+	if sensed != null:
+		_target = sensed
+		last_seen_pos = sensed.global_position
+		if state in [EnemyState.HOME_IDLE, EnemyState.WANDER_HOME, EnemyState.SLEEP, EnemyState.PATROL, EnemyState.GUARD, EnemyState.RETURN_HOME]:
+			if is_smart:
+				_enter_state(EnemyState.ALERT)
+				if world != null and world.has_method("alert_enemies_near"):
+					world.alert_enemies_near(global_position, 160.0, _target)
+			else:
+				_enter_state(EnemyState.CHASE)
+		elif state == EnemyState.ALERT:
+			# will transition after alert timer
+			pass
+	else:
+		# no target
+		_target = null
+		if state == EnemyState.CHASE:
+			if is_smart and search_timer > 0.0:
+				_enter_state(EnemyState.ALERT)
+			else:
+				_enter_state(EnemyState.RETURN_HOME)
+
+	# leash
+	if state == EnemyState.CHASE and global_position.distance_to(home_pos) > leash_radius:
+		var allow_overleash := (enemy_type == EnemyType.BRUTE and _target != null and is_instance_valid(_target) and _target == king and global_position.distance_to(king.global_position) < 120.0)
+		if not allow_overleash:
+			_target = null
+			_enter_state(EnemyState.RETURN_HOME)
+
+func _act(delta: float) -> void:
+	match state:
+		EnemyState.HOME_IDLE, EnemyState.SLEEP, EnemyState.GUARD:
+			if idle_timer <= 0.0:
+				_next_idle_state()
+		EnemyState.ALERT:
+			if _target != null and is_instance_valid(_target):
+				last_seen_pos = _target.global_position
+			if idle_timer <= 0.0:
+				if _target != null and is_instance_valid(_target):
+					_enter_state(EnemyState.CHASE)
+				elif search_timer > 0.0:
+					# move to last seen position once, then wait
+					if path.is_empty():
+						_go_to(last_seen_pos)
+					_move_along_path(delta * 0.7)
+					if _arrived_path_end():
+						search_timer = 0.0
+						_enter_state(EnemyState.RETURN_HOME)
+				else:
+					_enter_state(EnemyState.RETURN_HOME)
+			else:
+				# small face/wait
+				pass
+		EnemyState.WANDER_HOME, EnemyState.PATROL, EnemyState.RETURN_HOME:
+			_move_along_path(delta * (0.55 if state != EnemyState.RETURN_HOME else 0.85))
+			if _arrived_path_end():
+				if state == EnemyState.RETURN_HOME:
+					if neutral:
+						provoked = false
+					_enter_state(_default_idle_state())
+				elif state == EnemyState.PATROL:
+					_enter_state(EnemyState.GUARD)
+				else:
+					if neutral:
+						provoked = false
+					_enter_state(EnemyState.HOME_IDLE)
+		EnemyState.CHASE:
+			_chase_and_attack(delta)
+
+func _next_idle_state() -> void:
+	match enemy_type:
+		EnemyType.RAT:
+			_enter_state(EnemyState.WANDER_HOME)
+		EnemyType.BRUTE:
+			if state == EnemyState.SLEEP:
+				_enter_state(EnemyState.WANDER_HOME)
+			elif state == EnemyState.WANDER_HOME:
+				_enter_state(EnemyState.GUARD)
+			else:
+				_enter_state(EnemyState.SLEEP)
+		EnemyType.ARCHER:
+			if state == EnemyState.GUARD:
+				_enter_state(EnemyState.PATROL)
+			elif state == EnemyState.PATROL:
+				_enter_state(EnemyState.GUARD)
+			else:
+				_enter_state(EnemyState.PATROL)
+
+func _pick_home_wander_target() -> void:
+	if map == null:
+		return
+	for _i in range(12):
+		var r: float = home_radius * (0.35 if enemy_type == EnemyType.BRUTE else 0.8)
+		var p: Vector2 = home_pos + Vector2(randf_range(-r, r), randf_range(-r, r))
+		var cell: Vector2i = map.world_to_grid(p)
+		if map.is_walkable(cell):
+			_go_to(map.grid_to_world(cell) + Vector2(map.tile_size/2.0, map.tile_size/2.0))
+			return
+	_go_to(home_pos)
+
+func _pick_patrol_target() -> void:
+	if patrol_points.size() == 0:
+		_pick_home_wander_target()
+		return
+	patrol_idx = (patrol_idx + 1) % patrol_points.size()
+	_go_to(patrol_points[patrol_idx])
+
+func _sense_target() -> Node2D:
+	# calm vs alert range
+	var r: float = aggro_range
+	if state in [EnemyState.HOME_IDLE, EnemyState.WANDER_HOME, EnemyState.SLEEP, EnemyState.PATROL, EnemyState.GUARD, EnemyState.RETURN_HOME]:
+		r = aggro_range * 0.7
+	# neutral animals don't aggro unless provoked or very close
+	if neutral and not provoked:
+		r = minf(r, 45.0)
+	var best: Node2D = null
+	var best_d: float = r
+	# prefer goblins nearby
+	if world != null and world.has_method("get_goblins"):
+		for g: Variant in world.get_goblins():
+			if not is_instance_valid(g): continue
+			var d: float = global_position.distance_to(g.global_position)
+			if d < best_d:
+				best_d = d
+				best = g
+	# brute prefers king
+	if king != null and is_instance_valid(king):
+		var dk: float = global_position.distance_to(king.global_position)
+		if dk < r:
+			if enemy_type == EnemyType.BRUTE:
+				return king
+			if best == null and not (neutral and not provoked):
+				best = king
+	return best
+
+func _chase_and_attack(delta: float) -> void:
+	if _target == null or not is_instance_valid(_target):
+		_target = _sense_target()
+		if _target == null:
+			_enter_state(EnemyState.RETURN_HOME)
+			return
+	last_seen_pos = _target.global_position
+	var d: float = global_position.distance_to(_target.global_position)
+	if enemy_type == EnemyType.ARCHER:
+		if d > attack_range:
+			_move_toward(_target.global_position, delta)
+		elif d < attack_range * 0.5:
+			var away: Vector2 = global_position + (global_position - _target.global_position).normalized() * 40.0
+			_move_toward(away, delta)
+		else:
+			_try_attack()
+	else:
+		if d > attack_range:
+			_move_toward(_target.global_position, delta)
+		else:
+			_try_attack()
+
+func _move_toward(pos: Vector2, delta: float) -> void:
+	if path.is_empty() or path_index >= path.size() or randf() < 0.02:
+		if map != null:
+			path = map.get_path_world(global_position, pos)
+			path_index = 0
+			if path.size() > 0 and global_position.distance_to(path[0]) < 4.0:
+				path_index = 1
+	# Кабан: рывок при погоне
+	if enemy_type == EnemyType.WILD_BOAR and state == EnemyState.CHASE:
+		var old := move_speed
+		move_speed = old * 1.35
+		_move_along_path(delta)
+		move_speed = old
+		return
+	# Паук: быстрее в тёмном лесу (засада)
+	if enemy_type == EnemyType.FOREST_SPIDER and map != null and map.has_method("get_biome_at_world") and map.get_biome_at_world(global_position) == "dark_forest":
+		var old2 := move_speed
+		move_speed = old2 * 1.15
+		_move_along_path(delta)
+		move_speed = old2
+		return
+	_move_along_path(delta)
+
+func _go_to(pos: Vector2) -> void:
+	if map == null:
+		return
+	path = map.get_path_world(global_position, pos)
+	path_index = 0
+	if path.size() > 0 and global_position.distance_to(path[0]) < 4.0:
+		path_index = 1
+
+func _move_along_path(delta: float) -> void:
+	if path_index >= path.size():
+		return
+	var next: Vector2 = path[path_index]
+	var to_next: Vector2 = next - global_position
+	var dist: float = to_next.length()
+	var biome_mult := 1.0
+	if map != null and map.has_method("get_move_mult_at_world"):
+		biome_mult = map.get_move_mult_at_world(global_position)
+	var step: float = move_speed * biome_mult * delta
+	if dist <= step:
+		global_position = next
+		path_index += 1
+	else:
+		global_position += to_next.normalized() * step
+
+func _arrived_path_end() -> bool:
+	return path_index >= path.size()
+
+func _try_attack() -> void:
+	if _attack_cd > 0.0 or _target == null or not is_instance_valid(_target):
+		return
+	_attack_cd = attack_cooldown
+	if _target.has_method("take_damage"):
+		_target.take_damage(attack_damage, self)
+
+func take_damage(amount: int, attacker: Node = null) -> void:
+	if not alive:
+		return
+	if neutral:
+		provoked = true
+	var hp_before := hp
+	var reduced: int = maxi(1, amount - armor)
+	hp -= reduced
+	var main_node := get_parent()
+	if main_node != null and main_node.has_method("spawn_damage_number"):
+		main_node.spawn_damage_number(global_position + Vector2(0, -18), reduced, Color(1.0,0.8,0.2))
+	if world != null and world.has_method("record_decision"):
+		world.record_decision({
+			"unit_name": name,
+			"unit_type": str(enemy_type),
+			"unit_id": str(get_instance_id()),
+			"team": "enemy",
+			"action": "damage_taken",
+			"prev_action": str(state),
+			"target": str(attacker.goblin_name) if attacker != null and is_instance_valid(attacker) and ("goblin_name" in attacker) else (str(attacker.name) if attacker != null and is_instance_valid(attacker) else ""),
+			"reason": "hit",
+			"score": float(reduced),
+			"hp": hp,
+			"hp_max": max_hp,
+			"motivation": 0.0,
+			"danger": 0.0,
+			"dist_target": 0.0,
+			"extra": {"damage": reduced, "hp_before": hp_before, "hp_after": hp}
+		})
+	if attacker != null and is_instance_valid(attacker):
+		last_seen_pos = attacker.global_position
+		_target = attacker
+		if state in [EnemyState.HOME_IDLE, EnemyState.WANDER_HOME, EnemyState.SLEEP, EnemyState.PATROL, EnemyState.GUARD, EnemyState.RETURN_HOME]:
+			state = EnemyState.CHASE
+			if is_smart and world != null and world.has_method("alert_enemies_near"):
+				world.alert_enemies_near(global_position, 160.0, attacker)
+	if hp <= 0:
+		alive = false
+		if world != null and world.has_method("record_decision"):
+			world.record_decision({
+				"unit_name": name,
+				"unit_type": str(enemy_type),
+				"unit_id": str(get_instance_id()),
+				"team": "enemy",
+				"action": "dead",
+				"prev_action": str(state),
+				"target": str(attacker.goblin_name) if attacker != null and is_instance_valid(attacker) and ("goblin_name" in attacker) else (str(attacker.name) if attacker != null and is_instance_valid(attacker) else ""),
+				"reason": "killed",
+				"score": 0.0,
+				"hp": 0,
+				"hp_max": max_hp,
+				"motivation": 0.0,
+				"danger": 0.0,
+				"dist_target": 0.0,
+				"extra": {"pos_x": global_position.x, "pos_y": global_position.y, "enemy_type": str(enemy_type)}
+			})
+		# Exp goes only to killer
+		if attacker != null and is_instance_valid(attacker) and attacker.has_method("gain_exp"):
+			attacker.gain_exp(exp_reward)
+		if world != null and world.has_method("on_enemy_died"):
+			world.on_enemy_died(self, attacker)
+		queue_free()
+
+func _is_debug_draw() -> bool:
+	if world != null and "debug_draw" in world:
+		return bool(world.debug_draw)
+	var main_node := get_parent()
+	if main_node != null and "debug_draw" in main_node:
+		return bool(main_node.debug_draw)
+	return false
+
+func _draw() -> void:
+	var bob := sin(_bob_t * 5.0) * 1.0
+	var is_moving := path_index < path.size()
+	var is_alert := state in [EnemyState.ALERT, EnemyState.CHASE]
+	if _is_debug_draw():
+		draw_arc(Vector2.ZERO, aggro_range, 0, TAU, 36, Color(1.0,0.6,0.2,0.15), 1.0)
+		draw_arc(Vector2.ZERO, attack_range, 0, TAU, 28, Color(1.0,0.2,0.2,0.28), 1.5)
+		draw_arc(Vector2.ZERO, leash_radius, 0, TAU, 40, Color(0.8,0.5,0.5,0.08), 1.0)
+		var home_local := to_local(home_pos)
+		draw_line(Vector2.ZERO, home_local, Color(0.8,0.5,0.5,0.12), 1.0)
+	match enemy_type:
+		EnemyType.RAT:
+			draw_circle(Vector2(0, 4), 6, Color(0,0,0,0.15))
+			draw_circle(Vector2(0, 0 + bob), 6, Color(0.45, 0.35, 0.35))
+			draw_circle(Vector2(6, -1 + bob), 3, Color(0.5, 0.4, 0.4))
+			draw_circle(Vector2(-4, -4 + bob), 2, Color(0.55, 0.4, 0.4))
+			draw_circle(Vector2(4, -4 + bob), 2, Color(0.55, 0.4, 0.4))
+			draw_circle(Vector2(1, -1 + bob), 1, Color(1,0.2,0.2))
+		EnemyType.ARCHER:
+			draw_circle(Vector2(0, 5), 6, Color(0,0,0,0.15))
+			draw_circle(Vector2(0, 0 + bob), 7, Color(0.5, 0.45, 0.25))
+			draw_circle(Vector2(0, -9 + bob), 4, Color(0.75, 0.6, 0.45))
+			var aim := 2.0 if is_alert else 0.0
+			draw_arc(Vector2(7, -2 + bob), 7, -1.2 + aim*0.05, 1.2 + aim*0.05, 10, Color(0.6, 0.35, 0.15), 2.0)
+			draw_line(Vector2(7, -9 + bob), Vector2(7, 5 + bob), Color(0.9,0.9,0.85), 1.0)
+		EnemyType.BRUTE:
+			draw_circle(Vector2(0, 6), 9, Color(0,0,0,0.18))
+			draw_circle(Vector2(0, -1 + bob), 10, Color(0.45, 0.25, 0.25))
+			draw_circle(Vector2(0, -13 + bob), 6, Color(0.55, 0.35, 0.3))
+			draw_line(Vector2(-4,-17+bob), Vector2(-8,-24+bob), Color(0.9,0.85,0.7), 2.0)
+			draw_line(Vector2(4,-17+bob), Vector2(8,-24+bob), Color(0.9,0.85,0.7), 2.0)
+			draw_line(Vector2(10, 4+bob), Vector2(14, -14+bob), Color(0.45,0.3,0.15), 3.0)
+			draw_circle(Vector2(14, -15+bob), 4, Color(0.4,0.3,0.25))
+			if state == EnemyState.SLEEP:
+				var fontz := ThemeDB.fallback_font
+				if fontz != null:
+					draw_string(fontz, Vector2(8, -20), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.9,0.9,1.0,0.8))
+		EnemyType.WILD_BOAR:
+			draw_circle(Vector2(0, 4+bob), 8, Color(0,0,0,0.15))
+			draw_rect(Rect2(-10, -4 + bob, 20, 10), Color(0.35,0.25,0.2))
+			draw_circle(Vector2(8, -1 + bob), 4, Color(0.45,0.34,0.28))
+			draw_line(Vector2(11, -2+bob), Vector2(15, -4+bob), Color(0.9,0.9,0.85), 1.5)
+			draw_line(Vector2(11, 2+bob), Vector2(15, 4+bob), Color(0.9,0.9,0.85), 1.5)
+			if not provoked:
+				draw_circle(Vector2(0, -14+bob), 2.0, Color(0.5,0.9,0.4,0.7))
+		EnemyType.FOREST_SPIDER:
+			draw_circle(Vector2(0, 2+bob), 6, Color(0.18,0.16,0.18))
+			draw_circle(Vector2(0, -4+bob), 4, Color(0.25,0.2,0.25))
+			for i in range(4):
+				var sx := -8 + i*5
+				draw_line(Vector2(sx, 2+bob), Vector2(sx-3, 8+bob), Color(0.2,0.18,0.2), 1.2)
+				draw_line(Vector2(sx, 2+bob), Vector2(sx+3, 8+bob), Color(0.2,0.18,0.2), 1.2)
+			draw_circle(Vector2(-2, -5+bob), 1, Color(0.8,0.2,0.2))
+			draw_circle(Vector2(2, -5+bob), 1, Color(0.8,0.2,0.2))
+		EnemyType.ROAD_RAIDER:
+			draw_circle(Vector2(0, 5), 6, Color(0,0,0,0.15))
+			draw_circle(Vector2(0, 0 + bob), 7, Color(0.45, 0.4, 0.35))
+			draw_circle(Vector2(0, -9 + bob), 4, Color(0.7, 0.55, 0.4))
+			draw_line(Vector2(-8,-2+bob), Vector2(-12,-10+bob), Color(0.5,0.35,0.2), 2.0)
+			draw_line(Vector2(8,-2+bob), Vector2(12,-10+bob), Color(0.5,0.35,0.2), 2.0)
+			draw_arc(Vector2(7, -2 + bob), 7, -1.2, 1.2, 10, Color(0.55, 0.35, 0.18), 2.0)
+	if is_alert:
+		draw_circle(Vector2(0, -30 + bob), 2.5, Color(1.0,0.3,0.2,0.9))
+	if is_moving:
+		draw_line(Vector2(-6, 8), Vector2(-10, 8), Color(0.8,0.8,0.7,0.2), 1.5)
+	# hp bar
+	var hp_ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
+	draw_rect(Rect2(-8, -24 + bob, 16, 2), Color(0.1,0.1,0.1,0.6))
+	draw_rect(Rect2(-8, -24 + bob, 16 * hp_ratio, 2), Color(0.9,0.3,0.25,0.9))
+	var font := ThemeDB.fallback_font
+	if font != null:
+		draw_string(font, Vector2(-8, -26 + bob), "lv%d" % level, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0,0.8,0.8,0.9))

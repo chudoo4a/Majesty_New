@@ -1,0 +1,1692 @@
+extends Node2D
+
+class_name Goblin
+
+enum GoblinType { PEON, CARRIER, WARRIOR, GATHERER, ARCHER, DRUMMER }
+enum State { IDLE, WANDER, MOVE_TO_TARGET, CARRYING, GATHERING, GUARDING, ATTACKING, FLEEING, HEALING }
+
+@export var goblin_type: GoblinType = GoblinType.PEON
+@export var move_speed: float = 55.0
+@export var max_hp: int = 20
+@export var attack_damage: int = 4
+@export var attack_range: float = 20.0
+@export var attack_cooldown: float = 0.8
+
+# RPG stats
+@export var strength: int = 3
+@export var agility: int = 3
+@export var armor: int = 0
+@export var level: int = 1
+@export var exp_points: int = 0
+@export var exp_to_next: int = 20
+
+var hp: int = 20
+var base_max_hp: int = 20
+var base_damage: int = 4
+var base_speed: float = 70.0
+var state: State = State.IDLE
+var target_pos: Vector2 = Vector2.ZERO
+var path: PackedVector2Array = PackedVector2Array()
+var path_index: int = 0
+var map: Node = null
+var king: Node = null
+var world: Node = null
+
+var _think_timer: float = 0.0
+var _wander_timer: float = 0.0
+var _bob_t: float = 0.0
+var _carry_slot: int = -1
+var _gather_target: Node = null
+var _attack_target: Node = null
+var _attack_cd: float = 0.0
+var carry_motivation: float = 0.0 # 0..100, drains while carrying; 0 => leave stretcher
+var _heal_timer: float = 0.0
+var _combat_timer: float = 0.0
+var _regen_timer: float = 0.0
+var stones: int = 0
+var throw_range: float = 150.0
+var throw_cooldown: float = 1.2
+var speed_boost_timer: float = 0.0
+var goblin_name: String = "Гоблин"
+var selected: bool = false
+var alive: bool = true
+
+# --- Combat motivation / flee (MVP) ---
+var _morale: float = 1.0
+var _burst_damage: float = 0.0
+var _burst_timer: float = 0.0
+var _safe_timer: float = 0.0
+var _flee_replan_needed: bool = true
+var _flee_replan_cd: float = 0.0
+var _engage_lock_cd: float = 0.0
+var _flee_check_cd: float = 0.0
+const AGGRO_SEE_RADIUS := 240.0
+const PACK_RADIUS := 140.0
+const ALLY_JOIN_RADIUS := 150.0
+const MAX_ALLY_COUNT := 3
+const ALLY_MIN_HP_RATIO := 0.35
+const ATTACK_RATIO_REQUIRED := 1.00
+const BOUNTY_RATIO_DISCOUNT := 0.25
+const HOLD_RATIO_MARGIN := 0.15
+const ATTACK_COMMIT_TIME := 1.5
+const ENGAGE_LOCK_TIME := 1.5
+const RANGED_POWER_MULT := 1.30
+const FLEE_HP_RATIO := 0.30
+const FLEE_BURST_RATIO := 0.35
+const FLEE_BURST_WINDOW := 0.8
+const MORALE_FLEE := 0.25
+const MORALE_HIT_LOSS := 0.12
+const MORALE_RECOVER_PER_SEC := 0.10
+const HEAL_EXIT_HP := 0.65
+const SAFE_EXTRA_MARGIN := 25.0
+const CHASE_SAFE_RADIUS := 450.0
+var _attack_commit_cd: float = 0.0
+var personal_gold: int = 0
+var personality: String = "normal" # brave/greedy/coward
+
+# --- Autonomy / showoff (MVP hybrid A+B) ---
+var _roam_anchor: Vector2 = Vector2.ZERO
+var _roam_timer: float = 0.0
+var _roam_cd: float = 0.0
+var _showoff_cd: float = 0.0
+var _last_logged_action: String = ""
+var _last_logged_reason: String = ""
+var _last_logged_score: float = 0.0
+var _last_logged_target: String = ""
+var _last_candidates_summary: String = ""
+var _no_attack_log_cd: float = 0.0
+var _stuck_check_t: float = 0.0
+var _stuck_last_pos: Vector2 = Vector2.ZERO
+var _stuck_score: float = 0.0
+var slow_timer: float = 0.0
+var slow_mult: float = 1.0
+
+func setup(_map: Node, _king: Node, _world: Node) -> void:
+	map = _map
+	king = _king
+	world = _world
+	_apply_type_base_stats()
+	_recalc_stats()
+	hp = max_hp
+	if goblin_type == GoblinType.DRUMMER:
+		stones = 5
+	_pick_wander_target()
+
+func _apply_type_base_stats() -> void:
+	match goblin_type:
+		GoblinType.PEON:
+			base_max_hp = 22; base_damage = 3; base_speed = 54.0
+			strength = 3; agility = 3; armor = 1
+		GoblinType.CARRIER:
+			base_max_hp = 24; base_damage = 3; base_speed = 56.0
+			strength = 4; agility = 3; armor = 1
+		GoblinType.WARRIOR:
+			base_max_hp = 30; base_damage = 6; base_speed = 52.0
+			strength = 5; agility = 3; armor = 2
+		GoblinType.GATHERER:
+			base_max_hp = 18; base_damage = 2; base_speed = 62.0
+			strength = 2; agility = 5; armor = 0
+		GoblinType.ARCHER:
+			base_max_hp = 20; base_damage = 3; base_speed = 56.0
+			strength = 2; agility = 5; armor = 0
+		GoblinType.DRUMMER:
+			base_max_hp = 24; base_damage = 3; base_speed = 54.0
+			strength = 2; agility = 4; armor = 1
+	# personality (simple traits)
+	var roll := randf()
+	if roll < 0.34:
+		personality = "brave"
+		strength += 1
+		base_damage += 1
+	elif roll < 0.67:
+		personality = "greedy"
+		agility += 1
+	else:
+		personality = "coward"
+		base_max_hp = maxi(10, base_max_hp - 2)
+		agility += 1
+
+func _recalc_stats() -> void:
+	max_hp = base_max_hp + strength * 2 + (level - 1) * 4
+	attack_damage = base_damage + int(floor(strength * 0.8)) + (level - 1)
+	move_speed = base_speed + agility * 1.8 + (level - 1) * 1.0
+	attack_cooldown = maxf(0.35, 0.9 - agility * 0.03 - (level - 1) * 0.02)
+	exp_to_next = 20 + (level - 1) * 15
+
+func gain_exp(amount: int) -> void:
+	exp_points += amount
+	while exp_points >= exp_to_next:
+		exp_points -= exp_to_next
+		level_up()
+
+func receive_bounty_reward(gold_amount: int, exp_amount: int, _kind: String = "") -> void:
+	personal_gold += maxi(0, gold_amount)
+	if exp_amount > 0:
+		gain_exp(exp_amount)
+	_log("REWARD kind=%s +%dg +%dexp wallet=%d" % [_kind, gold_amount, exp_amount, personal_gold])
+
+func level_up() -> void:
+	level += 1
+	# growth per level
+	strength += 1
+	agility += 1
+	if level % 2 == 0:
+		armor += 1
+	var old_max: int = max_hp
+	_recalc_stats()
+	hp = min(max_hp, hp + (max_hp - old_max))
+
+func _process(delta: float) -> void:
+	if not alive:
+		return
+	if world != null and world.has_method("is_sim_active") and not world.is_sim_active():
+		return
+	_bob_t += delta
+	_attack_cd = maxf(0.0, _attack_cd - delta)
+	_combat_timer = maxf(0.0, _combat_timer - delta)
+	speed_boost_timer = maxf(0.0, speed_boost_timer - delta)
+	slow_timer = maxf(0.0, slow_timer - delta)
+	if slow_timer <= 0.0:
+		slow_mult = 1.0
+	_tick_combat_timers(delta)
+	_maybe_eat_food()
+	_update_carry_motivation(delta)
+	_update_healing(delta)
+	_update_passive_regen(delta)
+	_think_timer -= delta
+	if _think_timer <= 0.0:
+		_think_timer = randf_range(0.35, 0.7)
+		_decide()
+	_act(delta)
+	queue_redraw()
+
+func _update_passive_regen(delta: float) -> void:
+	# Out of combat -> gradually restore HP
+	if state == State.ATTACKING or _combat_timer > 0.0:
+		return
+	if hp >= max_hp or hp <= 0:
+		return
+	_regen_timer -= delta
+	if _regen_timer <= 0.0:
+		_regen_timer = 1.0
+		hp = mini(max_hp, hp + maxi(1, int(ceil(max_hp * 0.04))))
+
+func _update_healing(delta: float) -> void:
+	if state == State.HEALING:
+		_heal_timer -= delta
+		if _heal_timer <= 0.0:
+			_heal_timer = 1.0
+			if _is_escape_complete():
+				hp = mini(max_hp, hp + maxi(1, int(ceil(max_hp * 0.06))))
+				gain_exp(1) # small exp for recovering/practicing survival
+			if float(hp) / float(maxi(1, max_hp)) >= HEAL_EXIT_HP and _is_escape_complete():
+				_log("HEAL_DONE hp=%d/%d" % [hp, max_hp])
+				state = State.WANDER
+				_engage_lock_cd = ENGAGE_LOCK_TIME
+				_pick_wander_target(true)
+
+func _update_carry_motivation(delta: float) -> void:
+	# Drum/whip replenish motivation (drum weaker with distance).
+	var drum_inf: float = _stimulus_influence("drum")
+	var whip_inf: float = _stimulus_influence("whip")
+	# Drummer role: motivates self and nearby goblins
+	if goblin_type == GoblinType.DRUMMER:
+		drum_inf = maxf(drum_inf, 0.6)
+		_apply_drummer_aura(delta)
+	if drum_inf > 0.01:
+		carry_motivation += drum_inf * delta * 18.0
+	if whip_inf > 0.01:
+		carry_motivation += whip_inf * delta * 28.0
+	# Drains only when actually moving the stretcher (full crew carrying).
+	if state == State.CARRYING and king != null and is_instance_valid(king) and king.can_move():
+		var drain_mult: float = 1.0
+		if world != null and world.has_method("get_carry_drain_multiplier"):
+			drain_mult = world.get_carry_drain_multiplier()
+		carry_motivation -= delta * 10.0 * drain_mult
+	carry_motivation = clampf(carry_motivation, 0.0, 100.0)
+
+func _maybe_eat_food() -> void:
+	# Eating food gives a temporary carry motivation buff.
+	if carry_motivation >= 90.0:
+		return
+	if state in [State.FLEEING, State.HEALING]:
+		return
+	if world == null or not world.has_method("get_stimuli"):
+		return
+	for s: Variant in world.get_stimuli("food"):
+		if not is_instance_valid(s):
+			continue
+		var d: float = global_position.distance_to(s.global_position)
+		if d < 26.0:
+			if "taken" in s and s.taken:
+				continue
+			var buff: float = 70.0
+			if world != null and world.has_method("get_food_buff_amount"):
+				buff = world.get_food_buff_amount()
+			carry_motivation = clampf(carry_motivation + buff, 0.0, 100.0)
+			if s.has_method("take"):
+				s.take()
+			else:
+				s.queue_free()
+			_log("EAT_FOOD motiv=%.0f" % carry_motivation)
+			break
+
+func _decide() -> void:
+	if king == null or map == null:
+		return
+	if state == State.FLEEING:
+		return
+	if state == State.HEALING:
+		# only exit healing when safe and recovered enough
+		if float(hp) / float(maxi(1, max_hp)) >= HEAL_EXIT_HP and _is_escape_complete():
+			state = State.WANDER
+			_pick_wander_target(true)
+		return
+	if _should_flee():
+		_start_flee()
+		return
+
+	if state == State.CARRYING:
+		if not is_instance_valid(king):
+			_detach_from_king()
+			return
+		# If no destination designated, don't hold stretcher
+		if not ("has_target" in king and king.has_target):
+			_log("DETACH reason=no_target")
+			_record_decision("detach", "no_target", 0.0, king, {"motivation": carry_motivation, "state_before": "CARRYING", "chain": "carry_end"})
+			_detach_from_king()
+			return
+		# King under attack => drop stretcher and defend (group-aware)
+		if "under_attack_timer" in king and king.under_attack_timer > 0.0:
+			var def_target: Node2D = _find_enemy_near_king()
+			if def_target != null:
+				var plan_def: Dictionary = _best_attack_plan(true)
+				if plan_def.has("target") and plan_def["target"] != null and not plan_def.get("rejected", false):
+					_log("DETACH reason=defend_king")
+					_record_decision("detach", "defend_king", 0.0, king, {"motivation": carry_motivation, "state_before": "CARRYING", "chain": "carry_interrupt"})
+					_detach_from_king()
+					_attack_target = plan_def["target"]
+					_attack_commit_cd = ATTACK_COMMIT_TIME
+					state = State.ATTACKING
+					return
+		# Meter empty => leave stretcher and go do own business.
+		if carry_motivation <= 0.0:
+			_log("DETACH reason=no_motivation")
+			_record_decision("detach", "no_motivation", 0.0, king, {"motivation": carry_motivation, "state_before": "CARRYING", "chain": "carry_drop"})
+			_detach_from_king()
+		return
+
+	# Defend king when attacked (not carrying)
+	if "under_attack_timer" in king and king.under_attack_timer > 0.0:
+		var def_target2: Node2D = _find_enemy_near_king()
+		if def_target2 != null:
+			var plan_def2: Dictionary = _best_attack_plan(true)
+			if plan_def2.has("target") and plan_def2["target"] != null and not plan_def2.get("rejected", false):
+				_attack_target = plan_def2["target"]
+				_attack_commit_cd = ATTACK_COMMIT_TIME
+				state = State.ATTACKING
+				return
+
+	# If currently attacking, keep commitment unless situation got bad / we must flee
+	if state == State.ATTACKING and _attack_target != null and is_instance_valid(_attack_target):
+		if _should_flee():
+			_start_flee()
+			return
+		var keep_plan: Dictionary = _best_attack_plan(false)
+		if keep_plan.has("target") and keep_plan["target"] == _attack_target and not keep_plan.get("rejected", false):
+			var r_keep: float = float(keep_plan.get("ratio", 0.0))
+			var req_keep: float = float(keep_plan.get("required", ATTACK_RATIO_REQUIRED))
+			if r_keep >= req_keep - HOLD_RATIO_MARGIN or _attack_commit_cd > 0.0:
+				return
+		# target lost/bad: disengage
+		_attack_target = null
+		state = State.WANDER
+		_engage_lock_cd = 0.5
+
+	var best_action: String = "wander"
+	var best_score: float = 0.12
+	var candidates: Array = [{"action":"wander","score":0.12,"reason":"default"}]
+
+	# --- Motivation sources ---
+	var motiv: float = clampf(carry_motivation / 100.0, 0.0, 1.0)
+	var drum_inf: float = _stimulus_influence("drum")
+	var whip_inf: float = _stimulus_influence("whip")
+	var gold_node: Node2D = _find_nearest_stimulus("gold")
+	var gold_inf: float = 0.0
+	if gold_node != null:
+		var d: float = global_position.distance_to(gold_node.global_position)
+		gold_inf = (1.0 - clampf(d / 500.0, 0.0, 1.0))
+
+	# cancel roam when king needs help
+	if king != null and is_instance_valid(king):
+		if ("under_attack_timer" in king and king.under_attack_timer > 0.0) or (king.has_target and king.has_free_slot() and carry_motivation > 5.0):
+			_cancel_roam()
+
+	# --- CARRY (only when destination/target is designated) ---
+	var carry_score: float = 0.0
+	if king.has_target:
+		var carry_drive: float = motiv * 1.0 + drum_inf * 0.6 + whip_inf * 0.8
+		carry_score = carry_drive * _carry_need_factor()
+		if king.has_free_slot() and carry_motivation > 5.0:
+			carry_score = maxf(carry_score, 0.35 + motiv * 0.4)
+		if goblin_type == GoblinType.WARRIOR:
+			carry_score *= 0.75
+		if goblin_type == GoblinType.ARCHER or goblin_type == GoblinType.DRUMMER:
+			carry_score *= 0.85
+		candidates.append({"action":"carry","score":carry_score,"reason":"carry_target"})
+		if carry_score > best_score:
+			best_score = carry_score
+			best_action = "carry"
+
+	# --- Pick up stone if not scared by enemies ---
+	var stone_node: Node2D = _find_nearest_stimulus("stone")
+	if stone_node != null and stones < 5:
+		var near_enemy: Node2D = _find_nearest_enemy()
+		var scared: bool = false
+		if near_enemy != null and is_instance_valid(near_enemy):
+			var de: float = global_position.distance_to(near_enemy.global_position)
+			scared = de < 90.0 and float(hp) / float(max_hp) < 0.5
+		if not scared:
+			var dstone: float = global_position.distance_to(stone_node.global_position)
+			var stone_score: float = (1.0 - clampf(dstone / 350.0, 0.0, 1.0)) * 0.55
+			candidates.append({"action":"stone","score":stone_score,"reason":"gather_stone"})
+			if stone_score > best_score:
+				best_score = stone_score
+				best_action = "stone"
+				_gather_target = stone_node
+
+	# --- Go eat food (to get carry motivation buff / self care) ---
+	var food_node: Node2D = _find_nearest_stimulus("food")
+	if food_node != null:
+		var dfood: float = global_position.distance_to(food_node.global_position)
+		var food_seek: float = 0.0
+		if carry_motivation < 20.0:
+			food_seek = (1.0 - clampf(dfood / 450.0, 0.0, 1.0))
+			if goblin_type == GoblinType.CARRIER:
+				food_seek *= 0.9
+			elif goblin_type == GoblinType.GATHERER:
+				food_seek *= 0.3
+			else:
+				food_seek *= 0.2
+		# idle goblins may also grab food to be ready
+		if _free_for_self() and carry_motivation < 60.0:
+			food_seek = maxf(food_seek, (1.0 - clampf(dfood / 600.0, 0.0, 1.0)) * 0.35)
+		candidates.append({"action":"eat_food","score":food_seek,"reason":"food_or_motivation"})
+		if food_seek > best_score:
+			best_score = food_seek
+			best_action = "eat_food"
+			_gather_target = food_node
+
+	# --- GOLD activities ---
+	var carry_drive_now: float = motiv * 1.0 + drum_inf * 0.6 + whip_inf * 0.8
+	if gold_node != null:
+		var score_gold2: float = gold_inf * (0.9 if carry_drive_now < 0.2 else 0.15)
+		if goblin_type == GoblinType.WARRIOR:
+			score_gold2 = gold_inf * 0.45
+		if _free_for_self():
+			score_gold2 = maxf(score_gold2, gold_inf * 0.75)
+		if not _free_for_self() and gold_node != null and global_position.distance_to(gold_node.global_position) > 120.0:
+			score_gold2 *= 0.2
+		if personality == "greedy": score_gold2 *= 1.35
+		candidates.append({"action":"gold","score":score_gold2,"reason":"gold_nearby"})
+		if score_gold2 > best_score:
+			best_score = score_gold2; best_action = "gold"; _gather_target = gold_node
+
+	# --- RALLY to drum position (non-carriers may gather there) ---
+	if drum_inf > 0.1 and goblin_type == GoblinType.WARRIOR:
+		var drum_node: Node2D = _find_nearest_stimulus("drum")
+		if drum_node != null:
+			var score_rally: float = drum_inf * 0.6
+			if score_rally > best_score:
+				best_score = score_rally; best_action = "rally"; _gather_target = drum_node
+
+	# --- Explore reward flag (open to all, first who reaches gets it) ---
+	var explore_node: Node2D = _find_nearest_stimulus("explore")
+	if explore_node != null:
+		var dexp: float = global_position.distance_to(explore_node.global_position)
+		var reward_mult := 1.0
+		if "power" in explore_node: reward_mult += float(explore_node.power) * 0.25
+		if "reward_gold" in explore_node: reward_mult += clampf(float(explore_node.reward_gold) / 20.0, 0.0, 0.6)
+		var explore_score: float = (1.0 - clampf(dexp / 900.0, 0.0, 1.0)) * (0.55 + 0.20 * _bravado()) * reward_mult
+		# less tempting when carrying motivation is high and king needs carriers
+		if carry_score > 0.4:
+			explore_score *= 0.5
+		# don't wander into exploration when unsafe
+		if not _free_for_self() and dexp > 120.0:
+			explore_score *= 0.1
+		candidates.append({"action":"explore","score":explore_score,"reason":"explore_reward"})
+		if explore_score > best_score:
+			best_score = explore_score
+			best_action = "explore"
+			_gather_target = explore_node
+
+	# --- Fight nearby enemy (group-aware) ---
+	if _engage_lock_cd <= 0.0:
+		var plan: Dictionary = _best_attack_plan(false)
+		if plan.has("target") and plan["target"] != null and not plan.get("rejected", false):
+			var es: float = float(plan["score"])
+			# If this enemy has an open bounty, make it more tempting; bravado boosts showoff kills
+			var bounty_bonus: float = _bounty_bonus_for_target(plan["target"])
+			es += bounty_bonus
+			if bounty_bonus > 0.0:
+				es += 0.15 * _bravado()
+			# high-level goblins may pick a bit more dangerous public fights
+			if _bravado() > 0.3 and bounty_bonus > 0.0 and float(hp) / float(maxi(1,max_hp)) >= 0.7:
+				es += 0.08 * _bravado()
+			candidates.append({"action":"attack","score":es,"reason":"attack_plan","ratio":float(plan.get("ratio",0.0)),"required":float(plan.get("required",0.0))})
+			if es > best_score:
+				best_score = es
+				best_action = "attack"
+				_attack_target = plan["target"]
+		elif plan.has("target") and plan.get("rejected", false):
+			candidates.append({"action":"attack_rejected","score":float(plan.get("ratio",0.0)),"reason":"too_risky_ratio","ratio":float(plan.get("ratio",0.0)),"required":float(plan.get("required",0.0))})
+		else:
+			_no_attack_log_cd = maxf(0.0, _no_attack_log_cd - 0.3)
+			if _no_attack_log_cd <= 0.0:
+				var ne: Node2D = _find_nearest_enemy()
+				if ne != null and global_position.distance_to(ne.global_position) < 260.0:
+					_no_attack_log_cd = 3.0
+					# compute diagnostic reason
+					var plan_dbg: Dictionary = _best_attack_plan(false)
+					var reason := "plan_rejected"
+					var ratio_v := 0.0
+					var req_v := 0.0
+					var allies_v := 0
+					var enemy_power_v := 0.0
+					if plan_dbg.has("ratio"):
+						ratio_v = float(plan_dbg.get("ratio", 0.0))
+						req_v = float(plan_dbg.get("required", 0.0))
+						allies_v = int(plan_dbg.get("allies", 0))
+						enemy_power_v = float(plan_dbg.get("enemy_power", 0.0))
+						if ratio_v < req_v:
+							reason = "too_risky_ratio"
+					_log("NO_ATTACK nearby=%s d=%.0f hp=%d/%d motiv=%.0f ratio=%.2f req=%.2f allies=%d" % [str(ne.name), global_position.distance_to(ne.global_position), hp, max_hp, carry_motivation, ratio_v, req_v, allies_v])
+					_stat("no_attack")
+					_record_decision("no_attack", reason, ratio_v, ne, {"dist": global_position.distance_to(ne.global_position), "hp": hp, "hp_max": max_hp, "motivation": carry_motivation, "ratio": ratio_v, "required": req_v, "allies": allies_v, "enemy_power": enemy_power_v})
+
+	# Idle autonomy: roam/explore when free
+	if best_action == "wander" and _free_for_self():
+		if _roam_timer <= 0.0 and _roam_cd <= 0.0:
+			var p_roam: float = clampf(0.25 + 0.5 * _ambition(), 0.25, 0.75)
+			if randf() < p_roam:
+				_begin_roam()
+		# if roaming, keep wandering around anchor
+		if _roam_timer > 0.0:
+			best_action = "wander"
+
+	# Decision log (throttled by change)
+	if best_action != _last_logged_action:
+		var prev := _last_logged_action
+		_last_logged_action = best_action
+		var reason := "utility"
+		if best_action == "carry": reason = "carry_target"
+		elif best_action == "attack": reason = "attack_plan"
+		elif best_action == "flee": reason = "danger"
+		elif best_action == "eat_food": reason = "food_or_motivation"
+		elif best_action == "gold": reason = "gold_nearby"
+		elif best_action == "explore": reason = "explore_reward"
+		elif best_action == "stone": reason = "gather_stone"
+		# pick top alternatives (excluding chosen action when possible)
+		var sorted_cands := candidates.duplicate()
+		sorted_cands.sort_custom(func(a,b): return float(a.get("score",0.0)) > float(b.get("score",0.0)))
+		var alts: Array = []
+		for c in sorted_cands:
+			if str(c.get("action","")) == best_action:
+				continue
+			alts.append(c)
+			if alts.size() >= 2:
+				break
+		_log("DECIDE action=%s score=%.2f hp=%d/%d motiv=%.0f carry_need=%.2f roam=%s alt1=%s/%.2f alt2=%s/%.2f" % [best_action, best_score, hp, max_hp, carry_motivation, _carry_need_factor(), str(_roam_timer > 0.0), str(alts[0].get("action","")) if alts.size()>0 else "-", float(alts[0].get("score",0.0)) if alts.size()>0 else 0.0, str(alts[1].get("action","")) if alts.size()>1 else "-", float(alts[1].get("score",0.0)) if alts.size()>1 else 0.0])
+		var extra := {
+			"prev": prev,
+			"carry_need": _carry_need_factor(),
+			"roam": _roam_timer > 0.0,
+			"state": str(state),
+			"hp_pct": float(hp) / float(maxi(1,max_hp)),
+			"danger_now": clampf(1.0 - (global_position.distance_to(_find_nearest_enemy().global_position) / 250.0), 0.0, 1.0) if _find_nearest_enemy() != null else 0.0,
+		}
+		var all_slim: Array = []
+		for c in sorted_cands:
+			all_slim.append({"action": str(c.get("action","")), "score": float(c.get("score",0.0)), "reason": str(c.get("reason",""))})
+			if all_slim.size() >= 8:
+				break
+		extra["all_candidates"] = all_slim
+		if best_action == "attack" and _attack_target != null and is_instance_valid(_attack_target):
+			var p2: Dictionary = _best_attack_plan(false)
+			extra["ratio"] = float(p2.get("ratio", 0.0))
+			extra["required"] = float(p2.get("required", 0.0))
+			extra["allies"] = int(p2.get("allies", 0))
+			extra["enemy_power"] = float(p2.get("enemy_power", 0.0))
+		_record_decision(best_action, reason, best_score, _attack_target if best_action=="attack" else _gather_target, extra, alts)
+
+	match best_action:
+		"carry":
+			_cancel_roam()
+			_start_carry()
+		"stone":
+			_cancel_roam()
+			_clear_intents()
+			if _gather_target != null and is_instance_valid(_gather_target):
+				_go_to(_gather_target.global_position)
+				state = State.GATHERING
+		"eat_food":
+			_cancel_roam()
+			_clear_intents()
+			if _gather_target != null and is_instance_valid(_gather_target):
+				_go_to(_gather_target.global_position)
+				state = State.MOVE_TO_TARGET
+				set_meta("want_eat", true)
+		"gold":
+			_clear_intents()
+			if _gather_target != null and is_instance_valid(_gather_target):
+				_go_to(_gather_target.global_position)
+				state = State.GATHERING
+		"rally":
+			_cancel_roam()
+			_clear_intents()
+			if _gather_target != null and is_instance_valid(_gather_target):
+				_go_to(_gather_target.global_position)
+				state = State.MOVE_TO_TARGET
+		"explore":
+			_clear_intents()
+			if _gather_target != null and is_instance_valid(_gather_target):
+				_go_to(_gather_target.global_position)
+				state = State.GATHERING
+		"attack":
+			_cancel_roam()
+			_clear_intents()
+			state = State.ATTACKING
+			_attack_commit_cd = ATTACK_COMMIT_TIME
+			if _attack_target != null and is_instance_valid(_attack_target):
+				var p: Dictionary = _best_attack_plan(false)
+				var ratio_v: float = float(p.get("ratio", 0.0))
+				var req_v: float = float(p.get("required", 0.0))
+				_log("ATTACK target=%s ratio=%.2f req=%.2f hp=%d/%d motiv=%.0f" % [str(_attack_target.name), ratio_v, req_v, hp, max_hp, carry_motivation])
+				_stat("attack_started")
+		_:
+			_clear_intents()
+			if state != State.WANDER and state != State.MOVE_TO_TARGET and state != State.GUARDING:
+				state = State.WANDER
+				_pick_wander_target()
+			elif state == State.WANDER and (path.is_empty() or _arrived_at_target()):
+				_pick_wander_target()
+
+func _carry_need_factor() -> float:
+	if king == null:
+		return 0.0
+	if not king.has_free_slot():
+		return 0.0
+	# Carry only when there is a designated movement target
+	if not king.has_target:
+		return 0.0
+	var need: float = 1.0
+	if king.attached_carriers < king.carriers_needed:
+		need += 0.6
+	# Slight distance factor
+	var d: float = global_position.distance_to(king.global_position)
+	var dist_factor: float = 1.0 - clampf(d / 700.0, 0.0, 1.0)
+	return need * (0.5 + 0.5 * dist_factor)
+
+func _apply_drummer_aura(delta: float) -> void:
+	if world == null or not world.has_method("get_goblins"):
+		return
+	for g: Variant in world.get_goblins():
+		if not is_instance_valid(g): continue
+		if g == self: continue
+		var d: float = global_position.distance_to(g.global_position)
+		if d < 160.0:
+			var t: float = 1.0 - clampf(d / 160.0, 0.0, 1.0)
+			if "carry_motivation" in g:
+				g.carry_motivation = clampf(g.carry_motivation + delta * 10.0 * t, 0.0, 100.0)
+
+func _stimulus_influence(kind: String) -> float:
+	# Returns 0..~1 influence based on nearest stimulus of kind and its radius/power.
+	if world == null or not world.has_method("get_stimuli"):
+		return 0.0
+	var best: float = 0.0
+	for s: Variant in world.get_stimuli(kind):
+		if not is_instance_valid(s):
+			continue
+		var d: float = global_position.distance_to(s.global_position)
+		var r: float = s.radius if "radius" in s else 180.0
+		var pval: float = s.power if "power" in s else 1.0
+		if kind == "drum" and world != null and world.has_method("get_drum_radius_bonus"):
+			r *= world.get_drum_radius_bonus()
+			pval *= world.get_drum_power_bonus()
+		var t: float = 1.0 - clampf(d / maxf(r, 1.0), 0.0, 1.0)
+		# quadratic falloff: farther from source = much less motivation
+		var inf: float = pval * t * t
+		if inf > best:
+			best = inf
+	# Whip also works globally but weaker when far (fear spreads a bit)
+	if kind == "whip" and best <= 0.0:
+		# weak global fear if any whip exists
+		var any_arr: Array = world.get_stimuli("whip")
+		if any_arr.size() > 0:
+			best = 0.15
+	return clampf(best, 0.0, 1.5)
+
+func _clear_intents() -> void:
+	set_meta("want_carry", false)
+	set_meta("want_eat", false)
+
+func _start_carry() -> void:
+	if king == null:
+		return
+	if not ("has_target" in king and king.has_target):
+		return
+	_cancel_roam()
+	_clear_intents()
+	var slot: int = king.get_free_slot()
+	if slot == -1:
+		return
+	var handle_pos: Vector2 = king.get_handle_world_positions()[slot]
+	_go_to(handle_pos)
+	state = State.MOVE_TO_TARGET
+	set_meta("want_carry", true)
+
+func _start_flee() -> void:
+	if not alive or hp <= 0:
+		return
+	_cancel_roam()
+	_clear_intents()
+	_detach_from_king()
+	state = State.FLEEING
+	_log("FLEE hp=%d/%d morale=%.2f burst=%.1f" % [hp, max_hp, _morale, _burst_damage])
+	_stat("flee_started")
+	_record_decision("flee", "low_hp_or_burst_or_morale", 0.0, null, {"morale": _morale, "burst": _burst_damage, "hp": hp, "hp_max": max_hp})
+	_attack_target = null
+	_flee_replan_needed = true
+	_flee_replan_cd = 0.0
+	_burst_damage = 0.0
+	_think_timer = 0.5
+	# pick immediate flee point
+	var p: Vector2 = _pick_flee_point()
+	_go_to(p)
+
+func _act(delta: float) -> void:
+	match state:
+		State.CARRYING:
+			_follow_carry_slot()
+		State.WANDER:
+			_move_along_path(delta)
+			if _arrived_at_target():
+				_wander_timer -= delta
+				if _wander_timer <= 0.0:
+					_pick_wander_target()
+		State.MOVE_TO_TARGET, State.GATHERING, State.GUARDING:
+			_move_along_path(delta)
+			if _arrived_at_target():
+				_on_arrived()
+		State.ATTACKING:
+			_do_attack(delta)
+		State.FLEEING:
+			_do_flee(delta)
+		State.HEALING:
+			# stand and heal; if danger comes back flee again
+			_flee_check_cd -= delta
+			if _flee_check_cd <= 0.0:
+				_flee_check_cd = 0.25
+				if not _is_escape_complete():
+					_start_flee()
+					return
+			if float(hp) / float(maxi(1, max_hp)) >= HEAL_EXIT_HP and _is_escape_complete():
+				state = State.WANDER
+				_pick_wander_target(true)
+
+func _follow_carry_slot() -> void:
+	if king == null or not is_instance_valid(king):
+		_detach_from_king(); return
+	if _carry_slot < 0 or _carry_slot >= king.slots.size() or king.slots[_carry_slot] != self:
+		_detach_from_king(); return
+	var handle_pos: Vector2 = king.get_handle_world_positions()[_carry_slot]
+	global_position = global_position.lerp(handle_pos, 0.25)
+
+func _log(msg: String) -> void:
+	var prefix := "[Goblin:%s]" % goblin_name
+	if world != null and world.has_method("log_event"):
+		world.log_event(prefix + " " + msg)
+	else:
+		print(prefix + " " + msg)
+
+func _stat(name: String, v: int = 1) -> void:
+	if world != null and world.has_method("inc_stat"):
+		world.inc_stat(name, v)
+
+func _entity_id(node: Variant) -> String:
+	if node == null or not is_instance_valid(node):
+		return ""
+	if node is Node:
+		var n := node as Node
+		if n.name != "":
+			return str(n.name) + "#" + str(n.get_instance_id())
+		return str(n.get_instance_id())
+	return str(node)
+
+func _entity_name(node: Variant) -> String:
+	if node == null or not is_instance_valid(node):
+		return ""
+	if "goblin_name" in node:
+		return str(node.goblin_name)
+	if "stimulus_type" in node:
+		return "stim:" + str(node.stimulus_type) + ":" + str((node as Node).name)
+	if "enemy_type" in node:
+		return "enemy:" + str(node.enemy_type) + ":" + str((node as Node).name)
+	if node is Node:
+		return str((node as Node).name)
+	return str(node)
+
+func _record_decision(action: String, reason: String, score: float, target: Variant = null, extra: Dictionary = {}, alts: Array = []) -> void:
+	if world == null or not world.has_method("record_decision"):
+		return
+	var target_name := _entity_name(target)
+	var target_id := _entity_id(target)
+	var dist_target := 0.0
+	var danger := 0.0
+	if target != null and is_instance_valid(target) and target is Node2D:
+		dist_target = global_position.distance_to((target as Node2D).global_position)
+	# rough danger: nearest enemy
+	var ne := _find_nearest_enemy()
+	if ne != null and is_instance_valid(ne):
+		var d := global_position.distance_to(ne.global_position)
+		danger = clampf(1.0 - d / 250.0, 0.0, 1.0)
+	var alt1_action := ""
+	var alt1_score := 0.0
+	var alt2_action := ""
+	var alt2_score := 0.0
+	if alts.size() > 0:
+		alt1_action = str(alts[0].get("action",""))
+		alt1_score = float(alts[0].get("score",0.0))
+		if alts[0].has("reason"): extra["alt1_reason"] = str(alts[0].get("reason",""))
+	if alts.size() > 1:
+		alt2_action = str(alts[1].get("action",""))
+		alt2_score = float(alts[1].get("score",0.0))
+		if alts[1].has("reason"): extra["alt2_reason"] = str(alts[1].get("reason",""))
+	extra["pos_x"] = global_position.x
+	extra["pos_y"] = global_position.y
+	extra["state"] = str(state)
+	extra["target_id"] = target_id
+	if not alts.is_empty():
+		var slim: Array = []
+		for c in alts:
+			slim.append({"action": str(c.get("action","")), "score": float(c.get("score",0.0)), "reason": str(c.get("reason",""))})
+		extra["candidates_top"] = slim
+	var d := {
+		"unit_name": goblin_name,
+		"unit_type": str(goblin_type),
+		"unit_id": str(get_instance_id()),
+		"team": "goblin",
+		"action": action,
+		"prev_action": _last_logged_action,
+		"target": target_name,
+		"reason": reason,
+		"score": score,
+		"alt1_action": alt1_action,
+		"alt1_score": alt1_score,
+		"alt2_action": alt2_action,
+		"alt2_score": alt2_score,
+		"hp": hp,
+		"hp_max": max_hp,
+		"motivation": carry_motivation,
+		"danger": danger,
+		"dist_target": dist_target,
+		"extra": extra,
+	}
+	_last_logged_action = action
+	_last_logged_reason = reason
+	_last_logged_score = score
+	_last_logged_target = target_name
+	if extra.has("all_candidates"):
+		var parts: Array = []
+		for c in extra["all_candidates"]:
+			parts.append(str(c.get("action","")) + ":" + str(snappedf(float(c.get("score",0.0)), 0.01)) + "(" + str(c.get("reason","")) + ")")
+		_last_candidates_summary = " | ".join(parts)
+	world.record_decision(d)
+
+func _on_arrived() -> void:
+	# Try to attach if wanted
+	if get_meta("want_carry", false) and king != null:
+		var slot: int = king.get_free_slot()
+		if slot != -1 and global_position.distance_to(king.global_position) < 70.0:
+			slot = king.request_attach(self)
+			if slot != -1:
+				_carry_slot = slot
+				state = State.CARRYING
+				set_meta("want_carry", false)
+				_log("CARRY attached slot=%d motiv=%.1f" % [slot, carry_motivation])
+				_stat("carry_attached")
+				_record_decision("carry_attach", "at_stretcher", carry_motivation, king, {"slot": slot, "king_target": str(king.target_position) if king != null else "", "chain":"carry_start"})
+				if world != null and world.has_method("record_world_event"):
+					world.record_world_event("carry_attach", {"by": goblin_name, "by_id": str(get_instance_id()), "slot": slot, "king_target": str(king.target_position) if king != null else ""})
+				_stat("carry_attached")
+				return
+		set_meta("want_carry", false)
+
+	# Eat food to gain temporary carry motivation
+	if get_meta("want_eat", false):
+		set_meta("want_eat", false)
+		var food_node: Node2D = _find_nearest_stimulus("food")
+		if food_node != null and global_position.distance_to(food_node.global_position) < 30.0:
+			if (not ("taken" in food_node) or not food_node.taken):
+				var buff: float = 70.0
+				if world != null and world.has_method("get_food_buff_amount"):
+					buff = world.get_food_buff_amount()
+				carry_motivation = clampf(carry_motivation + buff, 0.0, 100.0)
+				if food_node.has_method("take"):
+					food_node.take()
+				else:
+					food_node.queue_free()
+			# After eating, re-decide immediately (likely to carry if needed)
+			_think_timer = 0.0
+			state = State.WANDER
+			return
+
+	# Gather gold / pick stone / claim explore flag
+	if state == State.GATHERING and _gather_target != null and is_instance_valid(_gather_target):
+		if global_position.distance_to(_gather_target.global_position) < 24.0:
+			if "taken" in _gather_target and _gather_target.taken:
+				_gather_target = null
+				state = State.WANDER
+				_pick_wander_target()
+				return
+			# Explore reward flag (open until someone reaches it)
+			if "stimulus_type" in _gather_target and int(_gather_target.stimulus_type) == int(Stimulus.StimulusType.EXPLORE):
+				var rg: int = int(_gather_target.reward_gold) if "reward_gold" in _gather_target else 0
+				var re: int = int(_gather_target.reward_exp) if "reward_exp" in _gather_target else 0
+				var taken_ok_e := true
+				if _gather_target.has_method("take"):
+					taken_ok_e = _gather_target.take()
+				else:
+					_gather_target.queue_free()
+				if taken_ok_e:
+					receive_bounty_reward(rg, re, "explore")
+					var main_node := get_parent()
+					if main_node != null and main_node.has_method("spawn_float_text"):
+						main_node.spawn_float_text(global_position + Vector2(0, -28), "+%d зол. +%d опыта" % [rg, re], Color(0.6,0.9,1.0))
+					_log("CLAIM_EXPLORE +%d зол. +%d опыта" % [rg, re])
+					_stat("reward_claimed")
+					var stim_id := str(_gather_target.name) if _gather_target != null and is_instance_valid(_gather_target) else ""
+					if world != null and world.has_method("record_world_event"):
+						world.record_world_event("explore_claimed", {"by": goblin_name, "gold": rg, "exp": re, "stim_id": stim_id})
+					_record_decision("claim_explore", "reward_taken", float(rg), _gather_target, {"stim_id": stim_id, "exp": re})
+				_gather_target = null
+				state = State.WANDER
+				_pick_wander_target(true)
+				return
+			if "stimulus_type" in _gather_target and int(_gather_target.stimulus_type) == int(Stimulus.StimulusType.STONE):
+				if _gather_target.has_method("take") and not _gather_target.take():
+					_gather_target = null
+				else:
+					if not _gather_target.has_method("take"):
+						_gather_target.queue_free()
+					stones += 1
+					gain_exp(2)
+					_gather_target = null
+				state = State.WANDER
+				_pick_wander_target()
+				return
+			var gold_amount: int = 5
+			if "amount" in _gather_target:
+				gold_amount = int(_gather_target.amount)
+			var taken_ok := true
+			if _gather_target.has_method("take"):
+				taken_ok = _gather_target.take()
+			else:
+				_gather_target.queue_free()
+			var stim_id := str(_gather_target.name) if _gather_target != null and is_instance_valid(_gather_target) else ""
+			var stim_uid := str(_gather_target.get_instance_id()) if _gather_target != null and is_instance_valid(_gather_target) else ""
+			if taken_ok:
+				if world != null and world.has_method("add_gold"):
+					world.add_gold(gold_amount)
+				gain_exp(8)
+				_stat("gold_picked")
+				_record_decision("pickup_gold", "gold_taken", float(gold_amount), _gather_target, {"gold": gold_amount, "stim_id": stim_id, "stim_uid": stim_uid})
+				if world != null and world.has_method("record_world_event"):
+					world.record_world_event("pickup_gold", {"by": goblin_name, "by_id": str(get_instance_id()), "stim_id": stim_id, "gold": gold_amount})
+			_gather_target = null
+			state = State.WANDER
+			_pick_wander_target()
+			return
+
+	state = State.WANDER
+	_pick_wander_target()
+
+func _is_safe_enough() -> bool:
+	var enemy: Node2D = _find_nearest_enemy()
+	if enemy == null:
+		return true
+	return global_position.distance_to(enemy.global_position) > 140.0
+
+func _do_attack(delta: float) -> void:
+	if _attack_target == null or not is_instance_valid(_attack_target):
+		_attack_target = null
+		state = State.WANDER
+		_pick_wander_target()
+		return
+	var d: float = global_position.distance_to(_attack_target.global_position)
+	var use_throw: bool = stones > 0 and d <= throw_range and d > attack_range
+	if use_throw:
+		if _attack_cd <= 0.0:
+			_attack_cd = throw_cooldown
+			_combat_timer = 5.0
+			stones -= 1
+			if _attack_target.has_method("take_damage"):
+				_attack_target.take_damage(maxi(2, attack_damage), self)
+				gain_exp(1)
+				_record_decision("attack_hit", "throw_hit", float(maxi(2, attack_damage)), _attack_target, {"kind":"stone","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
+		return
+	if d > attack_range:
+		target_pos = _attack_target.global_position
+		if path.is_empty() or path_index >= path.size():
+			_recalc_path()
+		_move_along_path(delta)
+	else:
+		if _attack_cd <= 0.0:
+			_attack_cd = attack_cooldown
+			_combat_timer = 5.0
+			if _attack_target.has_method("take_damage"):
+				_attack_target.take_damage(attack_damage, self)
+				gain_exp(1) # small exp for using attack skill
+				_record_decision("attack_hit", "melee_hit", float(attack_damage), _attack_target, {"kind":"melee","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
+
+func take_damage(amount: int, _attacker: Node = null) -> void:
+	if not alive:
+		return
+	var reduced: int = maxi(1, amount - armor)
+	hp -= reduced
+	_combat_timer = 5.0
+	# статус от лесного паука / кабана
+	if _attacker != null and is_instance_valid(_attacker) and ("enemy_type" in _attacker):
+		var et := int(_attacker.enemy_type)
+		if et == 4: # FOREST_SPIDER (паук)
+			slow_timer = maxf(slow_timer, 2.0)
+			slow_mult = 0.7
+		if et == 3: # WILD_BOAR (кабан)
+			slow_timer = maxf(slow_timer, 0.8)
+			slow_mult = minf(slow_mult, 0.85)
+	var main_node := get_parent()
+	if main_node != null and main_node.has_method("spawn_damage_number"):
+		main_node.spawn_damage_number(global_position + Vector2(0, -18), reduced, Color(1.0,0.5,0.3))
+	if world != null and world.has_method("record_decision"):
+		world.record_decision({
+			"unit_name": goblin_name,
+			"unit_type": str(goblin_type),
+			"team": "goblin",
+			"action": "damage_taken",
+			"prev_action": str(state),
+			"target": str(_attacker.name) if _attacker != null and is_instance_valid(_attacker) else "",
+			"reason": "hit",
+			"score": float(reduced),
+			"hp": hp,
+			"hp_max": max_hp,
+			"motivation": carry_motivation,
+			"danger": 1.0,
+			"dist_target": 0.0,
+			"extra": {"damage": reduced, "by": str(_attacker.name) if _attacker != null and is_instance_valid(_attacker) else ""}
+		})
+	if hp <= 0:
+		alive = false
+		_log("DEAD hp=%d" % hp)
+		_record_decision("dead", "killed", 0.0, _attacker, {"by": str(_attacker.name) if _attacker != null and is_instance_valid(_attacker) else ""})
+		_detach_from_king()
+		if world != null and world.has_method("on_goblin_died"):
+			world.on_goblin_died(self)
+		queue_free()
+		return
+	_on_damage_taken(reduced)
+
+func _detach_from_king() -> void:
+	var was_carrying := (_carry_slot != -1 or state == State.CARRYING)
+	if king != null and is_instance_valid(king):
+		king.detach(self)
+	_carry_slot = -1
+	set_meta("want_carry", false)
+	state = State.WANDER
+	_pick_wander_target(true)
+	if was_carrying:
+		_log("DETACH carry_motivation=%.1f hp=%d/%d" % [carry_motivation, hp, max_hp])
+		_stat("carry_detached")
+		if world != null and world.has_method("record_world_event"):
+			world.record_world_event("carry_detach", {"by": goblin_name, "by_id": str(get_instance_id()), "motivation": carry_motivation, "hp": hp})
+
+func _go_to(pos: Vector2) -> void:
+	target_pos = pos
+	_recalc_path()
+
+func _pick_wander_target(away_from_king: bool = false) -> void:
+	_wander_timer = randf_range(0.5, 1.5)
+	if map == null:
+		return
+	var center: Vector2 = king.global_position if king != null else global_position
+	var radius: float = 160.0
+	if away_from_king:
+		# Go do own business away from stretcher.
+		center = global_position + (global_position - king.global_position).normalized() * 120.0
+		if king != null and (global_position - king.global_position).length() < 10.0:
+			center = global_position + Vector2(randf_range(-1,1), randf_range(-1,1)).normalized() * 120.0
+		radius = 260.0
+	# Roam/explore mode: wander around anchor farther from king
+	if _roam_timer > 0.0 and _roam_anchor != Vector2.ZERO:
+		center = _roam_anchor
+		radius = 180.0
+	for _i in range(10):
+		var offset: Vector2 = Vector2(randf_range(-radius, radius), randf_range(-radius, radius))
+		var cell: Vector2i = map.world_to_grid(center + offset)
+		if map.is_walkable(cell):
+			_go_to(map.grid_to_world(cell) + Vector2(map.tile_size / 2.0, map.tile_size / 2.0))
+			state = State.WANDER
+			return
+
+func _recalc_path() -> void:
+	if map == null:
+		path = PackedVector2Array(); path_index = 0; return
+	path = map.get_path_world(global_position, target_pos)
+	path_index = 0
+	if path.size() > 0 and global_position.distance_to(path[0]) < 4.0:
+		path_index = 1
+	if path.is_empty() and global_position.distance_to(target_pos) > 16.0:
+		_log("NAV empty_path to=%s from=%s" % [str(target_pos), str(global_position)])
+		_record_decision("path_fail", "empty_path", 0.0, null, {"to_x": target_pos.x, "to_y": target_pos.y, "from_x": global_position.x, "from_y": global_position.y})
+
+func _move_along_path(delta: float) -> void:
+	if path_index >= path.size():
+		return
+	var next: Vector2 = path[path_index]
+	var to_next: Vector2 = next - global_position
+	var dist := to_next.length()
+	var boost: float = 1.25 if speed_boost_timer > 0.0 else 1.0
+	var biome_mult := 1.0
+	if map != null and map.has_method("get_move_mult_at_world"):
+		biome_mult = map.get_move_mult_at_world(global_position)
+	var slow_m := slow_mult if slow_timer > 0.0 else 1.0
+	var step: float = move_speed * boost * biome_mult * slow_m * delta
+	if dist <= step:
+		global_position = next
+		path_index += 1
+	else:
+		global_position += to_next.normalized() * step
+	_stuck_check_t -= delta
+	if _stuck_check_t <= 0.0:
+		_stuck_check_t = 0.6
+		var moved := global_position.distance_to(_stuck_last_pos)
+		if moved < 1.5 and path_index < path.size() and state not in [State.ATTACKING, State.IDLE, State.CARRYING]:
+			_stuck_score += 1.0
+			if _stuck_score >= 3.0:
+				_stuck_score = 0.0
+				_stat("stuck_events")
+				_record_decision("stuck", "no_progress", moved, null, {"x": global_position.x, "y": global_position.y, "target_x": target_pos.x, "target_y": target_pos.y, "state": str(state), "path_len": path.size(), "path_idx": path_index})
+				_recalc_path()
+		else:
+			_stuck_score = maxf(0.0, _stuck_score - 1.0)
+		_stuck_last_pos = global_position
+
+func _arrived_at_target() -> bool:
+	return path_index >= path.size() or global_position.distance_to(target_pos) < 6.0
+
+func _find_nearest_stimulus(kind: String) -> Node2D:
+	if world == null or not world.has_method("get_stimuli"):
+		return null
+	var best: Node2D = null
+	var best_d: float = 999999.0
+	for s: Variant in world.get_stimuli(kind):
+		if not is_instance_valid(s):
+			continue
+		var d: float = global_position.distance_to(s.global_position)
+		if d < best_d:
+			best_d = d; best = s
+	return best
+
+func _find_enemy_near_king() -> Node2D:
+	if world == null or not world.has_method("get_enemies"):
+		return null
+	var best: Node2D = null
+	var best_d: float = 999999.0
+	var center: Vector2 = king.global_position if king != null else global_position
+	for e: Variant in world.get_enemies():
+		if not is_instance_valid(e):
+			continue
+		var d: float = center.distance_to(e.global_position)
+		if d < best_d:
+			best_d = d
+			best = e
+	# only react if reasonably close
+	if best != null and best_d > 350.0:
+		return null
+	return best
+
+func _find_nearest_enemy() -> Node2D:
+	if world == null or not world.has_method("get_enemies"):
+		return null
+	var best: Node2D = null
+	var best_d: float = 999999.0
+	for e: Variant in world.get_enemies():
+		if not is_instance_valid(e):
+			continue
+		var d: float = global_position.distance_to(e.global_position)
+		if d < best_d:
+			best_d = d; best = e
+	return best
+
+
+func _tick_combat_timers(delta: float) -> void:
+	_engage_lock_cd = maxf(0.0, _engage_lock_cd - delta)
+	_flee_replan_cd = maxf(0.0, _flee_replan_cd - delta)
+	_flee_check_cd = maxf(0.0, _flee_check_cd - delta)
+	_attack_commit_cd = maxf(0.0, _attack_commit_cd - delta)
+	_roam_cd = maxf(0.0, _roam_cd - delta)
+	_showoff_cd = maxf(0.0, _showoff_cd - delta)
+	if _roam_timer > 0.0:
+		_roam_timer -= delta
+		if _roam_timer <= 0.0:
+			_roam_timer = 0.0
+			_roam_anchor = Vector2.ZERO
+			_roam_cd = randf_range(5.0, 9.0)
+	if _burst_timer > 0.0:
+		_burst_timer -= delta
+		if _burst_timer <= 0.0:
+			_burst_timer = 0.0
+			_burst_damage = 0.0
+	_update_morale(delta)
+
+func _update_morale(delta: float) -> void:
+	var danger_near: bool = false
+	if world != null and world.has_method("get_enemies"):
+		for e: Variant in world.get_enemies():
+			if not is_instance_valid(e): continue
+			if global_position.distance_to(e.global_position) < 300.0:
+				danger_near = true
+				break
+	if not danger_near:
+		_morale = minf(1.0, _morale + MORALE_RECOVER_PER_SEC * delta)
+	else:
+		_morale = clampf(_morale, 0.0, 1.0)
+
+func _on_damage_taken(amount: int) -> void:
+	_burst_damage += float(amount)
+	_burst_timer = FLEE_BURST_WINDOW
+	_morale = clampf(_morale - MORALE_HIT_LOSS, 0.0, 1.0)
+	if hp <= 0:
+		return
+	if state == State.FLEEING:
+		_flee_replan_needed = true
+		return
+	if _should_flee():
+		_start_flee()
+
+func _should_flee() -> bool:
+	if hp <= 0:
+		return false
+	var hp_ratio: float = float(hp) / float(maxi(1, max_hp))
+	var flee_hp := FLEE_HP_RATIO
+	var morale_flee := MORALE_FLEE
+	if personality == "brave":
+		flee_hp -= 0.08
+		morale_flee -= 0.08
+	elif personality == "coward":
+		flee_hp += 0.10
+		morale_flee += 0.10
+	return hp_ratio < flee_hp or _burst_damage >= float(max_hp) * FLEE_BURST_RATIO or _morale <= morale_flee
+
+func _danger_radius(e: Node) -> float:
+	var ar: float = 18.0
+	if "attack_range" in e:
+		ar = float(e.attack_range)
+	if ar > 45.0:
+		return ar + 35.0
+	return ar + 40.0
+
+func _is_enemy_chasing(e: Node) -> bool:
+	if not ("state" in e):
+		return false
+	# Enemy.EnemyState.CHASE == 6 in enemy.gd
+	return int(e.state) == 6
+
+func _is_enemy_returning(e: Node) -> bool:
+	if not ("state" in e):
+		return false
+	return int(e.state) == 7 # RETURN_HOME
+
+func _is_escape_complete() -> bool:
+	if world == null or not world.has_method("get_enemies"):
+		return true
+	for e: Variant in world.get_enemies():
+		if not is_instance_valid(e): continue
+		var d: float = global_position.distance_to(e.global_position)
+		if d <= _danger_radius(e) + SAFE_EXTRA_MARGIN:
+			return false
+		if _is_enemy_chasing(e) and d < CHASE_SAFE_RADIUS:
+			return false
+	return true
+
+func _nearby_threats(radius: float = 500.0) -> Array:
+	var out: Array = []
+	if world == null or not world.has_method("get_enemies"):
+		return out
+	for e: Variant in world.get_enemies():
+		if not is_instance_valid(e): continue
+		if _is_enemy_returning(e):
+			continue
+		if global_position.distance_to(e.global_position) <= radius:
+			out.append(e)
+	return out
+
+func _pick_flee_point() -> Vector2:
+	var threats: Array = _nearby_threats(550.0)
+	var origin: Vector2 = global_position
+	var best: Vector2 = origin
+	var best_score: float = -999999.0
+	var found: bool = false
+	var radii: Array[float] = [160.0, 260.0, 360.0]
+	for i in range(16):
+		var ang: float = TAU * float(i) / 16.0
+		var dir: Vector2 = Vector2(cos(ang), sin(ang))
+		for rr: float in radii:
+			var cand: Vector2 = origin + dir * rr + Vector2(randf_range(-12, 12), randf_range(-12, 12))
+			if map == null:
+				continue
+			var cell: Vector2i = map.world_to_grid(cand)
+			if not map.is_walkable(cell):
+				continue
+			var snapped: Vector2 = map.grid_to_world(cell) + Vector2(map.tile_size/2.0, map.tile_size/2.0)
+			var score: float = 0.0
+			var min_clearance: float = 99999.0
+			for t: Variant in threats:
+				if not is_instance_valid(t): continue
+				var de: float = snapped.distance_to(t.global_position)
+				var danger: float = _danger_radius(t) + SAFE_EXTRA_MARGIN
+				var clearance: float = de - danger
+				min_clearance = minf(min_clearance, clearance)
+				score += clearance * 0.8
+				# penalize path that goes through threat
+				var to_cand: Vector2 = snapped - origin
+				var to_t: Vector2 = t.global_position - origin
+				var denom: float = maxf(to_cand.length_squared(), 1.0)
+				var proj: float = clampf(to_t.dot(to_cand) / denom, 0.0, 1.0)
+				var closest: Vector2 = origin + to_cand * proj
+				var seg_d: float = closest.distance_to(t.global_position)
+				if seg_d < danger:
+					score -= (danger - seg_d) * 2.0
+			if threats.is_empty():
+				min_clearance = 999.0
+				score = 100.0
+			# prefer closer to king/safety and shorter run
+			if king != null and is_instance_valid(king):
+				score -= snapped.distance_to(king.global_position) * 0.02
+			score -= snapped.distance_to(origin) * 0.01
+			if min_clearance >= 0.0:
+				score += 200.0
+			if score > best_score:
+				best_score = score
+				best = snapped
+				found = true
+	if not found and king != null and is_instance_valid(king):
+		return king.global_position
+	return best
+
+func _do_flee(delta: float) -> void:
+	if _flee_replan_cd <= 0.0 and (_flee_replan_needed or _arrived_at_target()):
+		_flee_replan_needed = false
+		_flee_replan_cd = 0.25
+		var p: Vector2 = _pick_flee_point()
+		_go_to(p)
+	_move_along_path(delta)
+	if _is_escape_complete():
+		state = State.HEALING
+		_heal_timer = 0.5
+		_flee_check_cd = 0.25
+		_engage_lock_cd = ENGAGE_LOCK_TIME
+		_burst_damage = 0.0
+		_log("HEAL_START hp=%d/%d" % [hp, max_hp])
+		return
+	# if arrived but still not safe, force replan next frame
+	if _arrived_at_target():
+		_flee_replan_needed = true
+
+static func calc_power_from_stats(att_dmg: int, att_cd: float, att_hp: int, att_armor: int, att_range: float, def_armor: int, target_dist: float) -> float:
+	var dmg: float = float(maxi(1, att_dmg - def_armor))
+	var dps: float = dmg / maxf(att_cd, 0.3)
+	var ehp: float = float(maxi(1, att_hp)) * (1.0 + float(att_armor) * 0.12)
+	var pwr: float = sqrt(dps * ehp) * 3.5
+	if att_range > 60.0 and target_dist > 70.0:
+		pwr *= 1.30
+	return pwr
+
+static func calc_attack_ratio(my_power: float, enemy_power: float) -> float:
+	return my_power / maxf(enemy_power, 1.0)
+
+static func calc_required_attack_ratio(bounty: float, defend_king: bool) -> float:
+	var required: float = 1.00 - 0.25 * bounty
+	if defend_king:
+		required = maxf(0.45, required * 0.60)
+	return required
+
+func _power(att: Node, def: Node) -> float:
+	var att_dmg: int = 3
+	var att_cd: float = 1.0
+	var att_hp: int = 10
+	var att_armor: int = 0
+	var att_range: float = 20.0
+	if "attack_damage" in att: att_dmg = int(att.attack_damage)
+	if "attack_cooldown" in att: att_cd = float(att.attack_cooldown)
+	if "hp" in att: att_hp = int(att.hp)
+	if "armor" in att: att_armor = int(att.armor)
+	if "attack_range" in att: att_range = float(att.attack_range)
+	var def_armor: int = 0
+	if def != null and "armor" in def: def_armor = int(def.armor)
+	var target_dist: float = 0.0
+	if def != null and is_instance_valid(def):
+		target_dist = att.global_position.distance_to(def.global_position)
+	return calc_power_from_stats(att_dmg, att_cd, att_hp, att_armor, att_range, def_armor, target_dist)
+
+func _role_aggression() -> float:
+	match goblin_type:
+		GoblinType.WARRIOR: return 1.25
+		GoblinType.ARCHER: return 0.90
+		GoblinType.PEON: return 0.90
+		GoblinType.CARRIER: return 0.70
+		GoblinType.DRUMMER: return 0.60
+		GoblinType.GATHERER: return 0.55
+		_:
+			return 0.75
+
+func _ally_ready(g: Variant) -> bool:
+	if not is_instance_valid(g): return false
+	if g == self: return false
+	if not ("hp" in g) or not ("max_hp" in g): return false
+	if float(g.hp) / float(maxi(1, int(g.max_hp))) < ALLY_MIN_HP_RATIO:
+		return false
+	if "state" in g:
+		var st: int = int(g.state)
+		# FLEEING=7, HEALING=8, CARRYING=3
+		if st == 3 or st == 7 or st == 8:
+			return false
+		# if attacking a far target, don't count
+		if st == 6 and "_attack_target" in g and g._attack_target != null and is_instance_valid(g._attack_target):
+			if g.global_position.distance_to(g._attack_target.global_position) > 180.0:
+				return false
+	return true
+
+func _ambition() -> float:
+	return clampf(0.06 * float(level - 1) + 0.025 * float(agility), 0.0, 1.0)
+
+func _bravado() -> float:
+	var stat_bonus: float = float(maxi(0, strength + agility + armor - 7))
+	return clampf(0.08 * float(level - 1) + 0.04 * stat_bonus, 0.0, 1.0)
+
+func _free_for_self() -> bool:
+	if state in [State.CARRYING, State.FLEEING, State.HEALING, State.ATTACKING]:
+		return false
+	if king == null or not is_instance_valid(king):
+		return false
+	if "under_attack_timer" in king and king.under_attack_timer > 0.0:
+		return false
+	if king.has_target and king.has_free_slot() and carry_motivation > 5.0:
+		return false
+	if float(hp) / float(maxi(1, max_hp)) < 0.55:
+		return false
+	var e: Node2D = _find_nearest_enemy()
+	if e != null and is_instance_valid(e):
+		if global_position.distance_to(e.global_position) < 140.0:
+			return false
+	return true
+
+func _cancel_roam() -> void:
+	if _roam_timer > 0.0:
+		_roam_cd = maxf(_roam_cd, randf_range(4.0, 8.0))
+	_roam_timer = 0.0
+	_roam_anchor = Vector2.ZERO
+
+func _begin_roam() -> bool:
+	if not _free_for_self() or _roam_cd > 0.0 or map == null or king == null:
+		return false
+	var R: float = clampf(220.0 + 45.0 * float(level - 1) + 12.0 * float(agility), 220.0, 700.0)
+	var best: Vector2 = Vector2.ZERO
+	var found: bool = false
+	for _i in range(14):
+		var ang: float = randf() * TAU
+		var dist: float = randf_range(R * 0.6, R)
+		var cand: Vector2 = king.global_position + Vector2(cos(ang), sin(ang)) * dist
+		var cell: Vector2i = map.world_to_grid(cand)
+		if not map.is_walkable(cell):
+			cell = map.find_nearest_walkable(cell)
+			if cell == Vector2i(-1,-1):
+				continue
+		var pos: Vector2 = map.grid_to_world(cell) + Vector2(map.tile_size/2.0, map.tile_size/2.0)
+		# avoid dangerous anchors
+		var danger: bool = false
+		if world != null and world.has_method("get_enemies"):
+			for en: Variant in world.get_enemies():
+				if not is_instance_valid(en): continue
+				if pos.distance_to(en.global_position) < 160.0:
+					danger = true
+					break
+		if danger:
+			continue
+		best = pos
+		found = true
+		break
+	if not found:
+		return false
+	_roam_anchor = best
+	_roam_timer = randf_range(8.0, 12.0)
+	_log("ROAM start anchor=%s R=%.0f ambition=%.2f bravado=%.2f" % [str(_roam_anchor), clampf(220.0 + 45.0 * float(level - 1) + 12.0 * float(agility), 220.0, 700.0), _ambition(), _bravado()])
+	return true
+
+func _bounty_bonus_for_target(target: Node) -> float:
+	if target == null or not is_instance_valid(target):
+		return 0.0
+	if world == null or not world.has_method("get_stimuli"):
+		return 0.0
+	for s: Variant in world.get_stimuli("bounty"):
+		if not is_instance_valid(s): continue
+		if "target_enemy" in s and s.target_enemy == target:
+			var b := 0.45
+			if "reward_gold" in s: b += clampf(float(s.reward_gold) / 40.0, 0.0, 0.35)
+			if "power" in s: b += float(s.power) * 0.05
+			if personality == "greedy": b += 0.12
+			if personality == "brave": b += 0.06
+			return b
+	return 0.0
+
+func _best_attack_plan(defend_king: bool) -> Dictionary:
+	var best: Dictionary = {}
+	var best_score: float = -999.0
+	var best_rejected: Dictionary = {}
+	if world == null or not world.has_method("get_enemies"):
+		return best
+	var candidates: Array = []
+	var king_pos: Vector2 = king.global_position if king != null and is_instance_valid(king) else global_position
+	for e: Variant in world.get_enemies():
+		if not is_instance_valid(e): continue
+		if "alive" in e and not e.alive: continue
+		var d_me: float = global_position.distance_to(e.global_position)
+		var d_king: float = king_pos.distance_to(e.global_position)
+		if defend_king:
+			if d_king > 350.0 and d_me > 220.0:
+				continue
+		else:
+			if d_me > AGGRO_SEE_RADIUS:
+				continue
+			if _is_enemy_returning(e):
+				continue
+		candidates.append(e)
+	for e: Variant in candidates:
+		if not is_instance_valid(e): continue
+		# per-target bounty
+		var bounty: float = 0.0
+		if _bounty_bonus_for_target(e) > 0.0:
+			bounty = 1.0
+		var required: float = calc_required_attack_ratio(bounty, defend_king)
+		# enemy pack (count all enemies near target)
+		var enemy_power: float = _power(e, self)
+		for other: Variant in world.get_enemies():
+			if other == e or not is_instance_valid(other): continue
+			if "alive" in other and not other.alive: continue
+			if e.global_position.distance_to(other.global_position) <= PACK_RADIUS:
+				enemy_power += _power(other, self)
+		# allies
+		var ally_power: float = _power(self, e)
+		var ally_count: int = 0
+		if world.has_method("get_goblins"):
+			for g: Variant in world.get_goblins():
+				if ally_count >= MAX_ALLY_COUNT: break
+				if not _ally_ready(g): continue
+				if g.global_position.distance_to(global_position) > ALLY_JOIN_RADIUS:
+					continue
+				ally_power += _power(g, e)
+				ally_count += 1
+		var ratio: float = ally_power / maxf(enemy_power, 1.0)
+		if ratio < required and not defend_king:
+			# remember closest rejected candidate for diagnostics
+			var rej_score := ratio - required
+			if not best_rejected.has("score") or rej_score > float(best_rejected.get("score", -999.0)):
+				best_rejected = {"target": e, "ratio": ratio, "required": required, "allies": ally_count, "enemy_power": enemy_power, "score": rej_score}
+			continue
+		var d: float = global_position.distance_to(e.global_position)
+		var proximity: float = 1.0 - clampf((d - attack_range) / 240.0, 0.0, 1.0)
+		var confidence: float = clampf((ratio - required) / 0.8, 0.0, 1.0)
+		var es: float = proximity * (0.30 + 0.90 * confidence) * _role_aggression() + 0.60 * bounty
+		# easy-target bonus: clearly stronger than enemy
+		if ratio >= required + 0.4:
+			es += 0.15
+		if ratio >= required + 1.0:
+			es += 0.15
+		if ally_count > 0:
+			es += 0.05 * float(ally_count)
+		if defend_king:
+			es = maxf(es, 0.9)
+		# commit bias to current target
+		if _attack_target == e and _attack_commit_cd > 0.0:
+			es += 0.10
+		if es > best_score:
+			best_score = es
+			best = {"target": e, "score": es, "ratio": ratio, "required": required, "allies": ally_count, "enemy_power": enemy_power}
+	if best.is_empty() and not best_rejected.is_empty():
+		best_rejected["rejected"] = true
+		return best_rejected
+	return best
+func _is_debug_draw() -> bool:
+	if world != null and "debug_draw" in world:
+		return bool(world.debug_draw)
+	return false
+
+func _draw() -> void:
+	var bob := sin(_bob_t * 5.0) * 1.0
+	var is_moving := state in [State.WANDER, State.MOVE_TO_TARGET, State.GATHERING, State.GUARDING, State.FLEEING] and path_index < path.size()
+	var is_attacking := state == State.ATTACKING
+	var move_lean := sin(_bob_t * 10.0) * 2.0 if is_moving else 0.0
+	var step := sin(_bob_t * 12.0) * 2.0 if is_moving else 0.0
+	if _is_debug_draw():
+		# attack range
+		draw_arc(Vector2.ZERO, attack_range, 0, TAU, 28, Color(1.0,0.4,0.3,0.35), 1.5)
+		# aggro/vision
+		draw_arc(Vector2.ZERO, AGGRO_SEE_RADIUS, 0, TAU, 40, Color(1.0,0.8,0.2,0.12), 1.0)
+		# drum aura
+		if goblin_type == GoblinType.DRUMMER:
+			draw_arc(Vector2.ZERO, 180.0, 0, TAU, 36, Color(0.5,0.9,1.0,0.25), 1.5)
+		# flee/safety hint
+		if state == State.FLEEING or state == State.HEALING:
+			draw_arc(Vector2.ZERO, SAFE_EXTRA_MARGIN + 10.0, 0, TAU, 20, Color(0.4,1.0,0.6,0.2), 1.0)
+
+	var col := Color(0.45, 0.62, 0.35)
+	var accent := Color(0.35, 0.45, 0.25)
+	var label := "P"
+	match goblin_type:
+		GoblinType.PEON:
+			col = Color(0.45, 0.62, 0.35); accent = Color(0.35, 0.45, 0.25); label = "P"
+		GoblinType.CARRIER:
+			col = Color(0.45, 0.72, 0.32); accent = Color(0.55, 0.4, 0.2); label = "C"
+		GoblinType.WARRIOR:
+			col = Color(0.6, 0.35, 0.3); accent = Color(0.7, 0.2, 0.2); label = "W"
+		GoblinType.GATHERER:
+			col = Color(0.35, 0.6, 0.45); accent = Color(0.9, 0.75, 0.2); label = "G"
+		GoblinType.ARCHER:
+			col = Color(0.4, 0.55, 0.35); accent = Color(0.7, 0.7, 0.6); label = "A"
+		GoblinType.DRUMMER:
+			col = Color(0.55, 0.45, 0.6); accent = Color(0.9, 0.75, 0.3); label = "D"
+
+	# selection highlight
+	if selected:
+		draw_arc(Vector2(0, 0), 14, 0, TAU, 24, Color(1.0, 1.0, 0.4, 0.9), 2.0)
+		draw_circle(Vector2(0, 0), 14, Color(1.0, 1.0, 0.3, 0.08))
+
+	# shadow
+	draw_circle(Vector2(0, 6), 6, Color(0, 0, 0, 0.18))
+
+	# legs/feet when moving
+	if is_moving:
+		draw_line(Vector2(-3, 2 + bob), Vector2(-5 + step, 7), Color(0.25,0.2,0.15), 2.0)
+		draw_line(Vector2(3, 2 + bob), Vector2(5 - step, 7), Color(0.25,0.2,0.15), 2.0)
+
+	# body
+	draw_circle(Vector2(move_lean * 0.2, -2 + bob), 6, col)
+	# head
+	draw_circle(Vector2(move_lean * 0.3, -10 + bob), 4.5, col)
+	# ears
+	draw_circle(Vector2(-5 + move_lean * 0.2, -10 + bob), 2.2, accent)
+	draw_circle(Vector2(5 + move_lean * 0.2, -10 + bob), 2.2, accent)
+	# eyes
+	draw_circle(Vector2(-1.5 + move_lean * 0.2, -11 + bob), 1.0, Color.WHITE)
+	draw_circle(Vector2(1.5 + move_lean * 0.2, -11 + bob), 1.0, Color.WHITE)
+	draw_circle(Vector2(-1.2 + move_lean * 0.2, -10.8 + bob), 0.5, Color.BLACK)
+	draw_circle(Vector2(1.8 + move_lean * 0.2, -10.8 + bob), 0.5, Color.BLACK)
+
+	# type-specific gear
+	if goblin_type == GoblinType.CARRIER:
+		draw_line(Vector2(-4, -6 + bob), Vector2(4, -6 + bob), accent, 1.5)
+	elif goblin_type == GoblinType.WARRIOR:
+		var swing := sin(_bob_t * 18.0) * 4.0 if is_attacking else 0.0
+		draw_line(Vector2(5, 2 + bob), Vector2(9 + swing, -16 + bob + swing * 0.2), Color(0.5, 0.35, 0.2), 1.8)
+		draw_circle(Vector2(9 + swing, -17 + bob + swing * 0.2), 2.2, Color(0.85, 0.85, 0.9))
+	elif goblin_type == GoblinType.GATHERER:
+		draw_circle(Vector2(5, 0 + bob), 3, accent)
+	elif goblin_type == GoblinType.ARCHER:
+		var aim := 2.0 if is_attacking else 0.0
+		draw_line(Vector2(-5, -2 + bob), Vector2(6 + aim, -9 + bob), Color(0.6,0.5,0.35), 1.4)
+		draw_circle(Vector2(6 + aim, -10 + bob), 2, Color(0.6,0.6,0.62))
+	elif goblin_type == GoblinType.DRUMMER:
+		draw_circle(Vector2(7, -2 + bob), 4.2, Color(0.7, 0.5, 0.25))
+		draw_arc(Vector2(7, -2 + bob), 4.2, 0, TAU, 12, Color(0.4,0.25,0.1), 1.0)
+		if is_attacking or (sin(_bob_t * 8.0) > 0.0):
+			draw_line(Vector2(4, -8 + bob), Vector2(8, -4 + bob), Color(0.85,0.75,0.55), 1.2)
+	elif goblin_type == GoblinType.PEON:
+		# small club/stick
+		draw_line(Vector2(5, 1 + bob), Vector2(7, -8 + bob), Color(0.5,0.38,0.2), 1.5)
+
+	# attack/moving state visuals
+	if is_attacking:
+		# slash arc
+		draw_arc(Vector2(8, -6 + bob), 8, -0.8, 0.8, 8, Color(1.0, 0.4, 0.3, 0.8), 2.0)
+		# hit spark
+		if int(_bob_t * 10.0) % 2 == 0:
+			draw_circle(Vector2(14, -8 + bob), 2.0, Color(1.0, 0.9, 0.4, 0.8))
+		# thrown stone indicator
+		if stones > 0 and _attack_target != null and is_instance_valid(_attack_target):
+			var dir: Vector2 = (_attack_target.global_position - global_position).normalized()
+			draw_circle(dir * 16 + Vector2(0, -6 + bob), 2.5, Color(0.7,0.7,0.72,0.9))
+	elif is_moving:
+		# small dust/motion line
+		draw_line(Vector2(-8, 6), Vector2(-14, 6), Color(0.8,0.8,0.7,0.25), 1.5)
+
+	# carrying marker
+	if state == State.CARRYING:
+		draw_arc(Vector2(0, -16 + bob), 4, 0, TAU, 12, Color(0.3, 1.0, 0.4, 0.7), 1.0)
+
+	# hp bar
+	var hp_ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
+	draw_rect(Rect2(-7, -20 + bob, 14, 2), Color(0.1,0.1,0.1,0.6))
+	draw_rect(Rect2(-7, -20 + bob, 14 * hp_ratio, 2), Color(0.4,0.9,0.3,0.9))
+	# carry motivation bar
+	var mot_ratio := clampf(carry_motivation / 100.0, 0.0, 1.0)
+	draw_rect(Rect2(-7, -23 + bob, 14, 2), Color(0.1,0.1,0.1,0.6))
+	draw_rect(Rect2(-7, -23 + bob, 14 * mot_ratio, 2), Color(0.95,0.75,0.2,0.9))
+	# stones indicator
+	if stones > 0:
+		draw_circle(Vector2(9, -8 + bob), 3, Color(0.6,0.6,0.62))
+		var font2 := ThemeDB.fallback_font
+		if font2 != null:
+			draw_string(font2, Vector2(11, -5 + bob), str(stones), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.9,0.9,0.9,0.9))
+	# level label
+	var font := ThemeDB.fallback_font
+	if font != null:
+		draw_string(font, Vector2(-10, -26 + bob), "%s lv%d" % [label, level], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.95, 0.5, 0.95))

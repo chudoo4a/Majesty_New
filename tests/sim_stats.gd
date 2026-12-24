@@ -1,0 +1,205 @@
+extends SceneTree
+
+# Headless behavior simulation / stats collector.
+# Run:
+#   godot4 --headless --path . -s tests/sim_stats.gd
+# Optional env vars:
+#   SIM_SECONDS=60 SIM_SEED=123 SIM_SCENARIO=escort
+
+var sim_seconds: float = 60.0
+var sim_seed: int = 12345
+var scenario: String = "escort"
+
+var _action_counts := {}
+var _state_counts := {}
+var _enemy_state_counts := {}
+var _samples := 0
+var _timeline: Array = []
+
+func _get_arg(name: String, default_val: String) -> String:
+	var env := OS.get_environment(name.to_upper())
+	if env != "":
+		return env
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--" + name + "="):
+			return a.split("=", true, 1)[1]
+	return default_val
+
+var json_out := false
+
+func _init() -> void:
+	sim_seconds = float(_get_arg("sim-seconds", _get_arg("SIM_SECONDS", "30")))
+	sim_seed = int(_get_arg("sim-seed", _get_arg("SIM_SEED", "12345")))
+	scenario = _get_arg("sim-scenario", _get_arg("SIM_SCENARIO", "escort"))
+	json_out = _get_arg("json", "0") in ["1","true","yes"]
+	seed(sim_seed)
+	print("[SIM] start seed=%d seconds=%.1f scenario=%s" % [sim_seed, sim_seconds, scenario])
+
+	var packed = load("res://scenes/Main.tscn")
+	if packed == null:
+		push_error("Cannot load Main.tscn")
+		quit(1)
+		return
+	var main = packed.instantiate()
+	root.add_child(main)
+	await process_frame
+	await process_frame
+
+	# setup scenario
+	_apply_scenario(main)
+	if main.has_method("record_world_event"):
+		main.record_world_event("sim_start", {"scenario": scenario, "seed": sim_seed, "seconds": sim_seconds})
+
+	var elapsed := 0.0
+	var sample_acc := 0.0
+	var next_event := 5.0
+	while elapsed < sim_seconds:
+		await process_frame
+		var dt := 1.0 / 60.0
+		elapsed += dt
+		sample_acc += dt
+		if elapsed >= next_event:
+			_scenario_events(main, elapsed)
+			next_event += 10.0
+		if sample_acc >= 1.0:
+			sample_acc = 0.0
+			_sample(main, elapsed)
+
+	_print_report(main, elapsed)
+	quit(0)
+
+func _apply_scenario(main: Node) -> void:
+	# place king target to finish by default
+	if main.king == null: return
+	var start: Vector2 = main.king.global_position
+	var target: Vector2 = main.map.grid_to_world(main.map.finish_cell) + Vector2(main.tile_size/2.0, main.tile_size/2.0)
+	match scenario:
+		"escort":
+			main.king.set_target(target)
+			if main.has_method("record_world_event"):
+				main.record_world_event("set_target", {"x": target.x, "y": target.y, "source": "sim"})
+		"idle":
+			main.king.clear_target()
+			if main.has_method("record_world_event"):
+				main.record_world_event("clear_target", {"source": "sim"})
+		"combat":
+			main.king.clear_target()
+			if main.has_method("record_world_event"):
+				main.record_world_event("clear_target", {"source": "sim"})
+			# spawn some rats near king
+			for i in range(4):
+				main._spawn_enemy(0, start + Vector2(120 + i*20, 20*i))
+		"mixed":
+			main.king.set_target(target)
+			if main.has_method("record_world_event"):
+				main.record_world_event("set_target", {"x": target.x, "y": target.y, "source": "sim"})
+			for i in range(3):
+				main._spawn_enemy(0, start + Vector2(160 + i*30, -40 + 30*i))
+		_:
+			main.king.set_target(target)
+			if main.has_method("record_world_event"):
+				main.record_world_event("set_target", {"x": target.x, "y": target.y, "source": "sim"})
+
+func _scenario_events(main: Node, elapsed: float) -> void:
+	if not is_instance_valid(main): return
+	# periodic stimuli to observe reactions
+	if scenario in ["escort", "mixed"]:
+		if int(elapsed) % 20 == 0:
+			# place food near king
+			var p: Vector2 = main.king.global_position + Vector2(40, 0)
+			main._place_stimulus_at(p, 1)
+	if scenario == "combat":
+		if int(elapsed) % 15 == 0:
+			for i in range(2):
+				main._spawn_enemy(0, main.king.global_position + Vector2(180, -30 + i*60))
+
+func _sample(main: Node, elapsed: float) -> void:
+	_samples += 1
+	var goblins: Array = main.get_goblins() if main.has_method("get_goblins") else []
+	var g_states := {}
+	for g in goblins:
+		if not is_instance_valid(g): continue
+		var st_name := "?"
+		if "state" in g:
+			st_name = str(g.state)
+		_state_counts[st_name] = int(_state_counts.get(st_name, 0)) + 1
+		g_states[st_name] = int(g_states.get(st_name, 0)) + 1
+		var a := st_name
+		_action_counts[a] = int(_action_counts.get(a, 0)) + 1
+	var enemies: Array = main.get_enemies() if main.has_method("get_enemies") else []
+	var e_states := {}
+	for e in enemies:
+		if not is_instance_valid(e): continue
+		var es := str(e.state) if "state" in e else "?"
+		_enemy_state_counts[es] = int(_enemy_state_counts.get(es, 0)) + 1
+		e_states[es] = int(e_states.get(es, 0)) + 1
+	_timeline.append({"t": snappedf(elapsed, 0.1), "g": g_states, "e": e_states, "g_alive": goblins.size(), "e_alive": enemies.size()})
+
+func _print_report(main: Node, elapsed: float) -> void:
+	print("[SIM] done elapsed=%.1f samples=%d" % [elapsed, _samples])
+	print("[SIM] goblins_alive=%d enemies_alive=%d gold=%d phase=%s" % [
+		main.get_goblins().size(), main.get_enemies().size(), main.gold, str(main.phase)
+	])
+	print("[SIM] goblin_state_samples:")
+	for k in _state_counts.keys():
+		print("  %s: %d" % [str(k), int(_state_counts[k])])
+	print("[SIM] enemy_state_samples:")
+	for k in _enemy_state_counts.keys():
+		print("  %s: %d" % [str(k), int(_enemy_state_counts[k])])
+	print("[SIM] counters:")
+	if "sim_stats" in main:
+		for k in main.sim_stats.keys():
+			print("  %s: %s" % [str(k), str(main.sim_stats[k])])
+	print("[SIM] goblin_snapshot:")
+	var goblin_rows: Array = []
+	for g in main.get_goblins():
+		if not is_instance_valid(g): continue
+		print("  %s lvl=%d hp=%d/%d motiv=%.0f gold=%d state=%s" % [
+			str(g.goblin_name), int(g.level), int(g.hp), int(g.max_hp), float(g.carry_motivation), int(g.personal_gold), str(g.state)
+		])
+		goblin_rows.append({
+			"name": str(g.goblin_name),
+			"level": int(g.level),
+			"hp": int(g.hp),
+			"max_hp": int(g.max_hp),
+			"motivation": float(g.carry_motivation),
+			"personal_gold": int(g.personal_gold),
+			"state": str(g.state),
+		})
+	var decisions: Array = []
+	if "decision_log" in main:
+		for d in main.decision_log:
+			decisions.append(d)
+		# keep payload reasonable
+		if decisions.size() > 1500:
+			decisions = decisions.slice(decisions.size()-1500, decisions.size())
+	var world_events: Array = []
+	if "world_event_log" in main:
+		for we in main.world_event_log:
+			world_events.append(we)
+	var config := {
+		"sim_seconds": sim_seconds,
+		"scenario": scenario,
+		"seed": sim_seed,
+		"engine": "godot4",
+		"build": "mvp",
+	}
+	if main.has_method("get_ai_config"):
+		config["world"] = main.get_ai_config()
+	var payload := {
+		"scenario": scenario,
+		"seed": sim_seed,
+		"seconds": elapsed,
+		"goblins_alive": main.get_goblins().size(),
+		"enemies_alive": main.get_enemies().size(),
+		"gold": int(main.gold),
+		"phase": str(main.phase),
+		"counters": main.sim_stats if "sim_stats" in main else {},
+		"state_samples": {"goblin": _state_counts, "enemy": _enemy_state_counts},
+		"goblins": goblin_rows,
+		"decisions": decisions,
+		"timeline": _timeline,
+		"world_events": world_events,
+		"config": config,
+	}
+	print("[SIM_JSON] " + JSON.stringify(payload))
