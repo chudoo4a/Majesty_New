@@ -528,6 +528,30 @@ func _test_flee_escort_and_party() -> void:
 	_assert(g._should_escort_king() == false, "no escort without king target")
 	g.free()
 	king.free()
+	# Мотивация камня: обычный ресурс, не доминирует и угасает с запасом/переноской
+	var stone := Node2D.new()
+	stone.global_position = Vector2(50, 0)
+	var gs = G.new()
+	gs.alive = true
+	gs.goblin_type = gs.GoblinType.PEON
+	gs._apply_type_base_stats()
+	gs._recalc_stats()
+	gs.global_position = Vector2.ZERO
+	gs.king = K.new()
+	gs.king.has_target = false
+	gs.stones = 0
+	var s0: float = gs._stone_motivation(stone, 0.0)
+	_assert(s0 <= 0.50 and s0 > 0.2, "stone motivation is moderate at zero stones")
+	gs.stones = 4
+	var s4: float = gs._stone_motivation(stone, 0.0)
+	_assert(s4 < s0, "stone motivation drops when already carrying stones")
+	gs.stones = 0
+	var sc: float = gs._stone_motivation(stone, 0.5)
+	_assert(sc < s0, "stone motivation drops when carry drive is high")
+	gs.stones = 5
+	_assert(gs._stone_motivation(stone, 0.0) == 0.0, "no stone motivation at cap 5")
+	gs.free()
+	stone.free()
 
 
 func _test_all_scripts_load() -> void:

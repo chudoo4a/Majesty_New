@@ -850,6 +850,7 @@ func _decide() -> void:
 	var motiv: float = clampf(carry_motivation / 100.0, 0.0, 1.0)
 	var drum_inf: float = _stimulus_influence("drum")
 	var whip_inf: float = _stimulus_influence("whip")
+	var carry_drive_now: float = motiv * 1.0 + drum_inf * 0.6 + whip_inf * 0.8
 	var gold_node: Node2D = _find_nearest_stimulus("gold")
 	var gold_inf: float = 0.0
 	if gold_node != null:
@@ -881,7 +882,7 @@ func _decide() -> void:
 			best_score = carry_score
 			best_action = "carry"
 
-	# --- Pick up stone if not scared by enemies ---
+	# --- Pick up stone if not scared by enemies (обычный ресурс, не главная цель) ---
 	var stone_node: Node2D = _find_nearest_stimulus("stone")
 	if stone_node != null and stones < 5:
 		var near_enemy: Node2D = _find_nearest_enemy()
@@ -890,10 +891,9 @@ func _decide() -> void:
 			var de: float = global_position.distance_to(near_enemy.global_position)
 			scared = de < 90.0 and float(hp) / float(max_hp) < 0.5
 		if not scared:
-			var dstone: float = global_position.distance_to(stone_node.global_position)
-			var stone_score: float = (1.0 - clampf(dstone / 350.0, 0.0, 1.0)) * 0.55
+			var stone_score: float = _stone_motivation(stone_node, carry_drive_now)
 			if policy_pref == "stone":
-				stone_score += 0.20
+				stone_score += 0.12
 			candidates.append({"action":"stone","score":stone_score,"reason":"gather_stone"})
 			if stone_score > best_score:
 				best_score = stone_score
@@ -925,7 +925,6 @@ func _decide() -> void:
 			_gather_target = food_node
 
 	# --- GOLD activities ---
-	var carry_drive_now: float = motiv * 1.0 + drum_inf * 0.6 + whip_inf * 0.8
 	if gold_node != null:
 		var score_gold2: float = gold_inf * (0.9 if carry_drive_now < 0.2 else 0.15)
 		if goblin_type == GoblinType.WARRIOR:
@@ -2093,6 +2092,28 @@ func _ambition() -> float:
 func _bravado() -> float:
 	var stat_bonus: float = float(maxi(0, strength + agility + armor - 7))
 	return clampf(0.08 * float(level - 1) + 0.04 * stat_bonus, 0.0, 1.0)
+
+func _stone_motivation(stone_node: Node2D, carry_drive: float = 0.0) -> float:
+	if stone_node == null or not is_instance_valid(stone_node):
+		return 0.0
+	var s_n: int = clampi(stones, 0, 5)
+	if s_n >= 5:
+		return 0.0
+	var d: float = global_position.distance_to(stone_node.global_position)
+	var proximity: float = 1.0 - clampf(d / 500.0, 0.0, 1.0)
+	var need: float = 1.0 - float(s_n) / 5.0
+	var score: float = proximity * (0.18 + 0.22 * need)
+	if not _free_for_self():
+		score *= 0.25
+	if carry_drive > 0.35:
+		score *= 0.35
+	if goblin_type == GoblinType.GATHERER:
+		score *= 1.25
+	elif goblin_type == GoblinType.WARRIOR or goblin_type == GoblinType.ARCHER:
+		score *= 0.75
+	if personality == "greedy":
+		score *= 0.8
+	return clampf(score, 0.0, 0.50)
 
 func _free_for_self() -> bool:
 	if state in [State.CARRYING, State.FLEEING, State.HEALING, State.ATTACKING, State.GUARDING]:
