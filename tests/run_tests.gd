@@ -903,6 +903,8 @@ func _test_analyst_p0_fixes() -> void:
 	# 1) needs-слой всегда даёт хотя бы одну альтернативу (wander + idle)
 	var def_res: Dictionary = PT.evaluate_ctx({"hp_ratio": 0.9})
 	_assert(def_res.get("action", "") == "wander" and (def_res.get("alternatives", []) as Array).size() > 0, "P0 fix: default wander has alternatives")
+	var low_hp_res: Dictionary = PT.evaluate_ctx({"hp_ratio": 0.2})
+	_assert((low_hp_res.get("alternatives", []) as Array).size() > 0, "P0 fix: safety leaf has alternatives")
 	# 2) Воин в needs-слое решается на атаку при ratio >= 0.7, не-воин — нет
 	var atk_ctx: Dictionary = {"hp_ratio": 0.9, "enemy_power_ratio": 0.75, "nearest_enemy_dist": 150.0, "goblin_type": 2, "drives": {"bravado": 0.2}}
 	_assert(PT.evaluate_ctx(atk_ctx).get("action", "") == "attack", "P0 fix: warrior attacks at ratio 0.75 in policy needs")
@@ -925,6 +927,16 @@ func _test_analyst_p0_fixes() -> void:
 	_assert(g._find_nearest_stimulus("gold") == s, "P0 fix: reachable stimulus is found")
 	g._unreachable_stimuli[int(s.get_instance_id())] = 5.0
 	_assert(g._find_nearest_stimulus("gold") == null, "P0 fix: blacklisted stimulus skipped")
+	# 3b) Кулдаун после выхода из побега/лечения не даёт циклиться по HP
+	g.hp = 10
+	g.max_hp = 100
+	g.personality = "normal"
+	g._morale = 1.0
+	g._burst_damage = 0.0
+	g._flee_exit_cooldown = 8.0
+	_assert(g._should_flee() == false, "P0 fix: flee exit cooldown suppresses HP-based flee cycle")
+	g._flee_exit_cooldown = 0.0
+	_assert(g._should_flee() == true, "P0 fix: low HP flees again after cooldown")
 	# 4) Убийца получает личное золото за убийство (экономика талантов)
 	var m = load("res://scripts/main.gd").new()
 	var enemy = load("res://scripts/enemy.gd").new()

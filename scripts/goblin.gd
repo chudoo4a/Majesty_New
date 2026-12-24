@@ -60,6 +60,7 @@ var _burst_timer: float = 0.0
 var _safe_timer: float = 0.0
 var _flee_replan_needed: bool = true
 var _flee_replan_cd: float = 0.0
+var _flee_exit_cooldown: float = 0.0
 var _engage_lock_cd: float = 0.0
 var _flee_check_cd: float = 0.0
 const AGGRO_SEE_RADIUS := 240.0
@@ -596,6 +597,8 @@ func _maybe_pick_talent() -> bool:
 	personal_gold -= cost
 	talent_branch = branch
 	talents.append(str(t["id"]))
+	if next_index >= 1 and world != null and world.has_method("inc_stat"):
+		world.inc_stat("talent_tier_2_picked")
 	var old_max: int = max_hp
 	_recalc_stats()
 	hp = mini(max_hp, hp + maxi(0, max_hp - old_max))
@@ -855,10 +858,11 @@ func _update_healing(delta: float) -> void:
 			if _is_escape_complete():
 				hp = mini(max_hp, hp + maxi(1, int(ceil(max_hp * 0.06))))
 				gain_exp(1) # small exp for recovering/practicing survival
-			if float(hp) / float(maxi(1, max_hp)) >= HEAL_EXIT_HP and _is_escape_complete():
+			if float(hp) / float(maxi(1, max_hp)) >= HEAL_EXIT_HP and (_is_escape_complete() or not _has_enemy_within_threat_margin()):
 				_log("HEAL_DONE hp=%d/%d" % [hp, max_hp])
 				state = State.WANDER
 				_engage_lock_cd = ENGAGE_LOCK_TIME
+				_flee_exit_cooldown = 8.0
 				_pick_wander_target(true)
 
 func _update_carry_motivation(delta: float) -> void:
@@ -925,8 +929,9 @@ func _decide() -> void:
 		return
 	if state == State.HEALING:
 		# only exit healing when safe and recovered enough
-		if float(hp) / float(maxi(1, max_hp)) >= HEAL_EXIT_HP and _is_escape_complete():
+		if float(hp) / float(maxi(1, max_hp)) >= HEAL_EXIT_HP and (_is_escape_complete() or not _has_enemy_within_threat_margin()):
 			state = State.WANDER
+			_flee_exit_cooldown = 8.0
 			_pick_wander_target(true)
 		return
 	if _should_flee():
@@ -1177,6 +1182,8 @@ func _decide() -> void:
 		if not _free_for_self() and dexp > 120.0:
 			explore_score *= 0.1
 		explore_score += float(drives.get("greed", 0.0)) * 0.15 + float(drives.get("bravado", 0.0)) * 0.10 + (1.0 - float(drives.get("fear", 0.0))) * 0.05
+		if _roam_timer > 0.0 and dexp < 400.0:
+			explore_score *= 1.5
 		if policy_pref == "explore":
 			explore_score += 0.25
 		candidates.append({"action":"explore","score":explore_score,"reason":"explore_reward"})
@@ -1528,6 +1535,8 @@ func _start_carry() -> void:
 func _start_flee() -> void:
 	if not alive or hp <= 0:
 		return
+	if _flee_exit_cooldown > 0.0 and world != null and world.has_method("inc_stat"):
+		world.inc_stat("flee_reenter_count")
 	_record_action_history("flee")
 	_cancel_roam()
 	_clear_intents()
@@ -1608,15 +1617,18 @@ func _act(delta: float) -> void:
 		State.FLEEING:
 			_do_flee(delta)
 		State.HEALING:
-			# stand and heal; if danger comes back flee again
+			# stand and heal; if danger comes back flee again (не чаще кулдауна и только при реальной угрозе)
 			_flee_check_cd -= delta
 			if _flee_check_cd <= 0.0:
 				_flee_check_cd = 0.25
-				if not _is_escape_complete():
-					_start_flee()
-					return
-			if float(hp) / float(maxi(1, max_hp)) >= HEAL_EXIT_HP and _is_escape_complete():
+				if not _is_escape_complete() and _flee_exit_cooldown <= 0.0:
+					var hp_r_act: float = float(hp) / float(maxi(1, max_hp))
+					if _has_enemy_within_threat_margin() or hp_r_act < 0.50:
+						_start_flee()
+						return
+			if float(hp) / float(maxi(1, max_hp)) >= HEAL_EXIT_HP and (_is_escape_complete() or not _has_enemy_within_threat_margin()):
 				state = State.WANDER
+				_flee_exit_cooldown = 8.0
 				_pick_wander_target(true)
 
 func _follow_carry_slot() -> void:
@@ -2194,6 +2206,7 @@ func _tick_combat_timers(delta: float) -> void:
 	_engage_lock_cd = maxf(0.0, _engage_lock_cd - delta)
 	_flee_replan_cd = maxf(0.0, _flee_replan_cd - delta)
 	_flee_check_cd = maxf(0.0, _flee_check_cd - delta)
+	_flee_exit_cooldown = maxf(0.0, _flee_exit_cooldown - delta)
 	_attack_commit_cd = maxf(0.0, _attack_commit_cd - delta)
 	_roam_cd = maxf(0.0, _roam_cd - delta)
 	_showoff_cd = maxf(0.0, _showoff_cd - delta)
@@ -2248,10 +2261,13 @@ func _should_flee() -> bool:
 		flee_hp -= 0.08
 		morale_flee -= 0.08
 	elif personality == "coward":
-		flee_hp += 0.10
+		flee_hp += 0.05
 		morale_flee += 0.10
 	if _has_talent("siege_unbreakable") and hp_ratio > 0.20 and state == State.ATTACKING and _attack_target != null and is_instance_valid(_attack_target) and not ("enemy_type" in _attack_target):
 		return false
+	if _flee_exit_cooldown > 0.0:
+		# После выхода из побега/лечения не циклюем побег по HP; только реальный burst или паника.
+		return _burst_damage >= float(max_hp) * FLEE_BURST_RATIO or _morale <= morale_flee
 	# В опасности для короля гоблины держатся смелее: игнорируют мораль/бурст,
 	# а бегут только при действительно низком HP.
 	if _king_in_danger() and hp_ratio > 0.20:
@@ -2276,6 +2292,17 @@ func _is_enemy_returning(e: Node) -> bool:
 	if not ("state" in e):
 		return false
 	return int(e.state) == 7 # RETURN_HOME
+
+func _has_enemy_within_threat_margin() -> bool:
+	if world == null or not world.has_method("get_enemies"):
+		return false
+	for e: Variant in world.get_enemies():
+		if not is_instance_valid(e):
+			continue
+		if global_position.distance_to(e.global_position) <= _danger_radius(e) + SAFE_EXTRA_MARGIN:
+			return true
+	return false
+
 
 func _is_escape_complete() -> bool:
 	if world == null or not world.has_method("get_enemies"):
@@ -2367,6 +2394,7 @@ func _do_flee(delta: float) -> void:
 		_flee_check_cd = 0.25
 		_engage_lock_cd = ENGAGE_LOCK_TIME
 		_burst_damage = 0.0
+		_flee_exit_cooldown = 8.0
 		_log("HEAL_START hp=%d/%d" % [hp, max_hp])
 		return
 	# if arrived but still not safe, force replan next frame

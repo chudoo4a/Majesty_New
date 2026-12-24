@@ -8,6 +8,8 @@ class_name PolicyTree
 
 static func _leaf(action: String, path: String, node_id: String, node_type: String, reason: String,
 		weight: float = 1.0, confidence: float = 1.0, alternatives: Array = [], trace: Array = []) -> Dictionary:
+	if alternatives.is_empty():
+		alternatives = [{"action": "wander", "weight": 0.20}]
 	return {
 		"action": action,
 		"path": path,
@@ -199,16 +201,16 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 		"idle": "Устал и ждёт удобного момента",
 	}
 	if carry_need > 0.3 and motivation > 0.4:
-		scores["carry"] = 0.35 + 0.25 * carry_need + 0.25 * motivation + d_loyalty * 0.10 + d_pack * 0.05
+		scores["carry"] = 0.35 + 0.25 * carry_need + 0.25 * motivation + d_loyalty * 0.05 + d_pack * 0.05
 	if has_lair_bounty and enemy_power_ratio >= 0.9:
 		scores["attack_lair"] = 0.65 + 0.15 * minf(enemy_power_ratio, 2.0) + d_greed * 0.10 + d_bravado * 0.10
 	var goblin_type_ctx: int = int(ctx.get("goblin_type", -1))
 	var is_warrior_ctx: bool = goblin_type_ctx == 2
 	var attack_threshold: float = 0.7 if is_warrior_ctx else 0.9
 	if enemy_power_ratio >= attack_threshold and nearest_enemy_dist < 300.0:
-		var attack_sc: float = 0.35 + 0.15 * minf(enemy_power_ratio, 2.0) + 0.10 * (1.0 - nearest_enemy_dist / 300.0) + d_bravado * 0.15 + d_pack * 0.05
+		var attack_sc: float = 0.35 + 0.15 * minf(enemy_power_ratio, 2.0) + 0.10 * (1.0 - nearest_enemy_dist / 300.0) + d_bravado * 0.20 + d_pack * 0.05
 		if is_warrior_ctx:
-			attack_sc *= 1.4
+			attack_sc *= 1.6
 		scores["attack"] = attack_sc
 	if motivation < 0.25 and food_dist < 250.0:
 		scores["eat_food"] = (1.0 - motivation) * 0.5 + (1.0 - food_dist / 250.0) * 0.4 + 0.1 + d_hunger * 0.15 + d_fatigue * 0.10
@@ -236,7 +238,7 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 	alts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.get("weight", 0.0)) > float(b.get("weight", 0.0)))
 	if alts.size() > 3:
 		alts = alts.slice(0, 3)
-	var second: float = maxf(0.12, float(alts[0].get("weight", 0.12))) if alts.size() > 0 else 0.12
+	var second: float = float(alts[0].get("weight", idle_base)) if alts.size() > 0 else idle_base
 	var confidence: float = clampf(best_score / maxf(best_score + second, 0.001), 0.0, 1.0)
 	trace.append(_tr("needs", "needs", best_action))
 	return _leaf(best_action, "needs → %s" % best_action,

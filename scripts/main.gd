@@ -184,6 +184,8 @@ var sim_stats := {
 	"lair_social_event": 0,
 	"enemy_cascade_retreat": 0,
 	"kill_gold_earned": 0,
+	"flee_reenter_count": 0,
+	"talent_tier_2_picked": 0,
 	"camp_formed": 0,
 	"camp_broken": 0,
 	"camp_tent_heal": 0,
@@ -1600,7 +1602,7 @@ func on_enemy_died(e: Node, killer: Node = null) -> void:
 		# Личная доля убийцы: даже без игрока гоблин получает немного личного золота
 		# (копит на таланты, видно в инспекторе и телеметрии).
 		if killer != null and is_instance_valid(killer) and killer.has_method("receive_bounty_reward"):
-			var kill_gold: int = maxi(1, int(ceil(float(drop_amount) * 0.25)))
+			var kill_gold: int = maxi(1, int(ceil(float(drop_amount) * 0.35)))
 			killer.receive_bounty_reward(kill_gold, 0, "kill")
 			inc_stat("kill_gold_earned", kill_gold)
 	# Attack bounty reward goes to killer
