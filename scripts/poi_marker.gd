@@ -4,7 +4,19 @@ class_name PoiMarker
 
 @export var poi_type: String = "rat_nest" # rat_nest, brute_den, bandit_camp
 
+const LAIR_TEXTURES := {
+	"rat_nest": preload("res://assets/textures/lairs/lair_rat_nest.png"),
+	"bandit_camp": preload("res://assets/textures/lairs/lair_bandit_camp.png"),
+	"brute_den": preload("res://assets/textures/lairs/lair_brute_den.png"),
+	"destroyed": preload("res://assets/textures/lairs/lair_destroyed.png"),
+}
+
 func _draw() -> void:
+	if LAIR_TEXTURES.has(poi_type):
+		var tex: Texture2D = LAIR_TEXTURES[poi_type]
+		if tex != null:
+			draw_texture_rect(tex, Rect2(-44, -56, 88, 88), false)
+			return
 	match poi_type:
 		"rat_nest":
 			draw_circle(Vector2(0, 0), 14, Color(0.35, 0.28, 0.2, 0.9))

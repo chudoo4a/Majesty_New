@@ -44,11 +44,16 @@ const BIOME_TEX_V2 := {
 	"rocky_ridge": preload("res://assets/textures/biomes/rocky_ridge_v2.png"),
 	"old_road": preload("res://assets/textures/biomes/old_road_v2.png"),
 }
+const ROCK_TEX_V1 := preload("res://assets/textures/biomes/rock_cliff_v1.png")
+const ROCK_TEX_V2 := preload("res://assets/textures/biomes/rock_cliff_v2.png")
 var _biome_tex_set: Dictionary = {}
+var _rock_tex: Texture2D = null
 
 func _pick_biome_texture_set() -> void:
 	# Один вариант текстур на карту (v1/v2), чтобы не было стыков разных паттернов.
-	_biome_tex_set = BIOME_TEX_V2 if (int(map_seed) % 2 == 1) else BIOME_TEX_V1
+	var use_v2: bool = int(map_seed) % 2 == 1
+	_biome_tex_set = BIOME_TEX_V2 if use_v2 else BIOME_TEX_V1
+	_rock_tex = ROCK_TEX_V2 if use_v2 else ROCK_TEX_V1
 
 func _get_biome_texture(biome: String) -> Texture2D:
 	if _biome_tex_set.is_empty():
@@ -377,8 +382,17 @@ func _draw() -> void:
 		for x in range(x_start, x_end):
 			var rect := Rect2(x * tile_size, y * tile_size, tile_size, tile_size)
 			if grid[y][x] == 1:
-				draw_rect(rect, WALL_COLOR)
-				draw_rect(Rect2(x * tile_size, y * tile_size, tile_size, 4), WALL_TOP_COLOR)
+				if _rock_tex == null:
+					_pick_biome_texture_set()
+				if _rock_tex != null:
+					var rw: int = _rock_tex.get_width()
+					var rh: int = _rock_tex.get_height()
+					var rsrc := Rect2((x * tile_size) % rw, (y * tile_size) % rh, tile_size, tile_size)
+					draw_texture_rect_region(_rock_tex, rect, rsrc)
+					draw_rect(Rect2(x * tile_size, y * tile_size, tile_size, 4), Color(0.82, 0.78, 0.70, 0.16))
+				else:
+					draw_rect(rect, WALL_COLOR)
+					draw_rect(Rect2(x * tile_size, y * tile_size, tile_size, 4), WALL_TOP_COLOR)
 			else:
 				var biome := str(biome_grid[y][x]) if biome_grid.size() > y else "meadow"
 				var tex: Texture2D = _get_biome_texture(biome)

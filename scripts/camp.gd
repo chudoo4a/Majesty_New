@@ -269,6 +269,9 @@ func _log_event(event: String, meta: Dictionary) -> void:
 		world.record_world_event(event, meta)
 
 
+const TENT_TEX := preload("res://assets/textures/props/camp_tent.png")
+const PILE_TEX := preload("res://assets/textures/props/camp_pile.png")
+
 func _draw() -> void:
 	var dbg: bool = bool(world.debug_draw) if world != null and ("debug_draw" in world) else false
 	if dbg:
@@ -278,17 +281,24 @@ func _draw() -> void:
 	for t: Vector2 in tents:
 		var local_t: Vector2 = to_local(t)
 		draw_circle(local_t, float(CONFIG["tent_radius"]), Color(0.25, 0.65, 0.75, 0.06))
-		draw_colored_polygon(PackedVector2Array([
-			local_t + Vector2(-12, 8), local_t + Vector2(0, -10), local_t + Vector2(12, 8)
-		]), Color(0.72, 0.62, 0.42, 0.95))
-		draw_line(local_t + Vector2(-12, 8), local_t + Vector2(12, 8), Color(0.35, 0.25, 0.18, 0.9), 2.0)
+		if TENT_TEX != null:
+			draw_texture_rect(TENT_TEX, Rect2(local_t.x - 24, local_t.y - 34, 48, 48), false)
+		else:
+			draw_colored_polygon(PackedVector2Array([
+				local_t + Vector2(-12, 8), local_t + Vector2(0, -10), local_t + Vector2(12, 8)
+			]), Color(0.72, 0.62, 0.42, 0.95))
+			draw_line(local_t + Vector2(-12, 8), local_t + Vector2(12, 8), Color(0.35, 0.25, 0.18, 0.9), 2.0)
 	for p: Dictionary in piles:
 		var lv: int = int(p.get("level", 0))
 		if lv <= 0:
 			continue
 		var lp: Vector2 = to_local(p["pos"])
-		draw_circle(lp, 7.0 + float(lv) * 2.0, Color(0.35, 0.28, 0.20, 0.9))
-		draw_circle(lp + Vector2(2, -2), 3.0, Color(0.48, 0.40, 0.28, 0.9))
+		if PILE_TEX != null:
+			var ps: float = 30.0 + float(lv) * 7.0
+			draw_texture_rect(PILE_TEX, Rect2(lp.x - ps * 0.5, lp.y - ps * 0.72, ps, ps), false)
+		else:
+			draw_circle(lp, 7.0 + float(lv) * 2.0, Color(0.35, 0.28, 0.20, 0.9))
+			draw_circle(lp + Vector2(2, -2), 3.0, Color(0.48, 0.40, 0.28, 0.9))
 		if f != null:
 			draw_string(f, lp + Vector2(-8, -13 - float(lv) * 2.0), "Мусор L%d" % lv, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.9, 0.8, 0.6, 0.9))
 	if f != null:

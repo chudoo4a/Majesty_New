@@ -368,12 +368,13 @@ func _draw() -> void:
 		return
 	var w: float = 34.0
 	var hp_ratio: float = clampf(float(hp) / float(maxi(1, max_hp)), 0.0, 1.0)
-	draw_rect(Rect2(-w / 2.0, -24.0, w, 4.0), Color(0.1, 0.08, 0.08, 0.85))
-	draw_rect(Rect2(-w / 2.0, -24.0, w * hp_ratio, 4.0), Color(0.85, 0.25, 0.2, 0.95))
+	var bar_y: float = -62.0
+	draw_rect(Rect2(-w / 2.0, bar_y, w, 4.0), Color(0.1, 0.08, 0.08, 0.85))
+	draw_rect(Rect2(-w / 2.0, bar_y, w * hp_ratio, 4.0), Color(0.85, 0.25, 0.2, 0.95))
 	var f := ThemeDB.fallback_font
 	if f != null:
 		var bound_txt := "%s %d/%d" % [lair_name_ru, get_bound_count(), effective_bound_cap()]
-		draw_string(f, Vector2(-36.0, -29.0), bound_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.92, 0.75, 0.9))
+		draw_string(f, Vector2(-36.0, bar_y - 5.0), bound_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.92, 0.75, 0.9))
 	var dbg: bool = bool(world.debug_draw) if world != null and ("debug_draw" in world) else false
 	if dbg:
 		var scale_f: float = maxf(1.0, float(map.map_width) / 64.0) if map != null and ("map_width" in map) else 1.0
