@@ -7,8 +7,8 @@ class_name MapGenerator
 
 signal map_generated
 
-@export var map_width: int = 64
-@export var map_height: int = 48
+@export var map_width: int = 112
+@export var map_height: int = 84
 @export var tile_size: int = 32
 @export var wall_chance: float = 0.42
 @export var smooth_steps: int = 4
@@ -19,7 +19,7 @@ var grid: Array = [] # 2D: 0 = floor, 1 = wall
 var biome_grid: Array = [] # 2D: String biome id
 var astar: AStarGrid2D
 var start_cell: Vector2i = Vector2i(2, 2)
-var finish_cell: Vector2i = Vector2i(61, 45)
+var finish_cell: Vector2i = Vector2i(109, 81)
 var debug_draw: bool = true
 
 const FLOOR_COLOR := Color(0.36, 0.45, 0.28)
@@ -249,12 +249,14 @@ func _generate_biomes() -> void:
 	side = find_nearest_walkable(side)
 	if side.x >= 0:
 		_paint_road_corridor(mid, side, 1, rng)
+	# Больше площади — пропорционально больше биомных пятен.
+	var biome_scale: float = maxf(1.0, float(map_width) / 64.0)
 	# dark forest blobs
-	_paint_blob_biome(rng, "dark_forest", rng.randi_range(4, 7), 3, 6)
+	_paint_blob_biome(rng, "dark_forest", maxi(1, int(round(rng.randi_range(4, 7) * biome_scale))), 3, 6)
 	# rocky ridge blobs
-	_paint_blob_biome(rng, "rocky_ridge", rng.randi_range(3, 5), 2, 5)
+	_paint_blob_biome(rng, "rocky_ridge", maxi(1, int(round(rng.randi_range(3, 5) * biome_scale))), 2, 5)
 	# bog patches
-	_paint_blob_biome(rng, "bog", rng.randi_range(3, 6), 2, 4)
+	_paint_blob_biome(rng, "bog", maxi(1, int(round(rng.randi_range(3, 6) * biome_scale))), 2, 4)
 	# keep start/finish clear and readable
 	_paint_circle_biome(start_cell, 4, "meadow")
 	_paint_circle_biome(finish_cell, 3, "old_road")
@@ -333,9 +335,20 @@ func get_random_walkable_in_biome(rng: RandomNumberGenerator, biome: String, att
 	return Vector2.ZERO
 
 func _draw() -> void:
-	# Draw tiles
-	for y in range(map_height):
-		for x in range(map_width):
+	# Рисуем только клетки в видимой области камеры (важно для больших карт).
+	var vis_rect := Rect2(0.0, 0.0, float(map_width * tile_size), float(map_height * tile_size))
+	var vp := get_viewport()
+	if vp != null:
+		var inv: Transform2D = vp.get_canvas_transform().affine_inverse()
+		var p0: Vector2 = inv * Vector2.ZERO
+		var p1: Vector2 = inv * vp.get_visible_rect().size
+		vis_rect = Rect2(p0, p1 - p0).grow(float(tile_size) * 2.0)
+	var x_start: int = clampi(int(floor(vis_rect.position.x / float(tile_size))), 0, map_width - 1)
+	var x_end: int = clampi(int(ceil(vis_rect.end.x / float(tile_size))), 0, map_width)
+	var y_start: int = clampi(int(floor(vis_rect.position.y / float(tile_size))), 0, map_height - 1)
+	var y_end: int = clampi(int(ceil(vis_rect.end.y / float(tile_size))), 0, map_height)
+	for y in range(y_start, y_end):
+		for x in range(x_start, x_end):
 			var rect := Rect2(x * tile_size, y * tile_size, tile_size, tile_size)
 			if grid[y][x] == 1:
 				draw_rect(rect, WALL_COLOR)

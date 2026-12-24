@@ -16,9 +16,10 @@ const Stimulus = preload("res://scripts/stimulus.gd")
 const Enemy = preload("res://scripts/enemy.gd")
 const PoiMarker = preload("res://scripts/poi_marker.gd")
 
-@export var map_width: int = 64
-@export var map_height: int = 48
+@export var map_width: int = 112
+@export var map_height: int = 84
 @export var tile_size: int = 32
+@export var start_seed: int = 0 # 0 = случайный сид; ненулевой — детерминированная карта (для слепых прогонов)
 
 var map: MapGenerator
 var king: KingStretcher
@@ -209,6 +210,8 @@ func _setup_map() -> void:
 	map.map_width = map_width
 	map.map_height = map_height
 	map.tile_size = tile_size
+	if start_seed != 0:
+		map.map_seed = start_seed
 	add_child(map)
 	map.generate()
 	_spawn_stones()
@@ -336,13 +339,14 @@ func _spawn_goblin(type: Goblin.GoblinType, pos: Vector2) -> void:
 	sim_stats["goblin_spawned"] = int(sim_stats.get("goblin_spawned",0)) + 1
 	_log("spawn_goblin name=%s type=%s pos=%s" % [g.goblin_name, str(type), str(pos)])
 
-func _try_spawn_goblin_paid(type: Goblin.GoblinType) -> bool:
+func _try_spawn_goblin_paid(type: Goblin.GoblinType, at_pos: Vector2 = Vector2.INF) -> bool:
 	var cost: int = int(goblin_spawn_costs.get(type, 0))
 	if gold < cost:
 		_show_note("Не хватает золота: гоблин стоит %d зол." % cost)
 		return false
 	gold -= cost
-	_spawn_goblin(type, _mouse_world_snapped())
+	var spawn_pos: Vector2 = _mouse_world_snapped() if at_pos == Vector2.INF else _snap_world_pos(at_pos)
+	_spawn_goblin(type, spawn_pos)
 	record_world_event("goblin_hired", {"type": str(type), "cost": cost, "gold": gold})
 	_show_note("Нанят гоблин за %d зол." % cost)
 	_refresh_hud()
@@ -369,7 +373,7 @@ func _spawn_initial_enemies() -> void:
 	_clear_camp()
 	# Поселения распределены вдоль маршрута; на выросшей карте их становится больше
 	var types: Array[String] = ["rat_nest", "bandit_camp", "brute_den"]
-	var count: int = mini(9, 3 + int(round((_world_scale() - 1.0) * 3.0)))
+	var count: int = mini(12, 6 + int(round((_world_scale() - 1.0) * 6.0)))
 	for i in range(count):
 		var t: float = 0.24 + 0.62 * (float(i) / float(maxi(1, count - 1)))
 		var p: Vector2 = _find_poi_spot(t)
@@ -382,13 +386,24 @@ func _find_poi_spot(t: float) -> Vector2:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = map.map_seed + int(t * 1000)
 	var sc := _world_scale()
-	for _i in range(80):
+	var start_w: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size/2.0,tile_size/2.0)
+	var finish_w: Vector2 = map.grid_to_world(map.finish_cell) + Vector2(tile_size/2.0,tile_size/2.0)
+	for attempt in range(120):
 		var base: Vector2 = map.grid_to_world(map.start_cell).lerp(map.grid_to_world(map.finish_cell), t)
-		var off: Vector2 = Vector2(rng.randf_range(-260 * sc, 260 * sc), rng.randf_range(-260 * sc, 260 * sc))
+		var off: Vector2 = Vector2(rng.randf_range(-300 * sc, 300 * sc), rng.randf_range(-300 * sc, 300 * sc))
 		var pos: Vector2 = _snap_world_pos(base + off)
-		if pos.distance_to(map.grid_to_world(map.start_cell) + Vector2(tile_size/2.0,tile_size/2.0)) < 140 * sc:
+		if pos.distance_to(start_w) < 160 * sc:
 			continue
-		if pos.distance_to(map.grid_to_world(map.finish_cell) + Vector2(tile_size/2.0,tile_size/2.0)) < 140 * sc:
+		if pos.distance_to(finish_w) < 160 * sc:
+			continue
+		# Не ставим логова слишком близко друг к другу (смягчаем радиус к концу попыток).
+		var min_sep: float = (220.0 if attempt < 80 else 140.0) * sc
+		var too_close := false
+		for l: Variant in lairs:
+			if is_instance_valid(l) and pos.distance_to(l.global_position) < min_sep:
+				too_close = true
+				break
+		if too_close:
 			continue
 		return pos
 	return Vector2.ZERO
@@ -548,6 +563,8 @@ func _count_enemies() -> Array:
 func _center_camera_on_king() -> void:
 	if king:
 		camera.global_position = king.global_position
+		if map != null:
+			map.queue_redraw()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("set_target"):
@@ -559,8 +576,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.pressed:
 			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 				camera.zoom = (camera.zoom * 1.1).clamp(Vector2(0.4, 0.4), Vector2(3, 3))
+				if map != null: map.queue_redraw()
 			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 				camera.zoom = (camera.zoom / 1.1).clamp(Vector2(0.4, 0.4), Vector2(3, 3))
+				if map != null: map.queue_redraw()
 			elif mb.button_index == MOUSE_BUTTON_LEFT and mb.double_click:
 				var world_pos: Vector2 = get_global_mouse_position()
 				if phase == GamePhase.PLAYING and king != null and world_pos.distance_to(king.global_position) < 40.0:
@@ -689,7 +708,7 @@ func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> void
 	if gold < cost:
 		_show_note("Не хватает золота (%d)" % cost)
 		return
-	var snapped := _mouse_world_snapped()
+	var snapped := _snap_world_pos(world_pos)
 	var s: Stimulus = Stimulus.new()
 	s.stimulus_type = type
 	s.global_position = snapped
@@ -889,7 +908,7 @@ func _place_explore_reward_at(world_pos: Vector2) -> void:
 	if gold < cost:
 		_show_note("Не хватает золота (%d)" % cost)
 		return
-	var snapped := _mouse_world_snapped()
+	var snapped := _snap_world_pos(world_pos)
 	var s: Stimulus = Stimulus.new()
 	s.stimulus_type = type
 	s.global_position = snapped
@@ -940,7 +959,7 @@ func _regenerate() -> void:
 	_pressure_timer = 0.0
 	_distance_progress = 0.0
 	_last_king_pos = Vector2.ZERO
-	map.map_seed = randi()
+	map.map_seed = start_seed if start_seed != 0 else randi()
 	map.generate()
 	_spawn_stones()
 	var start_world: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
@@ -1207,6 +1226,8 @@ func _handle_camera_pan(delta: float) -> void:
 	if Input.is_key_pressed(KEY_D) or Input.is_action_pressed("ui_right"): dir.x += 1
 	if dir != Vector2.ZERO:
 		camera.global_position += dir.normalized() * speed * delta
+		if map != null:
+			map.queue_redraw()
 
 # --- API for goblins/enemies ---
 func get_stimuli(kind: String) -> Array:

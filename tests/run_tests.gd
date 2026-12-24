@@ -26,6 +26,7 @@ func _init() -> void:
 	_test_peon_sheet_asset()
 	_test_goblin_warrior_ai_assets()
 	_test_goblin_peon_ai_assets()
+	_test_map_and_blind_tools()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
 	_test_enemy_multipliers_survive_levelup()
@@ -342,6 +343,18 @@ func _test_goblin_peon_ai_assets() -> void:
 	g.state = g.State.HEALING
 	_assert(g._warrior_ai_desired_anim(false, false) == "rest", "peon AI rest mapping")
 	g.free()
+
+
+func _test_map_and_blind_tools() -> void:
+	var M = load("res://scripts/map_generator.gd")
+	var m = M.new()
+	_assert(m.map_width == 112, "default map width 112")
+	_assert(m.map_height == 84, "default map height 84")
+	_assert(m.finish_cell == Vector2i(109, 81), "default finish cell matches map size")
+	m.free()
+	var blind = load("res://tests/blind_playthrough.gd")
+	_assert(blind != null, "blind playthrough script loads")
+	_assert(FileAccess.file_exists("res://tests/blind_playthrough.gd"), "blind playthrough script exists")
 
 
 func _test_all_scripts_load() -> void:
