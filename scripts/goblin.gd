@@ -83,6 +83,13 @@ const HEAL_EXIT_HP := 0.65
 const SAFE_EXTRA_MARGIN := 25.0
 const CHASE_SAFE_RADIUS := 450.0
 const CARRY_DRAIN_PER_SEC := 7.5
+const FLEE_SPEED_MULT := 1.35
+const KING_ESCORT_SPEED_MULT := 1.35
+const KING_DANGER_RADIUS := 200.0
+const ESCORT_OFFSETS := [
+	Vector2(-70, -50), Vector2(70, -50), Vector2(-70, 50), Vector2(70, 50),
+	Vector2(0, -80), Vector2(0, 80), Vector2(-95, 0), Vector2(95, 0),
+]
 var _attack_commit_cd: float = 0.0
 var personal_gold: int = 0
 var personality: String = "normal" # brave/greedy/coward
@@ -334,7 +341,7 @@ func _sprite_action_row(is_moving: bool, is_attacking: bool) -> int:
 			return 6
 		State.HEALING:
 			return 7
-		State.WANDER, State.MOVE_TO_TARGET:
+		State.WANDER, State.MOVE_TO_TARGET, State.GUARDING:
 			return 1 if is_moving else 0
 		_:
 			return 0
@@ -770,8 +777,8 @@ func _decide() -> void:
 			_record_decision("detach", "no_target", 0.0, king, {"motivation": carry_motivation, "state_before": "CARRYING", "chain": "carry_end"})
 			_detach_from_king()
 			return
-		# King under attack => drop stretcher and defend (group-aware)
-		if "under_attack_timer" in king and king.under_attack_timer > 0.0:
+		# King under attack / in danger => drop stretcher and defend (group-aware)
+		if _king_in_danger():
 			var def_target: Node2D = _find_enemy_near_king()
 			if def_target != null:
 				var plan_def: Dictionary = _best_attack_plan(true)
@@ -790,8 +797,8 @@ func _decide() -> void:
 			_detach_from_king()
 		return
 
-	# Defend king when attacked (not carrying)
-	if "under_attack_timer" in king and king.under_attack_timer > 0.0:
+	# Defend king when attacked or enemies are close to him (not carrying)
+	if _king_in_danger():
 		var def_target2: Node2D = _find_enemy_near_king()
 		if def_target2 != null:
 			var plan_def2: Dictionary = _best_attack_plan(true)
@@ -826,6 +833,15 @@ func _decide() -> void:
 		state = State.WANDER
 		_engage_lock_cd = 0.5
 
+	# Короля несут к точке — остальные гоблины сбегаются вокруг и сопровождают его.
+	if _should_escort_king():
+		_record_action_history("escort")
+		if _last_logged_action != "escort":
+			_record_decision("escort", "king_moving", 0.5, king, {"carry_need": _carry_need_factor()})
+		if state != State.GUARDING or path.is_empty():
+			_start_escort_king()
+		return
+
 	var best_action: String = "wander"
 	var best_score: float = 0.12
 	var candidates: Array = [{"action":"wander","score":0.12,"reason":"default"}]
@@ -842,7 +858,7 @@ func _decide() -> void:
 
 	# cancel roam when king needs help
 	if king != null and is_instance_valid(king):
-		if ("under_attack_timer" in king and king.under_attack_timer > 0.0) or (king.has_target and king.has_free_slot() and carry_motivation > 5.0):
+		if _king_in_danger() or (king.has_target and king.has_free_slot() and carry_motivation > 5.0):
 			_cancel_roam()
 
 	# --- CARRY (only when destination/target is designated) ---
@@ -1247,6 +1263,46 @@ func _start_flee() -> void:
 	var p: Vector2 = _pick_flee_point()
 	_go_to(p)
 
+func _king_in_danger() -> bool:
+	if king == null or not is_instance_valid(king):
+		return false
+	if "under_attack_timer" in king and float(king.under_attack_timer) > 0.0:
+		return true
+	var e: Node2D = _find_enemy_near_king()
+	if e != null and is_instance_valid(e):
+		return king.global_position.distance_to(e.global_position) <= KING_DANGER_RADIUS
+	return false
+
+func _should_escort_king() -> bool:
+	if not alive or state in [State.FLEEING, State.HEALING, State.CARRYING, State.ATTACKING]:
+		return false
+	if king == null or not is_instance_valid(king):
+		return false
+	if not ("has_target" in king and king.has_target):
+		return false
+	if not king.has_method("can_move") or not king.can_move():
+		return false
+	return true
+
+func _escort_offset() -> Vector2:
+	return ESCORT_OFFSETS[int(get_instance_id()) % ESCORT_OFFSETS.size()]
+
+func _start_escort_king() -> void:
+	_cancel_roam()
+	_clear_intents()
+	state = State.GUARDING
+	_go_to(king.global_position + _escort_offset())
+
+func _update_escort(delta: float) -> void:
+	if not _should_escort_king():
+		state = State.WANDER
+		_pick_wander_target()
+		return
+	var target: Vector2 = king.global_position + _escort_offset()
+	if path.is_empty() or target_pos.distance_to(target) > 28.0 or _arrived_at_target():
+		_go_to(target)
+	_move_along_path(delta)
+
 func _act(delta: float) -> void:
 	match state:
 		State.CARRYING:
@@ -1257,7 +1313,9 @@ func _act(delta: float) -> void:
 				_wander_timer -= delta
 				if _wander_timer <= 0.0:
 					_pick_wander_target()
-		State.MOVE_TO_TARGET, State.GATHERING, State.GUARDING:
+		State.GUARDING:
+			_update_escort(delta)
+		State.MOVE_TO_TARGET, State.GATHERING:
 			_move_along_path(delta)
 			if _arrived_at_target():
 				_on_arrived()
@@ -1684,7 +1742,9 @@ func _move_along_path(delta: float) -> void:
 	if map != null and map.has_method("get_move_mult_at_world"):
 		biome_mult = map.get_move_mult_at_world(global_position)
 	var slow_m := slow_mult if slow_timer > 0.0 else 1.0
-	var step: float = move_speed * boost * biome_mult * slow_m * delta
+	var flee_m: float = FLEE_SPEED_MULT if state == State.FLEEING else 1.0
+	var escort_m: float = KING_ESCORT_SPEED_MULT if state == State.GUARDING else 1.0
+	var step: float = move_speed * boost * biome_mult * slow_m * flee_m * escort_m * delta
 	if dist <= step:
 		global_position = next
 		if to_next.length_squared() > 0.0001:
@@ -1840,6 +1900,10 @@ func _should_flee() -> bool:
 		morale_flee += 0.10
 	if _has_talent("siege_unbreakable") and hp_ratio > 0.20 and state == State.ATTACKING and _attack_target != null and is_instance_valid(_attack_target) and not ("enemy_type" in _attack_target):
 		return false
+	# В опасности для короля гоблины держатся смелее: игнорируют мораль/бурст,
+	# а бегут только при действительно низком HP.
+	if _king_in_danger() and hp_ratio > 0.20:
+		return hp_ratio < flee_hp * 0.7
 	return hp_ratio < flee_hp or _burst_damage >= float(max_hp) * FLEE_BURST_RATIO or _morale <= morale_flee
 
 func _danger_radius(e: Node) -> float:
@@ -2031,11 +2095,11 @@ func _bravado() -> float:
 	return clampf(0.08 * float(level - 1) + 0.04 * stat_bonus, 0.0, 1.0)
 
 func _free_for_self() -> bool:
-	if state in [State.CARRYING, State.FLEEING, State.HEALING, State.ATTACKING]:
+	if state in [State.CARRYING, State.FLEEING, State.HEALING, State.ATTACKING, State.GUARDING]:
 		return false
 	if king == null or not is_instance_valid(king):
 		return false
-	if "under_attack_timer" in king and king.under_attack_timer > 0.0:
+	if _king_in_danger():
 		return false
 	if king.has_target and king.has_free_slot() and carry_motivation > 5.0:
 		return false

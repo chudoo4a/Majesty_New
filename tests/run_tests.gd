@@ -30,6 +30,7 @@ func _init() -> void:
 	_test_p0_balance_and_talents()
 	_test_policy_tree()
 	_test_archer_drummer_ai_and_range()
+	_test_flee_escort_and_party()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
 	_test_enemy_multipliers_survive_levelup()
@@ -489,6 +490,44 @@ func _test_archer_drummer_ai_and_range() -> void:
 	_assert(dr._warrior_ai_desired_anim(false, false) == "death", "drummer death mapping")
 	_assert(dr._warrior_ai_frames["drum"][0].get_width() == 232, "drummer AI frame width 232")
 	dr.free()
+
+
+func _test_flee_escort_and_party() -> void:
+	var G = load("res://scripts/goblin.gd")
+	_assert(G.FLEE_SPEED_MULT > 1.2, "flee speed multiplier > 1.2")
+	_assert(G.KING_ESCORT_SPEED_MULT > 1.2, "escort speed multiplier > 1.2")
+	_assert(G.KING_DANGER_RADIUS >= 150.0, "king danger radius >= 150")
+	var main_script = load("res://scripts/main.gd")
+	var party: Array = main_script.INITIAL_PARTY_TYPES
+	var peons: int = party.count(0)
+	var warriors: int = party.count(2)
+	var archers: int = party.count(4)
+	var drummers: int = party.count(5)
+	_assert(party.size() == 9, "initial party size 9")
+	_assert(peons == 4, "initial party: 4 peons")
+	_assert(warriors == 2, "initial party: 2 warriors")
+	_assert(archers == 2, "initial party: 2 archers")
+	_assert(drummers == 1, "initial party: 1 drummer")
+	# Проверка опасности короля и сопровождения на реальном KingStretcher
+	var K = load("res://scripts/king_stretcher.gd")
+	var king = K.new()
+	king.attached_carriers = 4
+	king.carriers_needed = 4
+	king.has_target = true
+	var g = G.new()
+	g.alive = true
+	g.king = king
+	_assert(g._king_in_danger() == false, "king not in danger when calm")
+	king.under_attack_timer = 6.0
+	_assert(g._king_in_danger() == true, "king in danger when under attack")
+	_assert(g._should_escort_king() == true, "non-carrier escorts moving king")
+	g._start_escort_king()
+	_assert(g.state == g.State.GUARDING, "escort sets GUARDING state")
+	_assert(g._escort_offset().length() > 10.0, "escort offset is non-zero")
+	king.has_target = false
+	_assert(g._should_escort_king() == false, "no escort without king target")
+	g.free()
+	king.free()
 
 
 func _test_all_scripts_load() -> void:

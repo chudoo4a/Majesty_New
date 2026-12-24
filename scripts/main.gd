@@ -49,6 +49,8 @@ var _camp_anchor_pos: Vector2 = Vector2.ZERO
 var _camp_distance_ref: float = 0.0
 const BASE_GLOBAL_AUTO_ENEMY_CAP: int = 48
 const START_GOLD: int = 30
+# Стартовый отряд: 4 пеона, 2 воина, 2 лучника, 1 барабанщик (значения Goblin.GoblinType)
+const INITIAL_PARTY_TYPES: Array[int] = [0, 0, 0, 0, 2, 2, 4, 4, 5]
 var gold: int = START_GOLD
 var _stim_id_seq: int = 1
 # World pressure (gradual difficulty, no hard timer)
@@ -186,7 +188,7 @@ func get_ai_config() -> Dictionary:
 			"HOLD_RATIO_MARGIN": 0.15, "ATTACK_COMMIT_TIME": 1.5, "ENGAGE_LOCK_TIME": 1.5,
 			"AGGRO_SEE_RADIUS": 240.0, "SAFE_EXTRA_MARGIN": 25.0,
 		},
-		"economy": {"start_gold": 20, "start_explore_reward_gold": 7, "start_explore_reward_exp": 14},
+		"economy": {"start_gold": START_GOLD, "start_explore_reward_gold": 7, "start_explore_reward_exp": 14},
 		"lairs": Lair.get_config_all(),
 		"camp": Camp.get_config_all(),
 		"global_auto_enemy_cap": global_auto_enemy_cap(),
@@ -326,9 +328,9 @@ func _setup_hud() -> void:
 func _spawn_initial_goblins() -> void:
 	_clear_goblins()
 	var start: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
-	# All start as Peons
-	for i in range(6):
-		_spawn_goblin(Goblin.GoblinType.PEON, start + Vector2(randf_range(-40, 40), randf_range(-40, 40)))
+	# Стартовый отряд: 4 пеона, 2 воина, 2 лучника, 1 барабанщик.
+	for t: int in INITIAL_PARTY_TYPES:
+		_spawn_goblin(t as Goblin.GoblinType, start + Vector2(randf_range(-40, 40), randf_range(-40, 40)))
 
 func _spawn_goblin(type: Goblin.GoblinType, pos: Vector2) -> void:
 	var g: Goblin = Goblin.new()
@@ -1575,7 +1577,7 @@ func _ru_action(a: String) -> String:
 		"attack":"Атакует","attack_hit":"Удар/выстрел","no_attack":"Не атакует","flee":"Бежит","heal":"Лечится/отходит",
 		"eat_food":"Идёт за едой","gold":"Идёт за золотом","stone":"Ищет камни","pickup_gold":"Подобрал золото",
 		"explore":"Идёт к флагу разведки","claim_explore":"Забрал награду разведки","rally":"К барабану","drummer":"Поднимает мораль",
-		"defend_king":"Защищает короля","attack_lair":"Атакует логово","lair_hit":"Удар по логову","defend_self":"Отбивается от угрозы","attack_rejected":"Атака отклонена","attack_lair_rejected":"Штурм логова отклонён","camp_tent_heal":"Лечится в палатке","path_fail":"Нет пути","stuck":"Застрял","damage_taken":"Получил урон","dead":"Погиб"
+		"defend_king":"Защищает короля","attack_lair":"Атакует логово","lair_hit":"Удар по логову","defend_self":"Отбивается от угрозы","attack_rejected":"Атака отклонена","attack_lair_rejected":"Штурм логова отклонён","camp_tent_heal":"Лечится в палатке","path_fail":"Нет пути","stuck":"Застрял","damage_taken":"Получил урон","dead":"Погиб","escort":"Сопровождает короля"
 	}.get(a, a)
 
 func _ru_reason(r: String) -> String:
@@ -1592,7 +1594,7 @@ func _ru_reason(r: String) -> String:
 		"gather_stone":"нужны камни","food_or_motivation":"нужна еда/мотивация","gold_nearby":"видит золото","explore_reward":"видит флаг разведки",
 		"reward_taken":"награда получена","gold_taken":"золото подобрано","empty_path":"путь не найден","no_progress":"нет прогресса",
 		"melee_hit":"удар в ближнем бою","throw_hit":"бросок камня","hit":"получил удар","killed":"погиб","state_transition":"смена состояния",
-		"lair_bounty":"награда за логово","defend_lair":"защита логова","lair_destroyed":"логова разрушено"
+		"lair_bounty":"награда за логово","defend_lair":"защита логова","lair_destroyed":"логова разрушено","king_moving":"король движется"
 	}.get(r, r)
 
 func _ru_stim_name(t: int) -> String:

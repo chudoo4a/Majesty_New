@@ -22,7 +22,11 @@ static func _build_context(g: Node) -> Dictionary:
 	var hp_ratio: float = float(g.hp) / float(maxi(1, int(g.max_hp)))
 	var motivation: float = clampf(float(g.carry_motivation) / 100.0, 0.0, 1.0)
 	var king: Variant = g.king if "king" in g else null
-	var king_under_attack: bool = king != null and is_instance_valid(king) and ("under_attack_timer" in king) and float(king.under_attack_timer) > 0.0
+	var king_under_attack: bool = false
+	if g.has_method("_king_in_danger"):
+		king_under_attack = bool(g._king_in_danger())
+	elif king != null and is_instance_valid(king) and ("under_attack_timer" in king) and float(king.under_attack_timer) > 0.0:
+		king_under_attack = true
 	var nearest_enemy_dist: float = 9999.0
 	var enemy_power_ratio: float = 0.0
 	if g.has_method("_find_nearest_enemy"):
