@@ -30,6 +30,31 @@ const START_COLOR := Color(0.2, 0.8, 0.3, 0.8)
 const FINISH_COLOR := Color(0.9, 0.75, 0.2, 0.9)
 const GRID_LINE_COLOR := Color(0, 0, 0, 0.08)
 
+const BIOME_TEX_V1 := {
+	"meadow": preload("res://assets/textures/biomes/meadow_v1.png"),
+	"dark_forest": preload("res://assets/textures/biomes/dark_forest_v1.png"),
+	"bog": preload("res://assets/textures/biomes/bog_v1.png"),
+	"rocky_ridge": preload("res://assets/textures/biomes/rocky_ridge_v1.png"),
+	"old_road": preload("res://assets/textures/biomes/old_road_v1.png"),
+}
+const BIOME_TEX_V2 := {
+	"meadow": preload("res://assets/textures/biomes/meadow_v2.png"),
+	"dark_forest": preload("res://assets/textures/biomes/dark_forest_v2.png"),
+	"bog": preload("res://assets/textures/biomes/bog_v2.png"),
+	"rocky_ridge": preload("res://assets/textures/biomes/rocky_ridge_v2.png"),
+	"old_road": preload("res://assets/textures/biomes/old_road_v2.png"),
+}
+var _biome_tex_set: Dictionary = {}
+
+func _pick_biome_texture_set() -> void:
+	# Один вариант текстур на карту (v1/v2), чтобы не было стыков разных паттернов.
+	_biome_tex_set = BIOME_TEX_V2 if (int(map_seed) % 2 == 1) else BIOME_TEX_V1
+
+func _get_biome_texture(biome: String) -> Texture2D:
+	if _biome_tex_set.is_empty():
+		_pick_biome_texture_set()
+	return _biome_tex_set.get(biome, null) as Texture2D
+
 const BIOME_COLORS := {
 	"meadow": [Color(0.36, 0.45, 0.28), Color(0.33, 0.42, 0.26)],
 	"dark_forest": [Color(0.20, 0.32, 0.18), Color(0.17, 0.28, 0.16)],
@@ -78,6 +103,7 @@ func generate() -> void:
 		_carve_corridor(start_cell, finish_cell, 4)
 		_build_astar()
 	_generate_biomes()
+	_pick_biome_texture_set()
 	queue_redraw()
 	map_generated.emit()
 
@@ -355,23 +381,16 @@ func _draw() -> void:
 				draw_rect(Rect2(x * tile_size, y * tile_size, tile_size, 4), WALL_TOP_COLOR)
 			else:
 				var biome := str(biome_grid[y][x]) if biome_grid.size() > y else "meadow"
-				var pair: Array = BIOME_COLORS.get(biome, BIOME_COLORS["meadow"])
-				var c: Color = pair[0] if ((x + y) % 2 == 0) else pair[1]
-				draw_rect(rect, c)
-				# small biome details
-				if biome == "dark_forest":
-					if ((x*7 + y*13) % 5) == 0:
-						draw_circle(Vector2(x*tile_size + 10, y*tile_size + 10), 5, Color(0.10,0.22,0.10,0.55))
-						draw_circle(Vector2(x*tile_size + 22, y*tile_size + 20), 4, Color(0.08,0.18,0.08,0.45))
-				elif biome == "bog":
-					if ((x*11 + y*3) % 4) == 0:
-						draw_circle(Vector2(x*tile_size + 16, y*tile_size + 18), 5, Color(0.20,0.30,0.35,0.25))
-				elif biome == "rocky_ridge":
-					if ((x*5 + y*9) % 6) == 0:
-						draw_rect(Rect2(x*tile_size + 8, y*tile_size + 10, 8, 6), Color(0.55,0.52,0.48,0.35))
-				elif biome == "old_road":
-					if ((x*3 + y*5) % 7) == 0:
-						draw_rect(Rect2(x*tile_size + 6, y*tile_size + 14, 4, 3), Color(0.35,0.30,0.24,0.18))
+				var tex: Texture2D = _get_biome_texture(biome)
+				if tex != null:
+					var tw: int = tex.get_width()
+					var th: int = tex.get_height()
+					var src := Rect2((x * tile_size) % tw, (y * tile_size) % th, tile_size, tile_size)
+					draw_texture_rect_region(tex, rect, src)
+				else:
+					var pair: Array = BIOME_COLORS.get(biome, BIOME_COLORS["meadow"])
+					var c: Color = pair[0] if ((x + y) % 2 == 0) else pair[1]
+					draw_rect(rect, c)
 			if debug_draw:
 				draw_rect(rect, GRID_LINE_COLOR, false, 1.0)
 
