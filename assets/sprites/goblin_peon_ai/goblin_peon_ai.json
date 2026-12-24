@@ -1,0 +1,192 @@
+{
+  "name": "goblin_peon_ai",
+  "style": "AI-generated cartoon (same family as goblin_warrior_ai / archer / drummer)",
+  "source": "art/concepts/goblin_peon_ai/source_sheet.png",
+  "source_grid": {
+    "rows": 4,
+    "cols": 4
+  },
+  "cell": [
+    232,
+    272
+  ],
+  "pivot": "bottom-center",
+  "pivot_ratio": [
+    0.5,
+    0.9559
+  ],
+  "transparent": true,
+  "watermark_removed": [],
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 4,
+      "fps": 4.0,
+      "loop": true,
+      "description": "Стойка: лёгкое покачивание и дыхание (4 кадра)",
+      "files": [
+        "frames/idle_0.png",
+        "frames/idle_1.png",
+        "frames/idle_2.png",
+        "frames/idle_3.png"
+      ],
+      "strip": "strips/idle.png",
+      "gif": "preview/idle.gif",
+      "frame_bboxes": [
+        [
+          52,
+          22,
+          196,
+          261
+        ],
+        [
+          54,
+          22,
+          198,
+          261
+        ],
+        [
+          51,
+          22,
+          197,
+          261
+        ],
+        [
+          51,
+          21,
+          196,
+          260
+        ]
+      ]
+    },
+    "walk": {
+      "row": 1,
+      "frames": 4,
+      "fps": 8.0,
+      "loop": true,
+      "description": "Ходьба: 4 фазы шага (4 кадра)",
+      "files": [
+        "frames/walk_0.png",
+        "frames/walk_1.png",
+        "frames/walk_2.png",
+        "frames/walk_3.png"
+      ],
+      "strip": "strips/walk.png",
+      "gif": "preview/walk.gif",
+      "frame_bboxes": [
+        [
+          52,
+          19,
+          197,
+          259
+        ],
+        [
+          57,
+          19,
+          202,
+          261
+        ],
+        [
+          53,
+          18,
+          198,
+          259
+        ],
+        [
+          52,
+          19,
+          192,
+          261
+        ]
+      ]
+    },
+    "attack": {
+      "row": 2,
+      "frames": 4,
+      "fps": 8.0,
+      "loop": true,
+      "description": "Атака: стойка/замах → удар кулаком (4 кадра)",
+      "files": [
+        "frames/attack_0.png",
+        "frames/attack_1.png",
+        "frames/attack_2.png",
+        "frames/attack_3.png"
+      ],
+      "strip": "strips/attack.png",
+      "gif": "preview/attack.gif",
+      "frame_bboxes": [
+        [
+          58,
+          23,
+          191,
+          261
+        ],
+        [
+          58,
+          22,
+          191,
+          260
+        ],
+        [
+          60,
+          22,
+          192,
+          260
+        ],
+        [
+          55,
+          20,
+          205,
+          260
+        ]
+      ]
+    },
+    "rest": {
+      "row": 3,
+      "frames": 4,
+      "fps": 4.0,
+      "loop": true,
+      "description": "Спокойная стойка/отдых: второй вариант idle (4 кадра)",
+      "files": [
+        "frames/rest_0.png",
+        "frames/rest_1.png",
+        "frames/rest_2.png",
+        "frames/rest_3.png"
+      ],
+      "strip": "strips/rest.png",
+      "gif": "preview/rest.gif",
+      "frame_bboxes": [
+        [
+          53,
+          15,
+          197,
+          261
+        ],
+        [
+          52,
+          15,
+          196,
+          261
+        ],
+        [
+          52,
+          15,
+          196,
+          261
+        ],
+        [
+          51,
+          15,
+          195,
+          261
+        ]
+      ]
+    }
+  },
+  "limitations": [
+    "В исходнике нет анимации смерти и переноски: только idle, walk, attack и второй вариант стойки (rest).",
+    "Кадры ряда attack: три кадра стойки/замаха и один удар кулаком — удар приходится на последний кадр.",
+    "Персонаж смотрит в 3/4 влево-вперёд; для движения вправо спрайт нужно зеркалить."
+  ],
+  "order": "row-major, column = frame"
+}
