@@ -89,6 +89,7 @@ assets/sprites/               — готовые игровые спрайты (
 scripts/sprite_storage.gd     — единые пути/категории спрайтов для кода и тестов
 tools/art/generate_all_sprites.py — генератор спрайт-листов всех персонажей + manifest.json (пиксель-арт, Pillow)
 tools/art/generate_goblin_sheet.py — базовый генератор гоблина-пеона
+tools/art/extract_king_reference_sheet.py — нарезка референса короля в чистый лист 3×2 (fallback без AI-генерации)
 scripts/stimulus.gd           — стимулы и награды (включая награду за логово)
 scripts/poi_marker.gd         — маркеры логов/интереса
 tests/run_tests.gd            — автотесты GDScript

@@ -21,3 +21,4 @@ art/
    (`<id>_sheet.png`, `<id>_sheet.json`, `<id>_preview.png`) + `manifest.json`.
 
 Правила именования и сетки — в `assets/sprites/README.md`.
+Пример готовой нарезки референса: `art/generated/king/` (лист, кадры, превью, заметки).
