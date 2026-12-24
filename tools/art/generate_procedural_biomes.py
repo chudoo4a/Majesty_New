@@ -45,7 +45,10 @@ def fbm(size, base_cells, octaves, rng, persistence=0.5):
 
 
 def smoothstep(e0, e1, x):
-    t = np.clip((x - e0) / max(e1 - e0, 1e-6), 0.0, 1.0)
+    denom = e1 - e0
+    if abs(denom) < 1e-9:
+        denom = 1e-6
+    t = np.clip((x - e0) / denom, 0.0, 1.0)
     return t * t * (3.0 - 2.0 * t)
 
 
@@ -292,12 +295,39 @@ def rocky_ridge(rng):
     return base, ov.composite(base, 0.0)
 
 
+def periodic_voronoi(size, n, rng, jitter=0.78):
+    """Periodic Voronoi: returns (dist1, dist2, cell_id) in normalized units."""
+    pts = []
+    cell = 1.0 / n
+    for j in range(n):
+        for i in range(n):
+            px = (i + 0.5 + rng.uniform(-jitter, jitter) * 0.5) * cell
+            py = (j + 0.5 + rng.uniform(-jitter, jitter) * 0.5) * cell
+            pts.append((px, py))
+    ys, xs = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    d1 = np.full((size, size), 1e9, np.float32)
+    d2 = np.full((size, size), 1e9, np.float32)
+    id1 = np.zeros((size, size), np.int32)
+    for idx, (px, py) in enumerate(pts):
+        for ox in (-1.0, 0.0, 1.0):
+            for oy in (-1.0, 0.0, 1.0):
+                dx = xs - (px + ox)
+                dy = ys - (py + oy)
+                dd = dx * dx + dy * dy
+                closer = dd < d1
+                d2 = np.where(closer, d1, np.minimum(d2, dd))
+                d1 = np.where(closer, dd, d1)
+                id1 = np.where(closer, idx, id1)
+    return np.sqrt(d1), np.sqrt(d2), id1
+
+
 def old_road(rng):
     n1 = fbm(SIZE, 4, 5, rng)
     n2 = fbm(SIZE, 14, 4, rng)
     mix = np.clip(0.6 * n1 + 0.4 * n2, 0, 1)
-    arr = colorize(mix, [(0.0, (92, 76, 58)), (0.3, (120, 102, 78)), (0.55, (142, 124, 98)), (0.78, (110, 92, 70)), (1.0, (154, 138, 112))])
-    arr = blend(arr, (82, 68, 52), smoothstep(0.62, 0.8, fbm(SIZE, 4, 4, rng)) * 0.4)
+    # packed earth base
+    arr = colorize(mix, [(0.0, (92, 76, 58)), (0.3, (118, 100, 76)), (0.55, (140, 122, 96)), (0.78, (110, 92, 70)), (1.0, (152, 136, 110))])
+    arr = blend(arr, (82, 68, 52), smoothstep(0.62, 0.8, fbm(SIZE, 4, 4, rng)) * 0.35)
     # soft wheel ruts (vertical, periodic)
     xs = np.linspace(0, math.tau, SIZE, endpoint=False)
     ys = np.linspace(0, 1, SIZE, endpoint=False)
@@ -306,65 +336,54 @@ def old_road(rng):
         wave = cx + 0.015 * np.sin(yy * math.tau * 2.0 + cx * 7.0) + 0.008 * np.sin(yy * math.tau * 5.0)
         d = np.abs(xx - wave)
         rut = smoothstep(0.055, 0.012, d)
-        arr = blend(arr, (78, 64, 48), rut, 0.32)
+        arr = blend(arr, (78, 64, 48), rut, 0.30)
+    # organic irregular flagstones via periodic Voronoi
+    n_cells = 5
+    dist1, dist2, cid = periodic_voronoi(SIZE, n_cells, rng)
+    border_px = (dist2 - dist1) * SIZE
+    gap_mask = smoothstep(8.0, 2.0, border_px)
+    cell_tint = np.array([rng.uniform(-1.0, 1.0) for _ in range(n_cells * n_cells)], np.float32)
+    tint = cell_tint[cid]
+    missing = set(i for i in range(n_cells * n_cells) if rng.random() < 0.22)
+    missing_mask = np.isin(cid, list(missing)).astype(np.float32)
+    stone_mask = (1.0 - gap_mask) * (1.0 - missing_mask)
+    stone_col = colorize(
+        np.clip(0.5 + tint * 0.32 + (n2 - 0.5) * 0.55, 0.0, 1.0),
+        [(0.0, (104, 96, 84)), (0.35, (126, 116, 100)), (0.65, (146, 134, 112)), (1.0, (164, 150, 126))],
+    )
+    arr = arr * (1.0 - stone_mask[..., None] * 0.86) + stone_col * (stone_mask[..., None] * 0.86)
+    arr = blend(arr, (56, 44, 32), gap_mask * 0.72)
+    edge_hi = smoothstep(17.0, 8.0, border_px) * (1.0 - gap_mask) * stone_mask
+    arr = blend(arr, (198, 186, 162), edge_hi * 0.16)
+    # some moss patches in cracks / low areas
+    moss_mask = smoothstep(0.62, 0.8, fbm(SIZE, 6, 3, rng)) * (gap_mask * 0.7 + 0.12)
+    arr = blend(arr, (82, 104, 54), moss_mask * 0.55)
     ov = Overlay()
     palette = [(108, 92, 72), (136, 118, 92), (156, 140, 112), (92, 78, 60), (124, 106, 82)]
-    brush_strokes(ov, rng, palette, 550)
-    # flagstones: staggered brick-like slabs with periodic jitter (tiles seamlessly)
-    cols, rows = 5, 6
-    cw, ch = SIZE / cols, SIZE / rows
-    jx = [rng.uniform(-18, 18) for _ in range(cols)]
-    jy = [rng.uniform(-16, 16) for _ in range(rows)]
-    for j in range(rows):
-        row_off = (cw * 0.5) if (j % 2 == 1) else 0.0
-        y0 = j * ch + jy[j % rows]
-        y1 = (j + 1) * ch + jy[(j + 1) % rows]
-        for i in range(-1, cols + 1):
-            x0 = i * cw + row_off + jx[i % cols]
-            x1 = (i + 1) * cw + row_off + jx[(i + 1) % cols]
-            # random slab size variation / occasional double slab
-            if rng.random() < 0.22:
-                xm = x0 + (x1 - x0) * rng.uniform(0.42, 0.58)
-                spans = [(x0, xm), (xm, x1)]
-            else:
-                spans = [(x0, x1)]
-            for sx0, sx1 in spans:
-                inset = rng.uniform(5, 10)
-                pts = [
-                    (sx0 + inset + rng.uniform(-6, 6), y0 + inset + rng.uniform(-5, 5)),
-                    (sx1 - inset + rng.uniform(-6, 6), y0 + inset + rng.uniform(-5, 5)),
-                    (sx1 - inset + rng.uniform(-6, 6), y1 - inset + rng.uniform(-5, 5)),
-                    (sx0 + inset + rng.uniform(-6, 6), y1 - inset + rng.uniform(-5, 5)),
-                ]
-                if rng.random() < 0.24:
-                    # missing slab -> packed earth
-                    ov.polygon(pts, fill=rgba((98, 80, 60), 95), outline=rgba((58, 46, 34), 90), width=1.2)
-                else:
-                    col = rng.choice([(140, 130, 110), (122, 114, 98), (154, 142, 120), (130, 118, 98), (110, 102, 90), (146, 132, 108)])
-                    ov.polygon(pts, fill=rgba(col, 135), outline=rgba((52, 42, 32), 165), width=2.0)
-                    # subtle highlight on top edge
-                    ov.line([pts[0], pts[1]], rgba((198, 186, 162), 75), 1.5)
-                    # cracks on some slabs
-                    if rng.random() < 0.5:
-                        cx, cy = (sx0 + sx1) * 0.5, (y0 + y1) * 0.5
-                        ang = rng.uniform(0, math.tau)
-                        cp = [(cx, cy)]
-                        for _s in range(3):
-                            ang += rng.uniform(-0.7, 0.7)
-                            ln = rng.uniform(8, 16)
-                            cp.append((cp[-1][0] + math.cos(ang) * ln, cp[-1][1] + math.sin(ang) * ln))
-                        ov.line(cp, rgba((48, 40, 30), 160), 1.5)
-    # moss in gaps
-    for _ in range(170):
+    brush_strokes(ov, rng, palette, 520)
+    # cracks inside slabs
+    for _ in range(55):
+        x, y = rng.uniform(0, SIZE), rng.uniform(0, SIZE)
+        if stone_mask[int(y) % SIZE, int(x) % SIZE] < 0.5:
+            continue
+        ang = rng.uniform(0, math.tau)
+        cp = [(x, y)]
+        for _s in range(rng.randint(3, 5)):
+            ang += rng.uniform(-0.7, 0.7)
+            ln = rng.uniform(10, 22)
+            cp.append((cp[-1][0] + math.cos(ang) * ln, cp[-1][1] + math.sin(ang) * ln))
+        ov.line(cp, rgba((46, 38, 28), 160), rng.uniform(1.3, 2.0))
+    # moss clumps & grass in gaps
+    for _ in range(130):
         x, y = rng.uniform(0, SIZE), rng.uniform(0, SIZE)
         col = rng.choice([(82, 104, 52), (66, 88, 44), (98, 116, 58)])
         for _k in range(rng.randint(2, 4)):
-            ov.ellipse(x + rng.uniform(-8, 8), y + rng.uniform(-5, 5), rng.uniform(3, 8), rng.uniform(2.2, 5), fill=rgba(col, rng.randint(90, 165)))
+            ov.ellipse(x + rng.uniform(-8, 8), y + rng.uniform(-5, 5), rng.uniform(3, 7), rng.uniform(2.2, 4.5), fill=rgba(col, rng.randint(85, 155)))
     # pebbles and small debris
-    for _ in range(110):
+    for _ in range(120):
         x, y = rng.uniform(0, SIZE), rng.uniform(0, SIZE)
         rx, ry = rng.uniform(2, 5.5), rng.uniform(1.6, 4)
-        ov.ellipse(x, y, rx, ry, fill=rgba(rng.choice([(136, 128, 112), (108, 100, 88), (160, 148, 128)]), 210), outline=rgba((54, 44, 34), 150), width=1.1)
+        ov.ellipse(x, y, rx, ry, fill=rgba(rng.choice([(136, 128, 112), (108, 100, 88), (160, 148, 128)]), 205), outline=rgba((54, 44, 34), 145), width=1.1)
     base = finish(arr, rng, 5.0)
     return base, ov.composite(base, 0.0)
 
@@ -374,59 +393,71 @@ def bog(rng):
     n2 = fbm(SIZE, 12, 4, rng)
     mix = np.clip(0.6 * n1 + 0.4 * n2, 0, 1)
     arr = colorize(mix, [(0.0, (36, 40, 26)), (0.3, (56, 58, 34)), (0.55, (72, 68, 40)), (0.78, (48, 60, 44)), (1.0, (86, 78, 46))])
-    arr = blend(arr, (46, 72, 60), smoothstep(0.62, 0.82, fbm(SIZE, 4, 4, rng)) * 0.5)
-    arr = blend(arr, (66, 92, 52), smoothstep(0.58, 0.78, fbm(SIZE, 6, 3, rng)) * 0.35)
+    arr = blend(arr, (66, 92, 52), smoothstep(0.58, 0.78, fbm(SIZE, 6, 3, rng)) * 0.32)
+    # large organic puddles from periodic noise mask (soft edges, seamless)
+    pud_base = fbm(SIZE, 3, 4, rng)
+    pud_mask = smoothstep(0.60, 0.69, pud_base)
+    rim = smoothstep(0.52, 0.60, pud_base) * (1.0 - smoothstep(0.60, 0.68, pud_base))
+    pud_col = colorize(
+        np.clip(0.5 + (fbm(SIZE, 7, 3, rng) - 0.5) * 0.9, 0.0, 1.0),
+        [(0.0, (28, 50, 48)), (0.5, (42, 68, 62)), (1.0, (64, 94, 84))],
+    )
+    arr = arr * (1.0 - pud_mask[..., None] * 0.92) + pud_col * (pud_mask[..., None] * 0.92)
+    arr = blend(arr, (24, 36, 32), rim * 0.55)
+    refl = smoothstep(0.60, 0.78, fbm(SIZE, 10, 3, rng)) * pud_mask
+    arr = blend(arr, (150, 176, 160), refl * 0.20)
     ov = Overlay()
     palette = [(48, 50, 30), (74, 70, 42), (94, 88, 54), (50, 68, 50), (38, 44, 30)]
     brush_strokes(ov, rng, palette, 600)
-    # puddles on separate overlay, slightly blurred for soft muddy edges
-    pud = Overlay()
-    for _ in range(15):
-        cx, cy = rng.uniform(0, SIZE), rng.uniform(0, SIZE)
-        rx, ry = rng.uniform(42, 105), rng.uniform(28, 70)
-        k = rng.randint(9, 13)
-        pts = []
-        for i in range(k):
-            a = math.tau * i / k
-            rr = rng.uniform(0.76, 1.2)
-            pts.append((cx + math.cos(a) * rx * rr, cy + math.sin(a) * ry * rr))
-        pud.polygon(pts, fill=rgba((38, 62, 58), 180), outline=rgba((28, 40, 36), 170), width=3.0)
-        pts2 = [(cx + (px - cx) * 0.82, cy + (py - cy) * 0.82) for px, py in pts]
-        pud.polygon(pts2, fill=rgba((62, 92, 84), 100), outline=None)
-        pud.line([(cx - rx * 0.35, cy - ry * 0.2), (cx - rx * 0.05, cy - ry * 0.36)], rgba((168, 190, 166), 85), 2.6)
-        pud.line([(cx + rx * 0.1, cy + ry * 0.25), (cx + rx * 0.32, cy + ry * 0.12)], rgba((140, 170, 150), 55), 2.0)
-    # moss clumps
-    for _ in range(110):
+    # moss clumps (mostly on mud, not inside puddles)
+    for _ in range(95):
         x, y = rng.uniform(0, SIZE), rng.uniform(0, SIZE)
+        if pud_mask[int(y) % SIZE, int(x) % SIZE] > 0.55:
+            continue
         col = rng.choice([(76, 102, 50), (60, 86, 42), (96, 114, 58)])
         for _k in range(rng.randint(3, 6)):
             ov.ellipse(x + rng.uniform(-12, 12), y + rng.uniform(-8, 8), rng.uniform(3.5, 9), rng.uniform(2.8, 6.5), fill=rgba(col, rng.randint(80, 150)))
-    # reeds
-    for _ in range(110):
+    # reeds: cluster near puddle edges / wet mud
+    placed = 0
+    tries = 0
+    while placed < 95 and tries < 4000:
+        tries += 1
         x, y = rng.uniform(0, SIZE), rng.uniform(0, SIZE)
+        pm = float(pud_mask[int(y) % SIZE, int(x) % SIZE])
+        rm = float(rim[int(y) % SIZE, int(x) % SIZE])
+        if not (0.08 < pm < 0.55 or rm > 0.18):
+            continue
+        placed += 1
         for k in range(rng.randint(3, 5)):
             ang = rng.uniform(-0.35, 0.35)
-            ln = rng.uniform(12, 26)
+            ln = rng.uniform(12, 28)
             bx = x + k * 2.0 - 4
             col = rng.choice([(66, 92, 48), (86, 104, 54), (120, 108, 62), (54, 78, 42)])
             ov.line([(bx, y), (bx + math.sin(ang) * ln, y - math.cos(ang) * ln)], rgba(col, 205), rng.uniform(1.6, 2.6))
             if rng.random() < 0.35:
                 ov.ellipse(bx + math.sin(ang) * ln, y - math.cos(ang) * ln, 2.6, 5.0, fill=rgba((112, 82, 44), 220), outline=rgba((50, 36, 22), 160), width=1)
-    # bubbles
-    for _ in range(40):
+    # bubbles only inside puddles
+    placed = 0
+    tries = 0
+    while placed < 42 and tries < 4000:
+        tries += 1
         x, y = rng.uniform(0, SIZE), rng.uniform(0, SIZE)
+        if pud_mask[int(y) % SIZE, int(x) % SIZE] < 0.6:
+            continue
+        placed += 1
         r = rng.uniform(2.2, 5.0)
         ov.ellipse(x, y, r, r * 0.8, fill=None, outline=rgba((156, 178, 154), 150), width=1.3)
         ov.ellipse(x - r * 0.3, y - r * 0.25, r * 0.3, r * 0.22, fill=rgba((206, 218, 198), 150))
-    # dark mud cracks / twigs
-    for _ in range(45):
+    # dark mud cracks / twigs (mud only)
+    for _ in range(55):
         x, y = rng.uniform(0, SIZE), rng.uniform(0, SIZE)
+        if pud_mask[int(y) % SIZE, int(x) % SIZE] > 0.5:
+            continue
         ang = rng.uniform(0, math.tau)
         ln = rng.uniform(8, 20)
         ov.line([(x, y), (x + math.cos(ang) * ln, y + math.sin(ang) * ln)], rgba((42, 36, 26), 170), rng.uniform(1.4, 2.2))
     base = finish(arr, rng, 5.0)
-    base_with_puddles = pud.composite(base, 2.2)
-    return base, ov.composite(base_with_puddles, 0.0)
+    return base, ov.composite(base, 0.0)
 
 
 BUILDERS = {
@@ -436,19 +467,33 @@ BUILDERS = {
     "old_road": old_road,
     "bog": bog,
 }
-SEEDS = {"meadow": 4101, "dark_forest": 4102, "rocky_ridge": 4103, "old_road": 4104, "bog": 4105}
+SEEDS = {
+    "meadow": [4101, 5101],
+    "dark_forest": [4102, 5102],
+    "rocky_ridge": [4103, 5103],
+    "old_road": [4104, 5104],
+    "bog": [4105, 5105],
+}
+GAME_OUT = Path(__file__).resolve().parents[2] / "assets" / "textures" / "biomes"
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    GAME_OUT.mkdir(parents=True, exist_ok=True)
     for name, fn in BUILDERS.items():
-        rng = random.Random(SEEDS[name])
-        base, img = fn(rng)
         d = OUT / name
         d.mkdir(parents=True, exist_ok=True)
-        p = d / f"{name}_proc.png"
-        img.save(p)
-        print("saved", p, img.size)
+        old_proc = d / f"{name}_proc.png"
+        if old_proc.exists():
+            old_proc.unlink()
+        for vi, seed in enumerate(SEEDS[name], start=1):
+            rng = random.Random(seed)
+            base, img = fn(rng)
+            p = d / f"{name}_proc_v{vi}.png"
+            img.save(p)
+            gp = GAME_OUT / f"{name}_v{vi}.png"
+            img.resize((256, 256), Image.LANCZOS).save(gp)
+            print("saved", p, img.size, "->", gp, (256, 256), flush=True)
 
 
 if __name__ == "__main__":
