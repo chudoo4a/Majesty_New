@@ -21,8 +21,8 @@ MVP, активная настройка ИИ и мира:
 - [x] Прогрессия: уровень/опыт гоблинов и монстров (с потолком), улучшения короля
 - [x] Нарастающее давление мира без ограничения времени, масштабирование под крупные карты
 - [x] Инспектор «почему он это делает», режим отладки, логи решений и событий
-- [x] Спрайт-листы всех персонажей (6 типов гоблинов, 6 врагов, король) в отдельных папках `assets/sprites/<id>/` и отрисовка юнитов по ним
-- [x] Автотесты (128/128), headless-симуляция и локальный веб-дашборд аналитики
+- [x] Спрайт-листы всех персонажей (6 типов гоблинов, 6 врагов, король) в отдельных папках `assets/sprites/<id>/` и отрисовка юнитов по ним; гоблин-воин использует AI-анимации `idle/walk/attack/death` (без кадров вверх/вниз — при движении по Y спрайт сохраняет последнее горизонтальное направление)
+- [x] Автотесты (173/173), headless-симуляция и локальный веб-дашборд аналитики
 
 ## Запуск
 
@@ -83,7 +83,9 @@ scripts/lair.gd               — логова: HP, пул привязанны�
 scripts/camp.gd               — стоянка: палатки лечения, кучи мусора, крысы лагеря
 assets/sprites/<id>/          — папки персонажей: goblin_peon, goblin_carrier, goblin_warrior, goblin_gatherer, goblin_archer, goblin_drummer, enemy_rat, enemy_archer, enemy_brute, enemy_wild_boar, enemy_forest_spider, enemy_road_raider, king
                                 внутри: <id>_sheet.png (RGBA), <id>_sheet.json (сетка/ряды), <id>_preview.png
+assets/sprites/goblin_warrior_ai/ — AI-анимации гоблина-воина: frames/ (idle, walk, attack, death по 4 кадра), strips/, preview/, goblin_warrior_ai_sheet.png, json
 tools/art/generate_all_sprites.py — генератор спрайт-листов всех персонажей (пиксель-арт, Pillow)
+tools/art/extract_goblin_warrior_ai.py — нарезка AI-листа гоблина-воина на кадры и анимации
 tools/art/generate_goblin_sheet.py — базовый генератор гоблина-пеона
 scripts/stimulus.gd           — стимулы и награды (включая награду за логово)
 scripts/poi_marker.gd         — маркеры логов/интереса

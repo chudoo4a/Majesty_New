@@ -24,6 +24,7 @@ func _init() -> void:
 	_test_camp_config_and_logic()
 	_test_camp_vermin_enemy_flags()
 	_test_peon_sheet_asset()
+	_test_goblin_warrior_ai_assets()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
 	_test_enemy_multipliers_survive_levelup()
@@ -291,6 +292,30 @@ func _test_peon_sheet_asset() -> void:
 		var eid: String = e._enemy_sheet_id()
 		_assert(ResourceLoader.exists("res://assets/sprites/%s/%s_sheet.png" % [eid, eid]), "enemy type sheet mapped: " + eid)
 	e.free()
+
+
+func _test_goblin_warrior_ai_assets() -> void:
+	var anims: Array = ["idle", "walk", "attack", "death"]
+	for anim: String in anims:
+		for i in range(4):
+			var path: String = "res://assets/sprites/goblin_warrior_ai/frames/%s_%d.png" % [anim, i]
+			var tex: Variant = load(path) if ResourceLoader.exists(path) else null
+			_assert(tex is Texture2D, "warrior AI frame loads: %s_%d" % [anim, i])
+			if tex is Texture2D:
+				_assert(tex.get_width() == 208 and tex.get_height() == 256, "warrior AI frame size: %s_%d" % [anim, i])
+	_assert(FileAccess.file_exists("res://assets/sprites/goblin_warrior_ai/goblin_warrior_ai.json"), "warrior AI metadata exists")
+	var g = load("res://scripts/goblin.gd").new()
+	g.goblin_type = g.GoblinType.WARRIOR
+	_assert(g._load_warrior_ai_frames() == true, "warrior AI frames load into goblin")
+	for anim: String in anims:
+		_assert(g._warrior_ai_frames.has(anim) and g._warrior_ai_frames[anim].size() == 4, "warrior AI anim loaded: " + anim)
+	g.alive = true
+	_assert(g._warrior_ai_desired_anim(false, false) == "idle", "warrior AI idle mapping")
+	_assert(g._warrior_ai_desired_anim(true, false) == "walk", "warrior AI walk mapping")
+	_assert(g._warrior_ai_desired_anim(false, true) == "attack", "warrior AI attack mapping")
+	g.alive = false
+	_assert(g._warrior_ai_desired_anim(false, false) == "death", "warrior AI death mapping")
+	g.free()
 
 
 func _test_all_scripts_load() -> void:

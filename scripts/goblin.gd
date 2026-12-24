@@ -114,6 +114,24 @@ const GOBLIN_SPRITE_SCALE := 0.55
 var _sprite_tex: Texture2D = null
 var _facing_vec: Vector2 = Vector2(0, 1)
 
+# --- AI-анимации гоблина-воина (один ракурс, 4 действия) ---
+# Вверх/вниз отдельные кадры не нужны: модель просто движется по Y,
+# а спрайт сохраняет последнее горизонтальное направление (влево/вправо).
+const WARRIOR_AI_DIR := "res://assets/sprites/goblin_warrior_ai/frames"
+const WARRIOR_AI_ANIMS := {"idle": 4.0, "walk": 8.0, "attack": 10.0, "death": 6.0}
+const WARRIOR_AI_FRAME_COUNT := 4
+const WARRIOR_AI_CELL := Vector2(208.0, 256.0)
+const WARRIOR_AI_SCALE := 0.14
+const WARRIOR_AI_PIVOT_RATIO := Vector2(0.5, 244.0 / 256.0)
+const WARRIOR_AI_DEATH_TIME := 4.0 / 6.0
+var _warrior_ai_ready: bool = false
+var _warrior_ai_frames: Dictionary = {}
+var _warrior_anim: String = "idle"
+var _warrior_anim_t: float = 0.0
+var _warrior_face_left: bool = true
+var _death_anim_active: bool = false
+var _death_anim_t: float = 0.0
+
 func setup(_map: Node, _king: Node, _world: Node) -> void:
 	map = _map
 	king = _king
@@ -126,7 +144,11 @@ func setup(_map: Node, _king: Node, _world: Node) -> void:
 	if goblin_type == GoblinType.DRUMMER:
 		stones = 5
 	_sprite_tex = _load_sprite_texture()
-	if _sprite_tex != null:
+	if goblin_type == GoblinType.WARRIOR:
+		_warrior_ai_ready = _load_warrior_ai_frames()
+	if _warrior_ai_ready:
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	elif _sprite_tex != null:
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_pick_wander_target()
 
@@ -140,9 +162,7 @@ func _goblin_sheet_id() -> String:
 		GoblinType.DRUMMER: return "goblin_drummer"
 	return "goblin_peon"
 
-func _load_sprite_texture() -> Texture2D:
-	var cid: String = _goblin_sheet_id()
-	var path: String = "res://assets/sprites/%s/%s_sheet.png" % [cid, cid]
+func _load_texture_file(path: String) -> Texture2D:
 	if ResourceLoader.exists(path):
 		var res: Resource = load(path)
 		if res is Texture2D:
@@ -151,6 +171,24 @@ func _load_sprite_texture() -> Texture2D:
 	if img.load(ProjectSettings.globalize_path(path)) == OK:
 		return ImageTexture.create_from_image(img)
 	return null
+
+func _load_sprite_texture() -> Texture2D:
+	var cid: String = _goblin_sheet_id()
+	var path: String = "res://assets/sprites/%s/%s_sheet.png" % [cid, cid]
+	return _load_texture_file(path)
+
+func _load_warrior_ai_frames() -> bool:
+	_warrior_ai_frames.clear()
+	for anim: String in WARRIOR_AI_ANIMS.keys():
+		var arr: Array = []
+		for i in range(WARRIOR_AI_FRAME_COUNT):
+			var tex: Texture2D = _load_texture_file("%s/%s_%d.png" % [WARRIOR_AI_DIR, anim, i])
+			if tex == null:
+				_warrior_ai_frames.clear()
+				return false
+			arr.append(tex)
+		_warrior_ai_frames[anim] = arr
+	return true
 
 func _sprite_dir_col(dirv: Vector2) -> int:
 	# Колонки листа: 0=вниз, 1=влево, 2=вправо, 3=вверх
@@ -184,7 +222,78 @@ func _sprite_action_row(is_moving: bool, is_attacking: bool) -> int:
 		_:
 			return 0
 
+func _warrior_ai_desired_anim(is_moving: bool, is_attacking: bool) -> String:
+	if not alive:
+		return "death"
+	if is_attacking:
+		return "attack"
+	if is_moving:
+		return "walk"
+	return "idle"
+
+func _update_warrior_ai_anim(delta: float) -> void:
+	if not _warrior_ai_ready:
+		return
+	var is_moving := state in [State.WANDER, State.MOVE_TO_TARGET, State.GATHERING, State.GUARDING, State.FLEEING] and path_index < path.size()
+	var is_attacking := state == State.ATTACKING
+	var desired: String = _warrior_ai_desired_anim(is_moving, is_attacking)
+	if desired != _warrior_anim:
+		_warrior_anim = desired
+		_warrior_anim_t = 0.0
+	else:
+		_warrior_anim_t += delta
+
+func _warrior_ai_current_frame() -> Texture2D:
+	var anim: String = _warrior_anim
+	var t: float = _warrior_anim_t
+	if not alive:
+		anim = "death"
+		t = _death_anim_t
+	var frames: Array = _warrior_ai_frames.get(anim, [])
+	if frames.is_empty():
+		return null
+	var fps: float = float(WARRIOR_AI_ANIMS.get(anim, 4.0))
+	var idx: int = int(t * fps)
+	if anim == "death":
+		idx = mini(idx, frames.size() - 1)
+	else:
+		idx = idx % frames.size()
+	return frames[idx] as Texture2D
+
+func _draw_warrior_ai_sprite(is_moving: bool, is_attacking: bool, bob: float) -> bool:
+	var tex: Texture2D = _warrior_ai_current_frame()
+	if tex == null:
+		return false
+	var dirv: Vector2 = _facing_vec
+	if is_attacking and _attack_target != null and is_instance_valid(_attack_target):
+		dirv = _attack_target.global_position - global_position
+	elif state == State.GATHERING and _gather_target != null and is_instance_valid(_gather_target):
+		dirv = _gather_target.global_position - global_position
+	elif is_moving and path_index < path.size():
+		dirv = path[path_index] - global_position
+	# Двигаемся вверх/вниз без смены спрайта: меняем сторону только при заметном X.
+	if absf(dirv.x) > 0.05:
+		_warrior_face_left = dirv.x < 0.0
+	var feet := Vector2(0.0, 6.0)
+	var bob_off := Vector2(0.0, -absf(sin(_bob_t * 10.0)) * 1.5) if is_moving else Vector2(0.0, bob * 0.3)
+	if not alive:
+		bob_off = Vector2.ZERO
+	var pivot: Vector2 = WARRIOR_AI_CELL * WARRIOR_AI_PIVOT_RATIO
+	var dst_pos: Vector2 = feet + bob_off - pivot * WARRIOR_AI_SCALE
+	var dst_size: Vector2 = WARRIOR_AI_CELL * WARRIOR_AI_SCALE
+	var src := Rect2(Vector2.ZERO, WARRIOR_AI_CELL)
+	if _warrior_face_left:
+		draw_texture_rect_region(tex, Rect2(dst_pos, dst_size), src, Color(1, 1, 1, 1))
+	else:
+		# Исходник нарисован лицом влево; для движения вправо зеркалим вокруг центра.
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1, 1))
+		draw_texture_rect_region(tex, Rect2(dst_pos, dst_size), src, Color(1, 1, 1, 1))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	return true
+
 func _draw_goblin_sprite(is_moving: bool, is_attacking: bool, bob: float) -> bool:
+	if _warrior_ai_ready:
+		return _draw_warrior_ai_sprite(is_moving, is_attacking, bob)
 	if _sprite_tex == null:
 		return false
 	var dirv: Vector2 = _facing_vec
@@ -275,6 +384,13 @@ func level_up() -> void:
 
 func _process(delta: float) -> void:
 	if not alive:
+		if _death_anim_active:
+			_death_anim_t += delta
+			_bob_t += delta
+			queue_redraw()
+			if _death_anim_t >= WARRIOR_AI_DEATH_TIME:
+				_death_anim_active = false
+				queue_free()
 		return
 	if world != null and world.has_method("is_sim_active") and not world.is_sim_active():
 		return
@@ -295,6 +411,8 @@ func _process(delta: float) -> void:
 		_think_timer = randf_range(0.35, 0.7)
 		_decide()
 	_act(delta)
+	if _warrior_ai_ready:
+		_update_warrior_ai_anim(delta)
 	queue_redraw()
 
 func _update_passive_regen(delta: float) -> void:
@@ -1196,7 +1314,13 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 		_detach_from_king()
 		if world != null and world.has_method("on_goblin_died"):
 			world.on_goblin_died(self, _attacker)
-		queue_free()
+		if _warrior_ai_ready:
+			_warrior_anim = "death"
+			_death_anim_t = 0.0
+			_death_anim_active = true
+			queue_redraw()
+		else:
+			queue_free()
 		return
 	_on_damage_taken(reduced)
 
@@ -1838,6 +1962,10 @@ func _is_debug_draw() -> bool:
 	return false
 
 func _draw() -> void:
+	if not alive:
+		if _death_anim_active:
+			_draw_goblin_sprite(false, false, 0.0)
+		return
 	var bob := sin(_bob_t * 5.0) * 1.0
 	var is_moving := state in [State.WANDER, State.MOVE_TO_TARGET, State.GATHERING, State.GUARDING, State.FLEEING] and path_index < path.size()
 	var is_attacking := state == State.ATTACKING

@@ -1,0 +1,186 @@
+{
+  "name": "goblin_warrior_ai",
+  "style": "AI-generated cartoon (source: get_preview_url.jpeg)",
+  "source": "art/concepts/goblin_warrior_ai/source_sheet.jpg",
+  "source_grid": {
+    "rows": 4,
+    "cols": 4
+  },
+  "cell": [
+    208,
+    256
+  ],
+  "pivot": "bottom-center",
+  "pivot_ratio": [
+    0.5,
+    0.9531
+  ],
+  "facing": "3/4 front-left (single direction; mirror horizontally for right)",
+  "transparent": true,
+  "watermark_removed": [
+    "death_3"
+  ],
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 4,
+      "fps": 4,
+      "loop": true,
+      "files": [
+        "frames/idle_0.png",
+        "frames/idle_1.png",
+        "frames/idle_2.png",
+        "frames/idle_3.png"
+      ],
+      "strip": "strips/idle.png",
+      "gif": "preview/idle.gif",
+      "frame_bboxes": [
+        [
+          14,
+          17,
+          179,
+          245
+        ],
+        [
+          17,
+          17,
+          181,
+          245
+        ],
+        [
+          18,
+          17,
+          182,
+          245
+        ],
+        [
+          18,
+          17,
+          183,
+          245
+        ]
+      ]
+    },
+    "walk": {
+      "row": 1,
+      "frames": 4,
+      "fps": 8,
+      "loop": true,
+      "files": [
+        "frames/walk_0.png",
+        "frames/walk_1.png",
+        "frames/walk_2.png",
+        "frames/walk_3.png"
+      ],
+      "strip": "strips/walk.png",
+      "gif": "preview/walk.gif",
+      "frame_bboxes": [
+        [
+          30,
+          28,
+          174,
+          245
+        ],
+        [
+          35,
+          19,
+          177,
+          245
+        ],
+        [
+          36,
+          19,
+          177,
+          245
+        ],
+        [
+          36,
+          19,
+          178,
+          244
+        ]
+      ]
+    },
+    "attack": {
+      "row": 2,
+      "frames": 4,
+      "fps": 10,
+      "loop": false,
+      "files": [
+        "frames/attack_0.png",
+        "frames/attack_1.png",
+        "frames/attack_2.png",
+        "frames/attack_3.png"
+      ],
+      "strip": "strips/attack.png",
+      "gif": "preview/attack.gif",
+      "frame_bboxes": [
+        [
+          26,
+          34,
+          178,
+          244
+        ],
+        [
+          31,
+          22,
+          186,
+          241
+        ],
+        [
+          22,
+          21,
+          188,
+          241
+        ],
+        [
+          30,
+          27,
+          184,
+          245
+        ]
+      ]
+    },
+    "death": {
+      "row": 3,
+      "frames": 4,
+      "fps": 6,
+      "loop": false,
+      "files": [
+        "frames/death_0.png",
+        "frames/death_1.png",
+        "frames/death_2.png",
+        "frames/death_3.png"
+      ],
+      "strip": "strips/death.png",
+      "gif": "preview/death.gif",
+      "frame_bboxes": [
+        [
+          22,
+          34,
+          190,
+          245
+        ],
+        [
+          24,
+          67,
+          182,
+          242
+        ],
+        [
+          11,
+          57,
+          192,
+          240
+        ],
+        [
+          6,
+          139,
+          202,
+          241
+        ]
+      ]
+    }
+  },
+  "order": "row-major, column = frame"
+}
