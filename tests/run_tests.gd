@@ -29,6 +29,7 @@ func _init() -> void:
 	_test_map_and_blind_tools()
 	_test_p0_balance_and_talents()
 	_test_policy_tree()
+	_test_archer_drummer_ai_and_range()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
 	_test_enemy_multipliers_survive_levelup()
@@ -442,6 +443,52 @@ func _test_policy_tree() -> void:
 	g.max_hp = 100
 	_assert(PT.evaluate(g).get("action", "") == "flee", "policy: evaluate() on goblin works (low hp -> flee)")
 	g.free()
+
+
+func _test_archer_drummer_ai_and_range() -> void:
+	var G = load("res://scripts/goblin.gd")
+	# Дальность лучника: стреляет с дистанции, а не в упор
+	var ar = G.new()
+	ar.goblin_type = ar.GoblinType.ARCHER
+	ar._apply_type_base_stats()
+	ar._recalc_stats()
+	_assert(ar.attack_range >= 120.0, "archer attack_range is ranged (>=120)")
+	_assert(ar.attack_range <= 200.0, "archer attack_range is not too huge (<=200)")
+	var pe = G.new()
+	pe.goblin_type = pe.GoblinType.PEON
+	pe._apply_type_base_stats()
+	_assert(pe.attack_range <= 30.0, "peon attack_range stays melee")
+	pe.free()
+	# AI-анимации лучника
+	ar.alive = true
+	_assert(ar._load_ai_frames() == true, "archer AI frames load")
+	for anim: String in ["idle", "aim", "draw", "release", "shoot"]:
+		_assert(ar._warrior_ai_frames.has(anim), "archer AI anim loaded: " + anim)
+	_assert(ar._warrior_ai_frames["idle"].size() == 1, "archer idle has 1 frame")
+	_assert(ar._warrior_ai_frames["shoot"].size() == 4, "archer shoot has 4 frames")
+	ar.state = ar.State.IDLE
+	_assert(ar._warrior_ai_desired_anim(false, false) == "idle", "archer idle mapping")
+	_assert(ar._warrior_ai_desired_anim(true, false) == "aim", "archer move mapping")
+	_assert(ar._warrior_ai_desired_anim(false, true) == "shoot", "archer attack mapping")
+	_assert(ar._warrior_ai_frames["shoot"][0].get_width() == 232, "archer AI frame width 232")
+	ar.free()
+	# AI-анимации барабанщика
+	var dr = G.new()
+	dr.goblin_type = dr.GoblinType.DRUMMER
+	dr._apply_type_base_stats()
+	dr._recalc_stats()
+	dr.alive = true
+	_assert(dr._load_ai_frames() == true, "drummer AI frames load")
+	for anim: String in ["idle", "drum", "march", "death"]:
+		_assert(dr._warrior_ai_frames.has(anim) and dr._warrior_ai_frames[anim].size() == 4, "drummer AI anim loaded: " + anim)
+	dr.state = dr.State.IDLE
+	_assert(dr._warrior_ai_desired_anim(false, false) == "idle", "drummer idle mapping")
+	_assert(dr._warrior_ai_desired_anim(true, false) == "march", "drummer move mapping")
+	_assert(dr._warrior_ai_desired_anim(false, true) == "drum", "drummer attack mapping")
+	dr.alive = false
+	_assert(dr._warrior_ai_desired_anim(false, false) == "death", "drummer death mapping")
+	_assert(dr._warrior_ai_frames["drum"][0].get_width() == 232, "drummer AI frame width 232")
+	dr.free()
 
 
 func _test_all_scripts_load() -> void:

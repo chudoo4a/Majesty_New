@@ -168,19 +168,31 @@ var _facing_vec: Vector2 = Vector2(0, 1)
 # --- AI-анимации гоблинов (один ракурс; вверх/вниз без смены спрайта) ---
 # Для движения вверх/вниз модель просто движется по Y, а спрайт сохраняет
 # последнее горизонтальное направление (влево/вправо).
-const WARRIOR_AI_DIR := "res://assets/sprites/goblin_warrior_ai/frames"
-const WARRIOR_AI_ANIMS := {"idle": 4.0, "walk": 8.0, "attack": 10.0, "death": 6.0}
-const WARRIOR_AI_FRAME_COUNT := 4
-const WARRIOR_AI_CELL := Vector2(208.0, 256.0)
-const WARRIOR_AI_SCALE := 0.14
-const WARRIOR_AI_PIVOT_RATIO := Vector2(0.5, 244.0 / 256.0)
-const WARRIOR_AI_DEATH_TIME := 4.0 / 6.0
-const PEON_AI_DIR := "res://assets/sprites/goblin_peon_ai/frames"
-const PEON_AI_ANIMS := {"idle": 4.0, "walk": 8.0, "attack": 8.0, "rest": 4.0}
-const PEON_AI_FRAME_COUNT := 4
-const PEON_AI_CELL := Vector2(232.0, 272.0)
-const PEON_AI_SCALE := 0.13
-const PEON_AI_PIVOT_RATIO := Vector2(0.5, 260.0 / 272.0)
+const AI_DIRS := {
+	"warrior": "res://assets/sprites/goblin_warrior_ai/frames",
+	"peon": "res://assets/sprites/goblin_peon_ai/frames",
+	"archer": "res://assets/sprites/goblin_archer_ai/frames",
+	"drummer": "res://assets/sprites/goblin_drummer_ai/frames",
+}
+const AI_ANIMS := {
+	"warrior": {
+		"idle": {"fps": 4.0, "frames": 4}, "walk": {"fps": 8.0, "frames": 4},
+		"attack": {"fps": 10.0, "frames": 4}, "death": {"fps": 6.0, "frames": 4},
+	},
+	"peon": {
+		"idle": {"fps": 4.0, "frames": 4}, "walk": {"fps": 8.0, "frames": 4},
+		"attack": {"fps": 8.0, "frames": 4}, "rest": {"fps": 4.0, "frames": 4},
+	},
+	"archer": {
+		"idle": {"fps": 1.0, "frames": 1}, "aim": {"fps": 4.0, "frames": 4},
+		"draw": {"fps": 4.0, "frames": 4}, "release": {"fps": 5.0, "frames": 4},
+		"shoot": {"fps": 6.0, "frames": 4},
+	},
+	"drummer": {
+		"idle": {"fps": 4.0, "frames": 4}, "drum": {"fps": 6.0, "frames": 4},
+		"march": {"fps": 8.0, "frames": 4}, "death": {"fps": 6.0, "frames": 4},
+	},
+}
 var _warrior_ai_ready: bool = false
 var _warrior_ai_frames: Dictionary = {}
 var _warrior_anim: String = "idle"
@@ -189,30 +201,40 @@ var _warrior_face_left: bool = true
 var _death_anim_active: bool = false
 var _death_anim_t: float = 0.0
 
+func _ai_key() -> String:
+	match goblin_type:
+		GoblinType.WARRIOR: return "warrior"
+		GoblinType.PEON: return "peon"
+		GoblinType.ARCHER: return "archer"
+		GoblinType.DRUMMER: return "drummer"
+	return ""
+
 func _has_ai_sprite() -> bool:
-	return goblin_type == GoblinType.WARRIOR or goblin_type == GoblinType.PEON
+	return _ai_key() != ""
 
 func _ai_dir() -> String:
-	return WARRIOR_AI_DIR if goblin_type == GoblinType.WARRIOR else PEON_AI_DIR
+	return str(AI_DIRS.get(_ai_key(), ""))
 
 func _ai_anims() -> Dictionary:
-	return WARRIOR_AI_ANIMS if goblin_type == GoblinType.WARRIOR else PEON_AI_ANIMS
-
-func _ai_frame_count() -> int:
-	return WARRIOR_AI_FRAME_COUNT if goblin_type == GoblinType.WARRIOR else PEON_AI_FRAME_COUNT
+	return AI_ANIMS.get(_ai_key(), {})
 
 func _ai_cell() -> Vector2:
-	return WARRIOR_AI_CELL if goblin_type == GoblinType.WARRIOR else PEON_AI_CELL
+	return Vector2(208.0, 256.0) if _ai_key() == "warrior" else Vector2(232.0, 272.0)
 
 func _ai_scale() -> float:
-	return WARRIOR_AI_SCALE if goblin_type == GoblinType.WARRIOR else PEON_AI_SCALE
+	return 0.14 if _ai_key() == "warrior" else 0.13
 
 func _ai_pivot_ratio() -> Vector2:
-	return WARRIOR_AI_PIVOT_RATIO if goblin_type == GoblinType.WARRIOR else PEON_AI_PIVOT_RATIO
+	return Vector2(0.5, 244.0 / 256.0) if _ai_key() == "warrior" else Vector2(0.5, 260.0 / 272.0)
+
+func _ai_source_faces_left() -> bool:
+	# Исходники пеона/воина/барабанщика нарисованы лицом влево, лучник — вправо.
+	return _ai_key() != "archer"
 
 func _ai_death_time() -> float:
-	if goblin_type == GoblinType.WARRIOR:
-		return WARRIOR_AI_DEATH_TIME
+	var anims: Dictionary = _ai_anims()
+	if anims.has("death"):
+		return float(anims["death"]["frames"]) / float(anims["death"]["fps"])
 	return 0.0
 
 func setup(_map: Node, _king: Node, _world: Node) -> void:
@@ -229,6 +251,7 @@ func setup(_map: Node, _king: Node, _world: Node) -> void:
 	_sprite_tex = _load_sprite_texture()
 	if _has_ai_sprite():
 		_warrior_ai_ready = _load_ai_frames()
+		_warrior_face_left = _ai_source_faces_left()
 	if _warrior_ai_ready:
 		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	elif _sprite_tex != null:
@@ -267,9 +290,11 @@ func _load_ai_frames() -> bool:
 	_warrior_ai_frames.clear()
 	var dir: String = _ai_dir()
 	var anims: Dictionary = _ai_anims()
-	var count: int = _ai_frame_count()
+	if dir == "" or anims.is_empty():
+		return false
 	for anim: String in anims.keys():
 		var arr: Array = []
+		var count: int = int(anims[anim].get("frames", 4))
 		for i in range(count):
 			var tex: Texture2D = _load_texture_file("%s/%s_%d.png" % [dir, anim, i])
 			if tex == null:
@@ -293,6 +318,9 @@ func _sprite_action_row(is_moving: bool, is_attacking: bool) -> int:
 		State.CARRYING:
 			return 2
 		State.ATTACKING:
+			if goblin_type == GoblinType.ARCHER and _attack_target != null and is_instance_valid(_attack_target):
+				if global_position.distance_to(_attack_target.global_position) > 40.0:
+					return 4
 			if stones > 0 and _attack_target != null and is_instance_valid(_attack_target):
 				if global_position.distance_to(_attack_target.global_position) > attack_range + 6.0:
 					return 4
@@ -312,13 +340,26 @@ func _sprite_action_row(is_moving: bool, is_attacking: bool) -> int:
 			return 0
 
 func _warrior_ai_desired_anim(is_moving: bool, is_attacking: bool) -> String:
+	var frames: Dictionary = _warrior_ai_frames
 	if not alive:
-		return "death"
+		return "death" if frames.has("death") else "idle"
 	if is_attacking:
-		return "attack"
+		if frames.has("attack"):
+			return "attack"
+		if frames.has("shoot"):
+			return "shoot"
+		if frames.has("drum"):
+			return "drum"
+		return "idle"
 	if is_moving:
-		return "walk"
-	if state == State.HEALING and _warrior_ai_frames.has("rest"):
+		if frames.has("walk"):
+			return "walk"
+		if frames.has("march"):
+			return "march"
+		if frames.has("aim"):
+			return "aim"
+		return "idle"
+	if state == State.HEALING and frames.has("rest"):
 		return "rest"
 	return "idle"
 
@@ -343,7 +384,8 @@ func _warrior_ai_current_frame() -> Texture2D:
 	var frames: Array = _warrior_ai_frames.get(anim, [])
 	if frames.is_empty():
 		return null
-	var fps: float = float(_ai_anims().get(anim, 4.0))
+	var anim_cfg: Dictionary = _ai_anims().get(anim, {})
+	var fps: float = float(anim_cfg.get("fps", 4.0))
 	var idx: int = int(t * fps)
 	if anim == "death":
 		idx = mini(idx, frames.size() - 1)
@@ -365,6 +407,7 @@ func _draw_warrior_ai_sprite(is_moving: bool, is_attacking: bool, bob: float) ->
 	# Двигаемся вверх/вниз без смены спрайта: меняем сторону только при заметном X.
 	if absf(dirv.x) > 0.05:
 		_warrior_face_left = dirv.x < 0.0
+	var mirror: bool = (_warrior_face_left != _ai_source_faces_left())
 	var feet := Vector2(0.0, 6.0)
 	var bob_off := Vector2(0.0, -absf(sin(_bob_t * 10.0)) * 1.5) if is_moving else Vector2(0.0, bob * 0.3)
 	if not alive:
@@ -375,10 +418,10 @@ func _draw_warrior_ai_sprite(is_moving: bool, is_attacking: bool, bob: float) ->
 	var dst_pos: Vector2 = feet + bob_off - pivot * scale_v
 	var dst_size: Vector2 = cell * scale_v
 	var src := Rect2(Vector2.ZERO, cell)
-	if _warrior_face_left:
+	if not mirror:
 		draw_texture_rect_region(tex, Rect2(dst_pos, dst_size), src, Color(1, 1, 1, 1))
 	else:
-		# Исходник нарисован лицом влево; для движения вправо зеркалим вокруг центра.
+		# Зеркалим вокруг центра персонажа, если исходник смотрит в другую сторону.
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1, 1))
 		draw_texture_rect_region(tex, Rect2(dst_pos, dst_size), src, Color(1, 1, 1, 1))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -412,6 +455,7 @@ func _draw_goblin_sprite(is_moving: bool, is_attacking: bool, bob: float) -> boo
 	return true
 
 func _apply_type_base_stats() -> void:
+	attack_range = 20.0
 	match goblin_type:
 		GoblinType.PEON:
 			base_max_hp = 22; base_damage = 3; base_speed = 54.0
@@ -422,12 +466,14 @@ func _apply_type_base_stats() -> void:
 		GoblinType.WARRIOR:
 			base_max_hp = 30; base_damage = 6; base_speed = 52.0
 			strength = 5; agility = 3; armor = 2
+			attack_range = 24.0
 		GoblinType.GATHERER:
 			base_max_hp = 18; base_damage = 2; base_speed = 62.0
 			strength = 2; agility = 5; armor = 0
 		GoblinType.ARCHER:
 			base_max_hp = 20; base_damage = 3; base_speed = 56.0
 			strength = 2; agility = 5; armor = 0
+			attack_range = 150.0
 		GoblinType.DRUMMER:
 			base_max_hp = 24; base_damage = 3; base_speed = 54.0
 			strength = 2; agility = 4; armor = 1

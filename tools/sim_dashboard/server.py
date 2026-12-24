@@ -151,6 +151,23 @@ def ingest_run(payload):
     return run_id
 
 
+def _collect_policy_paths(rows):
+    agg = {}
+    for row in rows:
+        raw = row[0] if isinstance(row, (tuple, list, sqlite3.Row)) else row
+        try:
+            ex = json.loads(raw or '{}')
+        except Exception:
+            continue
+        act = str(ex.get('policy_action', '') or '')
+        path = str(ex.get('policy_path', '') or '')
+        if not act and not path:
+            continue
+        key = (act, path)
+        agg[key] = agg.get(key, 0) + 1
+    return [{'action': k[0], 'path': k[1], 'n': v} for k, v in sorted(agg.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+
 def _run_filters(args):
     where = []
     vals = []
@@ -200,6 +217,7 @@ def query_summary(args=None):
     counter_avg = []
     state_totals = []
     decision_reasons = []
+    policy_paths = []
     if ids:
         ph = ','.join(['?'] * len(ids))
         counter_avg = [dict(r) for r in conn.execute(f'''
@@ -212,6 +230,10 @@ def query_summary(args=None):
             SELECT action, reason, COUNT(*) as n, AVG(score) as avg_score
             FROM decision_events WHERE run_id IN ({ph})
             GROUP BY action, reason ORDER BY n DESC LIMIT 50''', ids).fetchall()]
+        policy_rows = conn.execute(f'''
+            SELECT extra_json FROM decision_events
+            WHERE run_id IN ({ph}) AND extra_json LIKE '%policy_%' ''', ids).fetchall()
+        policy_paths = _collect_policy_paths(policy_rows)
     conn.close()
     return {
         'runs': runs,
@@ -219,6 +241,7 @@ def query_summary(args=None):
         'counter_avg': counter_avg,
         'state_totals': state_totals,
         'decision_reasons': decision_reasons,
+        'policy_paths': policy_paths,
         'filters': {k:v[0] for k,v in args.items()},
     }
 
@@ -239,6 +262,8 @@ def query_run(run_id):
     item['decision_reasons'] = [dict(x) for x in conn.execute('''
         SELECT action, reason, COUNT(*) as n, AVG(score) as avg_score
         FROM decision_events WHERE run_id=? GROUP BY action, reason ORDER BY n DESC LIMIT 100''', (run_id,)).fetchall()]
+    item['policy_paths'] = _collect_policy_paths(conn.execute('''
+        SELECT extra_json FROM decision_events WHERE run_id=? AND extra_json LIKE '%policy_%' ''', (run_id,)).fetchall())
     try:
         raw = json.loads(item.get('raw_json') or '{}')
         item['timeline'] = raw.get('timeline', [])

@@ -40,3 +40,27 @@ button.secondary:hover { background:#4a515c; }
 .legend-item:last-child { border-bottom:none; }
 .legend-name { font-weight:600; }
 .legend-id { color:var(--muted); font-size:12px; margin-left:6px; }
+.ptree { background:#0f1318; border:1px solid var(--line); border-radius:8px; padding:14px; overflow-x:auto; }
+.ptree-inner { display:flex; align-items:flex-start; gap:12px; min-width:980px; }
+.pnode { display:flex; align-items:center; gap:10px; }
+.pcond { background:#1f2a38; border:1px solid #3a4b61; border-radius:8px; padding:8px 10px; font-size:12px; max-width:190px; line-height:1.25; }
+.pbranches { display:flex; flex-direction:column; gap:8px; border-left:2px solid #334155; padding-left:12px; }
+.pbranch { display:flex; align-items:center; gap:8px; position:relative; }
+.pbranch::before { content:""; position:absolute; left:-12px; top:50%; width:12px; height:2px; background:#334155; }
+.pbadge { font-size:10px; font-weight:700; padding:2px 5px; border-radius:4px; }
+.pyes { background:#214a2f; color:#9be08a; }
+.pno { background:#4a2222; color:#f0a0a0; }
+.pleaf { border-radius:8px; padding:8px 10px; border:1px solid; font-size:12px; min-width:160px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.pleaf b { display:block; }
+.pleaf small { display:block; font-size:10px; opacity:.75; }
+.pleaf .pcount { font-weight:700; font-size:15px; }
+.pleaf-flee { background:#3a1f22; border-color:#a84a4a; color:#ffd6d6; }
+.pleaf-attack { background:#3a2b1c; border-color:#c07a3a; color:#ffe3c2; }
+.pleaf-defend { background:#1e2f45; border-color:#4a7ab8; color:#d6e8ff; }
+.pleaf-carry { background:#1f3a24; border-color:#4fa35a; color:#d6ffdc; }
+.pleaf-siege { background:#32213f; border-color:#8a5ab8; color:#efd9ff; }
+.pleaf-food { background:#3a351c; border-color:#b8a04a; color:#fff4c2; }
+.pleaf-gold { background:#3a3118; border-color:#d0a83a; color:#ffedb0; }
+.pleaf-explore { background:#1c3538; border-color:#4aa8b0; color:#d2f7fa; }
+.pleaf-stone { background:#2a2d33; border-color:#7b8492; color:#e2e7ee; }
+.pleaf-wander { background:#252a31; border-color:#4a5563; color:#d7dde5; }

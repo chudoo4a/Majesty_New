@@ -16,6 +16,82 @@ const REASON_RU = {
 function ruAction(a){ return ACTION_RU[a] || a || ''; }
 function ruReason(r){ return REASON_RU[r] || r || ''; }
 
+const POLICY_LEAF_RU = {
+  flee: 'Бежать', attack: 'Атаковать', defend_king: 'Защищать короля',
+  carry: 'Нести носилки', attack_lair: 'Штурм логова', eat_food: 'Идти за едой',
+  gold: 'Идти за золотом', explore: 'К флагу разведки', stone: 'Искать камни',
+  wander: 'Бродить'
+};
+const POLICY_LEAF_CLASS = {
+  flee: 'pleaf-flee', attack: 'pleaf-attack', defend_king: 'pleaf-defend',
+  carry: 'pleaf-carry', attack_lair: 'pleaf-siege', eat_food: 'pleaf-food',
+  gold: 'pleaf-gold', explore: 'pleaf-explore', stone: 'pleaf-stone', wander: 'pleaf-wander'
+};
+const POLICY_TREE = {
+  cond: 'hp_ratio < 0.30', yes: { leaf: 'flee', path: 'hp<0.30 → flee' }, no: {
+    cond: 'hp_ratio < 0.50 & enemy < 120', yes: {
+      cond: 'allies ≥ 2 & ratio ≥ 0.8',
+      yes: { leaf: 'attack', path: 'hp<0.50 & enemy<120 & allies>=2 & ratio>=0.8 → attack' },
+      no: { leaf: 'flee', path: 'hp<0.50 & enemy<120 & no support → flee' }
+    }, no: {
+      cond: 'king_under_attack', yes: {
+        cond: 'hp < 0.35 & alone',
+        yes: { leaf: 'flee', path: 'king_under_attack & hp<0.35 & alone → flee' },
+        no: { leaf: 'defend_king', path: 'king_under_attack → defend_king' }
+      }, no: {
+        cond: 'carry_need > 0.3 & motivation > 0.4',
+        yes: { leaf: 'carry', path: 'carry_need>0.3 & motivation>0.4 → carry' },
+        no: {
+          cond: 'lair bounty & ratio ≥ 0.9',
+          yes: { leaf: 'attack_lair', path: 'lair bounty & ratio>=0.9 → attack_lair' },
+          no: {
+            cond: 'motivation < 0.25 & food < 250',
+            yes: { leaf: 'eat_food', path: 'motivation<0.25 & food<250 → eat_food' },
+            no: {
+              cond: 'gold < 180', yes: { leaf: 'gold', path: 'gold<180 → gold' }, no: {
+                cond: 'explore < 400', yes: { leaf: 'explore', path: 'explore<400 → explore' }, no: {
+                  cond: 'stone < 200 & stones < 5',
+                  yes: { leaf: 'stone', path: 'stone<200 & stones<5 → stone' },
+                  no: { leaf: 'wander', path: 'default → wander' }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+};
+function renderPolicyNode(node, countsByPath) {
+  if (node.leaf) {
+    const cnt = Number(countsByPath[node.path] || 0);
+    const cls = POLICY_LEAF_CLASS[node.leaf] || 'pleaf-wander';
+    return `<div class="pleaf ${cls}" title="${esc(node.path || '')}"><div><b>${esc(POLICY_LEAF_RU[node.leaf] || node.leaf)}</b><small>${esc(node.leaf)}</small></div><span class="pcount">${cnt}</span></div>`;
+  }
+  return `<div class="pnode"><div class="pcond">${esc(node.cond)}</div><div class="pbranches">
+    <div class="pbranch"><span class="pbadge pyes">ДА</span>${renderPolicyNode(node.yes, countsByPath)}</div>
+    <div class="pbranch"><span class="pbadge pno">НЕТ</span>${renderPolicyNode(node.no, countsByPath)}</div>
+  </div></div>`;
+}
+function renderPolicyTreeInto(container, paths) {
+  if (!container) return;
+  const byPath = {};
+  for (const p of (paths || [])) {
+    byPath[p.path] = (byPath[p.path] || 0) + Number(p.n || 0);
+  }
+  const has = (paths || []).length > 0;
+  container.innerHTML = `<div class="small" style="margin-bottom:8px;">${has ? 'Есть решения с policy tree в выборке.' : 'В выборке нет решений с policy tree (запустите симуляцию с --policy-tree=1).'}</div>
+    <div class="ptree"><div class="ptree-inner">${renderPolicyNode(POLICY_TREE, byPath)}</div></div>`;
+}
+function renderPolicyPaths(container, paths) {
+  if (!container) return;
+  const rows = (paths || []);
+  if (!rows.length) { container.innerHTML = '<div class="muted">Нет данных policy tree в выборке.</div>'; return; }
+  container.innerHTML = `<table><thead><tr><th>Лист</th><th>Путь по дереву</th><th>Кол-во</th></tr></thead><tbody>
+    ${rows.map(p => `<tr><td>${esc(POLICY_LEAF_RU[p.action] || p.action)} <span class="small muted">(${esc(p.action)})</span></td><td class="small">${esc(p.path)}</td><td>${esc(p.n)}</td></tr>`).join('')}
+  </tbody></table>`;
+}
+
 const GOBLIN_STATES = {
   '0': { name: 'Бездействует', desc: 'Стоит/ничего полезного не делает. Много этого = ИИ завис или нет целей.' },
   '1': { name: 'Бродит', desc: 'Ходит рядом/ищет занятие. Норма в простое, плохо если заменяет переноску/бой/побег.' },
@@ -319,9 +395,9 @@ function renderRunDetail(r, unitFilter) {
     (!rf || String(x.reason||'').toLowerCase().includes(rf))
   );
   const decs = decsAll.slice(0,120).map(x => {
-    let cands='';
-    try { const ex=JSON.parse(x.extra_json||'{}'); const ac=ex.all_candidates||ex.candidates_top||[]; cands = ac.map(c=>`${c.action}:${Number(c.score||0).toFixed(2)}(${c.reason||''})`).join(' | '); } catch(e) {}
-    return `<tr><td class="small">${num(x.t,1)}</td><td>${esc(x.unit_name)}</td><td>${esc(ruAction(x.action))} <span class="small muted">(${esc(x.action)})</span></td><td>${esc(ruReason(x.reason))} <span class="small muted">(${esc(x.reason)})</span></td><td class="small">${esc(x.target)}</td><td>${num(x.score,2)}</td><td class="small">${esc(x.alt1_action||'')}${x.alt1_action?` (${num(x.alt1_score,2)})`:''}</td><td class="small">${esc(x.alt2_action||'')}${x.alt2_action?` (${num(x.alt2_score,2)})`:''}</td><td>${esc(x.hp)}/${esc(x.hp_max)}</td><td>${num(x.motivation,0)}</td><td class="small">${esc(cands)}</td></tr>`;
+    let cands='', policy='';
+    try { const ex=JSON.parse(x.extra_json||'{}'); const ac=ex.all_candidates||ex.candidates_top||[]; cands = ac.map(c=>`${c.action}:${Number(c.score||0).toFixed(2)}(${c.reason||''})`).join(' | '); policy = ex.policy_path || (ex.policy_action ? String(ex.policy_action) : ''); } catch(e) {}
+    return `<tr><td class="small">${num(x.t,1)}</td><td>${esc(x.unit_name)}</td><td>${esc(ruAction(x.action))} <span class="small muted">(${esc(x.action)})</span></td><td>${esc(ruReason(x.reason))} <span class="small muted">(${esc(x.reason)})</span></td><td class="small">${esc(x.target)}</td><td>${num(x.score,2)}</td><td class="small">${esc(x.alt1_action||'')}${x.alt1_action?` (${num(x.alt1_score,2)})`:''}</td><td class="small">${esc(x.alt2_action||'')}${x.alt2_action?` (${num(x.alt2_score,2)})`:''}</td><td>${esc(x.hp)}/${esc(x.hp_max)}</td><td>${num(x.motivation,0)}</td><td class="small">${esc(cands)}</td><td class="small">${esc(policy)}</td></tr>`;
   }).join('');
   // why-not-x aggregate from visible decisions
   const why = {};
@@ -364,9 +440,11 @@ function renderRunDetail(r, unitFilter) {
     <h3 style="margin:14px 0 8px 0;">Причины решений (этот прогон)</h3>
     <table><thead><tr><th>Действие</th><th>Причина</th><th>Кол-во</th><th>Средний score</th></tr></thead><tbody>${reasons || '<tr><td colspan="4" class="muted">нет decision-логов</td></tr>'}</tbody></table>
     <h3 style="margin:14px 0 8px 0;">Журнал решений (до 120) ${uf ? `(фильтр: ${esc(uf)})` : ''}</h3>
-    <table><thead><tr><th>t (сек)</th><th>Юнит</th><th>Действие</th><th>Причина</th><th>Цель</th><th>Score</th><th>Альт. 1</th><th>Альт. 2</th><th>HP</th><th>Мотивация</th><th>Кандидаты (why not X)</th></tr></thead><tbody>${decs || '<tr><td colspan="11" class="muted">нет decision-логов</td></tr>'}</tbody></table>
+    <table><thead><tr><th>t (сек)</th><th>Юнит</th><th>Действие</th><th>Причина</th><th>Цель</th><th>Score</th><th>Альт. 1</th><th>Альт. 2</th><th>HP</th><th>Мотивация</th><th>Кандидаты (why not X)</th><th>Policy path</th></tr></thead><tbody>${decs || '<tr><td colspan="12" class="muted">нет decision-логов</td></tr>'}</tbody></table>
     <h3 style="margin:14px 0 8px 0;">Why not X (агрегация по отфильтрованным решениям)</h3>
     <table><thead><tr><th>Кандидат/событие :: причина</th><th>Кол-во</th></tr></thead><tbody>${whyRows || '<tr><td colspan="2" class="muted">нет данных</td></tr>'}</tbody></table>
+    <h3 style="margin:14px 0 8px 0;">Дерево решений (этот прогон)</h3>
+    <div id="runPolicyTree"></div>
     <h3 style="margin:14px 0 8px 0;">Визуальный таймлайн состояний</h3>
     <div class="grid2">
       <div><h4 style="margin:0 0 8px 0;">Гоблины</h4>${renderMiniTimeline(r.timeline||[], 'goblin', 'Гоблины')}</div>
@@ -377,6 +455,7 @@ function renderRunDetail(r, unitFilter) {
     <h3 style="margin:14px 0 8px 0;">События мира (команды/фазы/стимулы)</h3>
     <table><thead><tr><th>t (сек)</th><th>Событие</th><th>Данные</th></tr></thead><tbody>${wes || '<tr><td colspan="3" class="muted">нет world-событий (запусти новый прогон)</td></tr>'}</tbody></table>
   `;
+  renderPolicyTreeInto(document.getElementById('runPolicyTree'), r.policy_paths || []);
   const btn = document.getElementById('applyUnitFilterBtn');
   if (btn) btn.addEventListener('click', () => {
     const v = document.getElementById('unitFilter').value || '';
@@ -398,6 +477,8 @@ async function refresh() {
   renderStateBars(summary);
   renderFunnel(summary);
   renderDiagnostics(summary);
+  renderPolicyTreeInto(el('policyTree'), summary.policy_paths || []);
+  renderPolicyPaths(el('policyPaths'), summary.policy_paths || []);
   renderDecisionReasons(summary);
   const bad = (summary.decision_reasons||[]).filter(r => ['no_attack','detach','flee','path_fail','dead','damage_taken','attack_hit'].includes(String(r.action)));
   el('whyNot').innerHTML = bad.length ? `<table><thead><tr><th>Событие/отказ</th><th>Причина</th><th>Кол-во</th><th>Средний score</th></tr></thead><tbody>${bad.map(r=>`<tr><td>${esc(r.action)}</td><td>${esc(r.reason)}</td><td>${esc(r.n)}</td><td>${num(r.avg_score,2)}</td></tr>`).join('')}</tbody></table>` : '<div class="muted">Явных отказов/срывов не зафиксировано (или мало данных).</div>';
