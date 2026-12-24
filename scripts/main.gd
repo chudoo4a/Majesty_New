@@ -183,6 +183,7 @@ var sim_stats := {
 	"king_under_pressure": 0,
 	"lair_social_event": 0,
 	"enemy_cascade_retreat": 0,
+	"kill_gold_earned": 0,
 	"camp_formed": 0,
 	"camp_broken": 0,
 	"camp_tent_heal": 0,
@@ -1596,6 +1597,12 @@ func on_enemy_died(e: Node, killer: Node = null) -> void:
 				Enemy.EnemyType.ROAD_RAIDER:
 					drop_amount += 5
 		_spawn_gold_drop(e.global_position, drop_amount)
+		# Личная доля убийцы: даже без игрока гоблин получает немного личного золота
+		# (копит на таланты, видно в инспекторе и телеметрии).
+		if killer != null and is_instance_valid(killer) and killer.has_method("receive_bounty_reward"):
+			var kill_gold: int = maxi(1, int(ceil(float(drop_amount) * 0.25)))
+			killer.receive_bounty_reward(kill_gold, 0, "kill")
+			inc_stat("kill_gold_earned", kill_gold)
 	# Attack bounty reward goes to killer
 	_claim_kill_bounty_for_enemy(e, killer)
 	# EXP is awarded to the killer only (handled in take_damage).

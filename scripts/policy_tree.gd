@@ -84,6 +84,7 @@ static func _build_context(g: Node) -> Dictionary:
 		pack_follow = float(dr.get("pack", 0.0)) > 0.3 and (g as Node2D).global_position.distance_to((g._pack_leader as Node2D).global_position) > 60.0
 	return {
 		"hp_ratio": hp_ratio,
+		"goblin_type": int(g.goblin_type) if "goblin_type" in g else -1,
 		"motivation": motivation,
 		"king_under_attack": king_under_attack,
 		"nearest_enemy_dist": nearest_enemy_dist,
@@ -181,7 +182,11 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 	var d_bravado: float = float(dr.get("bravado", 0.0))
 	var d_fatigue: float = float(dr.get("fatigue", 0.0))
 	var d_fear: float = float(dr.get("fear", 0.0))
-	var scores: Dictionary = {"wander": 0.12}
+	# Базовый wander усилен и зависит от drives; idle — фоновая альтернатива,
+	# чтобы needs-слой всегда имел хотя бы один вариант для сравнения.
+	var wander_base: float = 0.20 + d_bravado * 0.05 + d_greed * 0.05
+	var idle_base: float = 0.08 + d_fatigue * 0.04
+	var scores: Dictionary = {"wander": wander_base, "idle": idle_base}
 	var reasons: Dictionary = {
 		"carry": "Нужно нести носилки и есть мотивация",
 		"attack_lair": "Есть награда за логово и достаточно сил",
@@ -191,13 +196,20 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 		"explore": "Рядом флаг разведки",
 		"stone": "Нужны камни для бросков",
 		"wander": "Нет срочных потребностей — бродить",
+		"idle": "Устал и ждёт удобного момента",
 	}
 	if carry_need > 0.3 and motivation > 0.4:
 		scores["carry"] = 0.35 + 0.25 * carry_need + 0.25 * motivation + d_loyalty * 0.10 + d_pack * 0.05
 	if has_lair_bounty and enemy_power_ratio >= 0.9:
 		scores["attack_lair"] = 0.65 + 0.15 * minf(enemy_power_ratio, 2.0) + d_greed * 0.10 + d_bravado * 0.10
-	if enemy_power_ratio >= 0.9 and nearest_enemy_dist < 300.0:
-		scores["attack"] = 0.35 + 0.15 * minf(enemy_power_ratio, 2.0) + 0.10 * (1.0 - nearest_enemy_dist / 300.0) + d_bravado * 0.10 + d_pack * 0.05
+	var goblin_type_ctx: int = int(ctx.get("goblin_type", -1))
+	var is_warrior_ctx: bool = goblin_type_ctx == 2
+	var attack_threshold: float = 0.7 if is_warrior_ctx else 0.9
+	if enemy_power_ratio >= attack_threshold and nearest_enemy_dist < 300.0:
+		var attack_sc: float = 0.35 + 0.15 * minf(enemy_power_ratio, 2.0) + 0.10 * (1.0 - nearest_enemy_dist / 300.0) + d_bravado * 0.15 + d_pack * 0.05
+		if is_warrior_ctx:
+			attack_sc *= 1.4
+		scores["attack"] = attack_sc
 	if motivation < 0.25 and food_dist < 250.0:
 		scores["eat_food"] = (1.0 - motivation) * 0.5 + (1.0 - food_dist / 250.0) * 0.4 + 0.1 + d_hunger * 0.15 + d_fatigue * 0.10
 	if gold_dist < 180.0:
@@ -208,7 +220,7 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 		scores["stone"] = 0.15 + (1.0 - stone_dist / 200.0) * 0.25 + (1.0 - float(stones) / 5.0) * 0.12 + d_safety * 0.05
 
 	var best_action: String = "wander"
-	var best_score: float = 0.12
+	var best_score: float = wander_base
 	var ordered: Array = scores.keys()
 	ordered.sort()
 	for key: Variant in ordered:
@@ -224,9 +236,7 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 	alts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.get("weight", 0.0)) > float(b.get("weight", 0.0)))
 	if alts.size() > 3:
 		alts = alts.slice(0, 3)
-	var second: float = 0.12
-	if alts.size() > 0:
-		second = maxf(0.12, float(alts[0].get("weight", 0.12)))
+	var second: float = maxf(0.12, float(alts[0].get("weight", 0.12))) if alts.size() > 0 else 0.12
 	var confidence: float = clampf(best_score / maxf(best_score + second, 0.001), 0.0, 1.0)
 	trace.append(_tr("needs", "needs", best_action))
 	return _leaf(best_action, "needs → %s" % best_action,

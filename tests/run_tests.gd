@@ -10,6 +10,7 @@ class StubWorld extends Node:
 	var enemies_list: Array = []
 	var goblins_list: Array = []
 	var lairs_list: Array = []
+	var stimuli_list: Array = []
 	var sallies: int = 0
 	var last_mode: String = ""
 	var last_min_count: int = 0
@@ -20,6 +21,8 @@ class StubWorld extends Node:
 		return goblins_list
 	func get_lairs() -> Array:
 		return lairs_list
+	func get_stimuli(_kind: String = "") -> Array:
+		return stimuli_list
 	func inc_stat(n: String, amt: int = 1) -> void:
 		stats[n] = int(stats.get(n, 0)) + amt
 	func record_world_event(_event: String, _meta: Dictionary = {}) -> void:
@@ -72,6 +75,7 @@ func _init() -> void:
 	_test_monster_life_and_passive_xp()
 	_test_p1_world_automation()
 	_test_p2_world_automation()
+	_test_analyst_p0_fixes()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
 	_test_enemy_multipliers_survive_levelup()
@@ -891,6 +895,58 @@ func _test_p2_world_automation() -> void:
 	ce1.free()
 	ce2.free()
 	lr.free()
+	stub.free()
+
+
+func _test_analyst_p0_fixes() -> void:
+	var PT = load("res://scripts/policy_tree.gd")
+	# 1) needs-слой всегда даёт хотя бы одну альтернативу (wander + idle)
+	var def_res: Dictionary = PT.evaluate_ctx({"hp_ratio": 0.9})
+	_assert(def_res.get("action", "") == "wander" and (def_res.get("alternatives", []) as Array).size() > 0, "P0 fix: default wander has alternatives")
+	# 2) Воин в needs-слое решается на атаку при ratio >= 0.7, не-воин — нет
+	var atk_ctx: Dictionary = {"hp_ratio": 0.9, "enemy_power_ratio": 0.75, "nearest_enemy_dist": 150.0, "goblin_type": 2, "drives": {"bravado": 0.2}}
+	_assert(PT.evaluate_ctx(atk_ctx).get("action", "") == "attack", "P0 fix: warrior attacks at ratio 0.75 in policy needs")
+	var atk_ctx2: Dictionary = atk_ctx.duplicate(true)
+	atk_ctx2["goblin_type"] = 0
+	_assert(PT.evaluate_ctx(atk_ctx2).get("action", "") != "attack", "P0 fix: non-warrior keeps higher attack threshold")
+	# 3) Недостижимый стимул исключается из поиска после path_fail
+	var G = load("res://scripts/goblin.gd")
+	var E = load("res://scripts/stimulus.gd")
+	var stub = StubWorld.new()
+	var s = E.new()
+	s.stimulus_type = E.StimulusType.GOLD
+	s.global_position = Vector2(200, 0)
+	stub.stimuli_list = [s]
+	var g = G.new()
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g.world = stub
+	g.global_position = Vector2.ZERO
+	_assert(g._find_nearest_stimulus("gold") == s, "P0 fix: reachable stimulus is found")
+	g._unreachable_stimuli[int(s.get_instance_id())] = 5.0
+	_assert(g._find_nearest_stimulus("gold") == null, "P0 fix: blacklisted stimulus skipped")
+	# 4) Убийца получает личное золото за убийство (экономика талантов)
+	var m = load("res://scripts/main.gd").new()
+	var enemy = load("res://scripts/enemy.gd").new()
+	enemy.enemy_type = 0
+	enemy._apply_type_stats()
+	enemy.global_position = Vector2(10, 10)
+	enemy.alive = false
+	var killer = G.new()
+	killer.goblin_type = G.GoblinType.WARRIOR
+	killer._apply_type_base_stats()
+	killer.global_position = Vector2(0, 0)
+	killer.alive = true
+	m.sim_stats["enemy_died"] = 0
+	m.sim_stats["kill_gold_earned"] = 0
+	m.on_enemy_died(enemy, killer)
+	_assert(killer.personal_gold > 0, "P0 fix: killer receives personal gold")
+	_assert(int(m.sim_stats.get("kill_gold_earned", 0)) > 0, "P0 fix: kill_gold_earned counter increments")
+	m.free()
+	killer.free()
+	enemy.free()
+	g.free()
+	s.free()
 	stub.free()
 
 

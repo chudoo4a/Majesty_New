@@ -180,6 +180,9 @@ var _stuck_check_t: float = 0.0
 var _stuck_last_pos: Vector2 = Vector2.ZERO
 var _stuck_score: float = 0.0
 var _stuck_accum_time: float = 0.0
+var _path_fail_cd: float = 0.0
+var _unreachable_stimuli: Dictionary = {}
+var _last_failed_pos: Vector2 = Vector2(-99999.0, -99999.0)
 var slow_timer: float = 0.0
 var slow_mult: float = 1.0
 
@@ -662,6 +665,14 @@ func _process(delta: float) -> void:
 	slow_timer = maxf(0.0, slow_timer - delta)
 	if slow_timer <= 0.0:
 		slow_mult = 1.0
+	_path_fail_cd = maxf(0.0, _path_fail_cd - delta)
+	if not _unreachable_stimuli.is_empty():
+		for key: Variant in _unreachable_stimuli.keys():
+			var t_left: float = float(_unreachable_stimuli[key]) - delta
+			if t_left <= 0.0:
+				_unreachable_stimuli.erase(key)
+			else:
+				_unreachable_stimuli[key] = t_left
 	_update_drives(delta)
 	_update_social_roles(delta)
 	_tick_combat_timers(delta)
@@ -738,6 +749,8 @@ func _pick_assigned_warrior() -> void:
 	for g: Variant in world.get_goblins():
 		if not is_instance_valid(g) or g == self:
 			continue
+		if _unreachable_stimuli.has(int(g.get_instance_id())):
+			continue
 		if not ("goblin_type" in g) or int(g.goblin_type) != int(GoblinType.WARRIOR):
 			continue
 		if "alive" in g and not g.alive:
@@ -759,6 +772,8 @@ func _pick_pack_leader() -> void:
 	var best_score: float = -9999.0
 	for g: Variant in world.get_goblins():
 		if not is_instance_valid(g) or g == self:
+			continue
+		if _unreachable_stimuli.has(int(g.get_instance_id())):
 			continue
 		if "alive" in g and not g.alive:
 			continue
@@ -783,7 +798,7 @@ func _pick_pack_leader() -> void:
 func _update_social_roles(delta: float) -> void:
 	if goblin_type == GoblinType.DRUMMER:
 		_assigned_warrior_timer -= delta
-		if _assigned_warrior_timer <= 0.0 or _assigned_warrior == null or not is_instance_valid(_assigned_warrior):
+		if _assigned_warrior_timer <= 0.0 or _assigned_warrior == null or not is_instance_valid(_assigned_warrior) or _unreachable_stimuli.has(int(_assigned_warrior.get_instance_id())):
 			_assigned_warrior_timer = 4.0
 			_pick_assigned_warrior()
 		# Барабанный зов: если барабанщик долго не вёл воина, он сам созывает отряд барабаном.
@@ -794,7 +809,7 @@ func _update_social_roles(delta: float) -> void:
 				world.spawn_drum_call(global_position, self)
 	if goblin_type != GoblinType.ARCHER and goblin_type != GoblinType.DRUMMER:
 		_pack_leader_timer -= delta
-		if _pack_leader_timer <= 0.0 or _pack_leader == null or not is_instance_valid(_pack_leader):
+		if _pack_leader_timer <= 0.0 or _pack_leader == null or not is_instance_valid(_pack_leader) or _unreachable_stimuli.has(int(_pack_leader.get_instance_id())):
 			_pack_leader_timer = PACK_LEADER_CHOSEN_TIME
 			_pick_pack_leader()
 
@@ -809,6 +824,8 @@ func _find_nearest_ally(max_dist: float = 260.0) -> Node2D:
 		if "alive" in g and not g.alive:
 			continue
 		if "state" in g and int(g.state) in [State.FLEEING, State.HEALING]:
+			continue
+		if _unreachable_stimuli.has(int(g.get_instance_id())):
 			continue
 		var d: float = global_position.distance_to((g as Node2D).global_position)
 		if d < best_d:
@@ -915,6 +932,10 @@ func _decide() -> void:
 	if _should_flee():
 		_start_flee()
 		return
+	# SAFETY: если гоблин несёт носилки и HP просел ниже 30% — сначала бросаем носилки, потом бежим.
+	if state == State.CARRYING and float(hp) / float(maxi(1, max_hp)) < 0.30:
+		_start_flee()
+		return
 
 	var policy_pref: String = ""
 	var policy_path_local: String = ""
@@ -985,6 +1006,10 @@ func _decide() -> void:
 
 	# If currently attacking, keep commitment unless situation got bad / we must flee
 	if state == State.ATTACKING and _attack_target != null and is_instance_valid(_attack_target):
+		if _unreachable_stimuli.has(int(_attack_target.get_instance_id())):
+			_attack_target = null
+			state = State.WANDER
+			_pick_wander_target(true)
 		if _should_flee():
 			_start_flee()
 			return
@@ -1047,6 +1072,7 @@ func _decide() -> void:
 			_cancel_roam()
 
 	# --- CARRY (only when destination/target is designated) ---
+	var path_locked: bool = _path_fail_cd > 0.0
 	var carry_score: float = 0.0
 	if king.has_target:
 		var carry_drive: float = motiv * 1.0 + drum_inf * 0.6 + whip_inf * 0.8
@@ -1061,7 +1087,8 @@ func _decide() -> void:
 			carry_score *= 0.85
 		carry_score += float(drives.get("loyalty", 0.0)) * 0.10 + float(drives.get("pack", 0.0)) * 0.05
 		if policy_pref == "carry":
-			carry_score += 0.25
+			# Бонус дерева к переноске снижен и зависит от уверенности, чтобы не было самоусиления carry.
+			carry_score += 0.05 + 0.10 * float(policy_result.get("confidence", 0.0))
 		candidates.append({"action":"carry","score":carry_score,"reason":"carry_target"})
 		if carry_score > best_score:
 			best_score = carry_score
@@ -1069,7 +1096,7 @@ func _decide() -> void:
 
 	# --- Pick up stone if not scared by enemies (обычный ресурс, не главная цель) ---
 	var stone_node: Node2D = _find_nearest_stimulus("stone")
-	if stone_node != null and stones < 5:
+	if stone_node != null and stones < 5 and not path_locked:
 		var near_enemy: Node2D = _find_nearest_enemy()
 		var scared: bool = false
 		if near_enemy != null and is_instance_valid(near_enemy):
@@ -1087,7 +1114,7 @@ func _decide() -> void:
 
 	# --- Go eat food (to get carry motivation buff / self care) ---
 	var food_node: Node2D = _find_nearest_stimulus("food")
-	if food_node != null:
+	if food_node != null and not path_locked:
 		var dfood: float = global_position.distance_to(food_node.global_position)
 		var food_seek: float = 0.0
 		if carry_motivation < 20.0:
@@ -1111,7 +1138,7 @@ func _decide() -> void:
 			_gather_target = food_node
 
 	# --- GOLD activities ---
-	if gold_node != null:
+	if gold_node != null and not path_locked:
 		var score_gold2: float = gold_inf * (0.9 if carry_drive_now < 0.2 else 0.15)
 		if goblin_type == GoblinType.WARRIOR:
 			score_gold2 = gold_inf * 0.45
@@ -1128,7 +1155,7 @@ func _decide() -> void:
 			best_score = score_gold2; best_action = "gold"; _gather_target = gold_node
 
 	# --- RALLY to drum position (non-carriers may gather there) ---
-	if drum_inf > 0.1 and goblin_type == GoblinType.WARRIOR:
+	if drum_inf > 0.1 and goblin_type == GoblinType.WARRIOR and not path_locked:
 		var drum_node: Node2D = _find_nearest_stimulus("drum")
 		if drum_node != null:
 			var score_rally: float = drum_inf * 0.6
@@ -1137,7 +1164,7 @@ func _decide() -> void:
 
 	# --- Explore reward flag (open to all, first who reaches gets it) ---
 	var explore_node: Node2D = _find_nearest_stimulus("explore")
-	if explore_node != null:
+	if explore_node != null and not path_locked:
 		var dexp: float = global_position.distance_to(explore_node.global_position)
 		var reward_mult := 1.0
 		if "power" in explore_node: reward_mult += float(explore_node.power) * 0.25
@@ -1244,7 +1271,7 @@ func _decide() -> void:
 					best_score = seek_score
 					best_action = "seek_ally"
 					_gather_target = ally
-	if goblin_type == GoblinType.DRUMMER and _free_for_self() and _assigned_warrior != null and is_instance_valid(_assigned_warrior):
+	if goblin_type == GoblinType.DRUMMER and _free_for_self() and _assigned_warrior != null and is_instance_valid(_assigned_warrior) and not _unreachable_stimuli.has(int(_assigned_warrior.get_instance_id())):
 		var wd: float = global_position.distance_to((_assigned_warrior as Node2D).global_position)
 		if wd > DRUMMER_WARRIOR_FOLLOW_DIST:
 			var follow_score: float = 0.30 + 0.25 * (1.0 - clampf(wd / 300.0, 0.0, 1.0))
@@ -1257,7 +1284,7 @@ func _decide() -> void:
 				best_score = follow_score
 				best_action = "follow_warrior"
 				_gather_target = _assigned_warrior
-	if goblin_type != GoblinType.ARCHER and goblin_type != GoblinType.DRUMMER and _free_for_self() and _pack_leader != null and is_instance_valid(_pack_leader) and float(drives.get("pack", 0.0)) > 0.3:
+	if goblin_type != GoblinType.ARCHER and goblin_type != GoblinType.DRUMMER and _free_for_self() and _pack_leader != null and is_instance_valid(_pack_leader) and not _unreachable_stimuli.has(int(_pack_leader.get_instance_id())) and float(drives.get("pack", 0.0)) > 0.3:
 		var ld: float = global_position.distance_to((_pack_leader as Node2D).global_position)
 		if ld > PACK_FOLLOW_DIST:
 			var pack_score: float = 0.12 + float(drives.get("pack", 0.0)) * 0.22
@@ -1492,6 +1519,8 @@ func _start_carry() -> void:
 	if slot == -1:
 		return
 	var handle_pos: Vector2 = king.get_handle_world_positions()[slot]
+	if _path_fail_cd > 0.0 and handle_pos.distance_to(_last_failed_pos) < 24.0:
+		return
 	_go_to(handle_pos)
 	state = State.MOVE_TO_TARGET
 	set_meta("want_carry", true)
@@ -1865,6 +1894,11 @@ func _do_attack(delta: float) -> void:
 		target_pos = _attack_target.global_position
 		if path.is_empty() or path_index >= path.size():
 			_recalc_path()
+			if _attack_target == null or path.is_empty():
+				_attack_target = null
+				state = State.WANDER
+				_pick_wander_target(true)
+				return
 		_move_along_path(delta)
 	else:
 		if _attack_cd <= 0.0:
@@ -1973,20 +2007,50 @@ func _pick_wander_target(away_from_king: bool = false) -> void:
 		var offset: Vector2 = Vector2(randf_range(-radius, radius), randf_range(-radius, radius))
 		var cell: Vector2i = map.world_to_grid(center + offset)
 		if map.is_walkable(cell):
-			_go_to(map.grid_to_world(cell) + Vector2(map.tile_size / 2.0, map.tile_size / 2.0))
+			var target: Vector2 = map.grid_to_world(cell) + Vector2(map.tile_size / 2.0, map.tile_size / 2.0)
+			if map.has_method("get_path_world"):
+				var pth: PackedVector2Array = map.get_path_world(global_position, target)
+				if pth.is_empty() and global_position.distance_to(target) > 16.0:
+					continue
+				target_pos = target
+				path = pth
+				path_index = 0
+				if path.size() > 0 and global_position.distance_to(path[0]) < 4.0:
+					path_index = 1
+			else:
+				_go_to(target)
 			state = State.WANDER
 			return
 
-func _recalc_path() -> void:
+func _recalc_path() -> bool:
 	if map == null:
-		path = PackedVector2Array(); path_index = 0; return
+		path = PackedVector2Array(); path_index = 0; return false
 	path = map.get_path_world(global_position, target_pos)
 	path_index = 0
 	if path.size() > 0 and global_position.distance_to(path[0]) < 4.0:
 		path_index = 1
 	if path.is_empty() and global_position.distance_to(target_pos) > 16.0:
+		_last_failed_pos = target_pos
+		_path_fail_cd = 5.0
+		var failed_id: int = -1
+		if _gather_target != null and is_instance_valid(_gather_target) and (_gather_target as Node2D).global_position.distance_to(target_pos) < 16.0:
+			failed_id = int(_gather_target.get_instance_id())
+			_unreachable_stimuli[failed_id] = 5.0
+			_gather_target = null
+			if state in [State.GATHERING, State.MOVE_TO_TARGET, State.WANDER]:
+				state = State.WANDER
+				_pick_wander_target(true)
+		elif _attack_target != null and is_instance_valid(_attack_target) and (_attack_target as Node2D).global_position.distance_to(target_pos) < 16.0:
+			failed_id = int(_attack_target.get_instance_id())
+			_unreachable_stimuli[failed_id] = 5.0
+			_attack_target = null
+			if state == State.ATTACKING:
+				state = State.WANDER
+				_pick_wander_target(true)
 		_log("NAV empty_path to=%s from=%s" % [str(target_pos), str(global_position)])
-		_record_decision("path_fail", "empty_path", 0.0, null, {"to_x": target_pos.x, "to_y": target_pos.y, "from_x": global_position.x, "from_y": global_position.y})
+		_record_decision("path_fail", "empty_path", 0.0, null, {"to_x": target_pos.x, "to_y": target_pos.y, "from_x": global_position.x, "from_y": global_position.y, "failed_id": failed_id})
+		return false
+	return true
 
 func _try_unstuck_teleport() -> bool:
 	var ally: Node2D = _find_nearest_ally(900.0)
@@ -2065,6 +2129,8 @@ func _find_nearest_stimulus(kind: String) -> Node2D:
 	var best_d: float = 999999.0
 	for s: Variant in world.get_stimuli(kind):
 		if not is_instance_valid(s):
+			continue
+		if _unreachable_stimuli.has(int(s.get_instance_id())):
 			continue
 		var d: float = global_position.distance_to(s.global_position)
 		if d < best_d:
@@ -2513,6 +2579,7 @@ func _best_lair_attack_plan() -> Dictionary:
 	var best_rejected: Dictionary = {}
 	for l: Variant in world.get_lairs():
 		if not is_instance_valid(l) or not l.alive: continue
+		if _unreachable_stimuli.has(int(l.get_instance_id())): continue
 		var bonus: float = _bounty_bonus_for_target(l)
 		if bonus <= 0.0: continue
 		var d_me: float = global_position.distance_to(l.global_position)
@@ -2575,6 +2642,7 @@ func _best_attack_plan(defend_king: bool) -> Dictionary:
 		candidates.append(e)
 	for e: Variant in candidates:
 		if not is_instance_valid(e): continue
+		if _unreachable_stimuli.has(int(e.get_instance_id())): continue
 		# per-target bounty
 		var bounty: float = 0.0
 		if _bounty_bonus_for_target(e) > 0.0:

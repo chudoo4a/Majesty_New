@@ -19,6 +19,7 @@ var _next_stim_at: float = 5.0
 var _next_combat_at: float = 15.0
 var _next_peace_stim_at: float = 5.0
 var assert_metrics: bool = false
+var sim_hz: float = 60.0
 
 func _get_arg(name: String, default_val: String) -> String:
 	var env := OS.get_environment(name.to_upper())
@@ -37,8 +38,9 @@ func _init() -> void:
 	scenario = _get_arg("sim-scenario", _get_arg("SIM_SCENARIO", "escort"))
 	json_out = _get_arg("json", "0") in ["1","true","yes"]
 	assert_metrics = _get_arg("assert-metrics", "0") in ["1","true","yes"]
+	sim_hz = clampf(float(_get_arg("sim-hz", "60")), 10.0, 240.0)
 	seed(sim_seed)
-	print("[SIM] start seed=%d seconds=%.1f scenario=%s" % [sim_seed, sim_seconds, scenario])
+	print("[SIM] start seed=%d seconds=%.1f scenario=%s hz=%.0f" % [sim_seed, sim_seconds, scenario, sim_hz])
 
 	var packed = load("res://scenes/Main.tscn")
 	if packed == null:
@@ -62,7 +64,9 @@ func _init() -> void:
 				fixed_fps = true
 				break
 	if fixed_fps:
-		Engine.time_scale = 1.0
+		# Быстрый режим: при --sim-hz=30 движковый шаг 1/60 масштабируется в 1/30,
+		# а sim elapsed идёт тем же шагом 1/30 — кадров в 2 раза меньше.
+		Engine.time_scale = 60.0 / sim_hz
 	else:
 		var t0 := Time.get_ticks_usec()
 		await process_frame
@@ -81,9 +85,9 @@ func _init() -> void:
 	var elapsed := 0.0
 	var sample_acc := 0.0
 	var next_event := 5.0
+	var dt: float = 1.0 / sim_hz
 	while elapsed < sim_seconds:
 		await process_frame
-		var dt := 1.0 / 60.0
 		elapsed += dt
 		sample_acc += dt
 		if elapsed >= next_event:
