@@ -616,6 +616,27 @@ func _test_map_generation_route_v2() -> void:
 	_assert(rb_set.has("meadow") and rb_set.has("dark_forest") and rb_set.has("bog") and rb_set.has("rocky_ridge"), "map B: regions include all base biomes")
 	var mid_region: int = m.get_region_at_cell(m.route_cells[m.route_cells.size() / 2])
 	_assert(mid_region >= 0 and m.route_regions.has(mid_region), "map B: route cells lie in route regions")
+	# Этап C: рельеф, влажность, псевдорека и броды.
+	_assert(m.height_grid.size() == 84 and m.height_grid[0].size() == 112, "map C: heightmap grid built")
+	var hrange: Array = rep.get("height_range", [])
+	_assert(hrange.size() == 2 and float(hrange[0]) >= 0.0 and float(hrange[1]) <= 1.0 and float(hrange[1]) > float(hrange[0]), "map C: height range valid")
+	var h_sample: float = m.get_height_at_cell(m.route_cells[m.route_cells.size() / 2])
+	_assert(h_sample >= 0.0 and h_sample <= 1.0, "map C: height accessor works")
+	_assert(m.get_moisture_at_cell(m.route_cells[m.route_cells.size() / 2]) >= 0.0, "map C: moisture accessor works")
+	_assert(m.river_cells.size() >= 20, "map C: river band built")
+	_assert(m.ford_cells.size() >= 1, "map C: river has at least one ford")
+	var ford_on_road: bool = false
+	for fc: Vector2i in m.ford_cells:
+		if m.road_cells.has(fc) or m.route_cells.has(fc):
+			ford_on_road = true
+			break
+	_assert(ford_on_road, "map C: ford lies on road/route")
+	var river_ok: int = 0
+	for rc: Vector2i in m.river_cells:
+		var rb: String = m.get_biome_at_cell(rc)
+		if rb == "bog" or rb == "old_road":
+			river_ok += 1
+	_assert(float(river_ok) / float(maxi(1, m.river_cells.size())) > 0.85, "map C: river cells are bog/ford")
 	_assert(bool(rep.get("validation", {}).get("route_connected", false)) == true, "map v2: start-finish route connected")
 	_assert(m.route_cells.size() >= 60 and m.route_world.size() == m.route_cells.size(), "map v2: curved route built")
 	_assert(m.start_cell != m.finish_cell and m.start_cell != Vector2i(2, 2), "map v2: start not fixed corner")

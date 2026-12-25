@@ -37,6 +37,12 @@ var road_edges: Array = [] # [[a,b], ...]
 var route_regions: Array[int] = []
 var road_cells: Array[Vector2i] = []
 var road_dist: Array = []
+# --- Этап C: рельеф, влажность, псевдорека и броды ---
+var height_grid: Array = [] # 2D float 0..1
+var moisture_grid: Array = [] # 2D float 0..1
+var river_cells: Array[Vector2i] = []
+var ford_cells: Array[Vector2i] = []
+var river_dist: Array = []
 var _map_tex: ImageTexture = null # заранее отрисованная текстура всей карты (1 draw call вместо ~1000)
 
 const FLOOR_COLOR := Color(0.36, 0.45, 0.28)
@@ -276,10 +282,13 @@ func _generate_main_map() -> void:
 	_build_biome_regions(rng)
 	_choose_route_regions(rng)
 	_assign_region_biomes(rng)
+	_build_heightmap(rng)
 	_plan_route_via_regions(rng)
 	_build_road_graph(rng)
 	_compute_route_dist()
 	_compute_road_dist()
+	_generate_river(rng)
+	_mark_fords()
 	_clear_road_corridors()
 	_clear_around(start_cell, 5)
 	_clear_around(finish_cell, 4)
@@ -536,6 +545,172 @@ func _assign_region_biomes(rng: RandomNumberGenerator) -> void:
 	for i in range(n_reg):
 		regions[i]["biome"] = str(assigned[i])
 
+func _build_heightmap(rng: RandomNumberGenerator) -> void:
+	height_grid.clear()
+	moisture_grid.clear()
+	var n_height := FastNoiseLite.new()
+	n_height.seed = map_seed + 202
+	n_height.frequency = 0.032
+	n_height.fractal_octaves = 2
+	var n_moist := FastNoiseLite.new()
+	n_moist.seed = map_seed + 303
+	n_moist.frequency = 0.026
+	n_moist.fractal_octaves = 2
+	for y in range(map_height):
+		var hrow: Array = []
+		var mrow: Array = []
+		hrow.resize(map_width)
+		mrow.resize(map_width)
+		for x in range(map_width):
+			var rid: int = int(region_grid[y][x]) if region_grid.size() > y and region_grid[y].size() > x else -1
+			var rb: String = str(regions[rid].get("biome", "meadow")) if rid >= 0 and rid < regions.size() else "meadow"
+			var h: float = n_height.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
+			var m: float = n_moist.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
+			match rb:
+				"rocky_ridge":
+					h += 0.28
+					m -= 0.12
+				"bog":
+					h -= 0.25
+					m += 0.27
+				"dark_forest":
+					h += 0.04
+					m += 0.10
+				_:
+					h -= 0.03
+					m -= 0.02
+			hrow[x] = clampf(h, 0.0, 1.0)
+			mrow[x] = clampf(m, 0.0, 1.0)
+		height_grid.append(hrow)
+		moisture_grid.append(mrow)
+
+func _generate_river(rng: RandomNumberGenerator) -> void:
+	river_cells.clear()
+	ford_cells.clear()
+	river_dist.clear()
+	if route_world.size() < 2:
+		return
+	# Река пересекает тракт в одной точке (будущий брод) и уходит к двум краям карты.
+	var t: float = rng.randf_range(0.35, 0.65)
+	var crossing: Vector2 = _route_point_at(t)
+	var tangent: Vector2 = _route_tangent_at(t)
+	var across: Vector2 = Vector2(-tangent.y, tangent.x)
+	var edge_a_cell: Vector2i = _ray_to_border_cell(crossing, across)
+	var edge_b_cell: Vector2i = _ray_to_border_cell(crossing, -across)
+	if edge_a_cell == edge_b_cell:
+		return
+	var wa: Vector2 = grid_to_world(edge_a_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+	var wb: Vector2 = grid_to_world(edge_b_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+	var mid1: Vector2 = wa.lerp(crossing, 0.5) + tangent * rng.randf_range(-110.0, 110.0)
+	var mid2: Vector2 = crossing.lerp(wb, 0.5) + tangent * rng.randf_range(-110.0, 110.0)
+	var mid1_c: Vector2i = _clamp_map_cell(world_to_grid(mid1), 4)
+	var mid2_c: Vector2i = _clamp_map_cell(world_to_grid(mid2), 4)
+	var pts: Array[Vector2] = [Vector2(edge_a_cell), Vector2(mid1_c), Vector2(world_to_grid(crossing)), Vector2(mid2_c), Vector2(edge_b_cell)]
+	var smooth: Array[Vector2] = pts.duplicate()
+	for _it in range(2):
+		var nxt: Array[Vector2] = []
+		nxt.append(smooth[0])
+		for i in range(smooth.size() - 1):
+			var a: Vector2 = smooth[i]
+			var b: Vector2 = smooth[i + 1]
+			nxt.append(a.lerp(b, 0.25))
+			nxt.append(a.lerp(b, 0.75))
+		nxt.append(smooth[smooth.size() - 1])
+		smooth = nxt
+	var line_cells: Array[Vector2i] = []
+	var prev_c: Vector2i = Vector2i(roundi(smooth[0].x), roundi(smooth[0].y))
+	for i in range(1, smooth.size()):
+		var next_c: Vector2i = Vector2i(roundi(smooth[i].x), roundi(smooth[i].y))
+		_tmp_line_cells(prev_c, next_c, line_cells)
+		prev_c = next_c
+	var seen: Dictionary = {}
+	for c: Vector2i in line_cells:
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				var nc := Vector2i(c.x + dx, c.y + dy)
+				if nc.x < 0 or nc.y < 0 or nc.x >= map_width or nc.y >= map_height:
+					continue
+				if nc.distance_to(start_cell) < 5 or nc.distance_to(finish_cell) < 5:
+					continue
+				var key: int = nc.y * map_width + nc.x
+				if seen.has(key):
+					continue
+				seen[key] = true
+				river_cells.append(nc)
+	_compute_river_dist()
+
+func _ray_to_border_cell(origin_world: Vector2, dir: Vector2) -> Vector2i:
+	var ts: float = float(tile_size)
+	var start_c: Vector2i = world_to_grid(origin_world)
+	var last: Vector2i = start_c
+	var step: Vector2 = dir.normalized() * 8.0
+	var p: Vector2 = origin_world
+	for _i in range(400):
+		p += step
+		var c: Vector2i = world_to_grid(p)
+		if c.x < border_thickness or c.y < border_thickness or c.x >= map_width - border_thickness or c.y >= map_height - border_thickness:
+			return last
+		last = c
+	return last
+
+func _clamp_map_cell(c: Vector2i, margin: int) -> Vector2i:
+	return Vector2i(clampi(c.x, margin, map_width - margin - 1), clampi(c.y, margin, map_height - margin - 1))
+
+func _compute_river_dist() -> void:
+	river_dist.clear()
+	for y in range(map_height):
+		var row: Array = []
+		row.resize(map_width)
+		for x in range(map_width):
+			row[x] = 9999
+		river_dist.append(row)
+	var queue: Array[Vector2i] = []
+	for c: Vector2i in river_cells:
+		if c.x >= 0 and c.y >= 0 and c.x < map_width and c.y < map_height:
+			river_dist[c.y][c.x] = 0
+			queue.append(c)
+	var head: int = 0
+	while head < queue.size():
+		var cur: Vector2i = queue[head]
+		head += 1
+		var d: int = int(river_dist[cur.y][cur.x])
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				if dx == 0 and dy == 0:
+					continue
+				var nx: int = cur.x + dx
+				var ny: int = cur.y + dy
+				if nx < 0 or ny < 0 or nx >= map_width or ny >= map_height:
+					continue
+				if int(river_dist[ny][nx]) > d + 1:
+					river_dist[ny][nx] = d + 1
+					queue.append(Vector2i(nx, ny))
+
+func _mark_fords() -> void:
+	ford_cells.clear()
+	if river_cells.is_empty():
+		return
+	var river_set: Dictionary = {}
+	for c: Vector2i in river_cells:
+		river_set[c.y * map_width + c.x] = true
+	var seen_f: Dictionary = {}
+	for c: Vector2i in road_cells:
+		var k: int = c.y * map_width + c.x
+		if river_set.has(k) and not seen_f.has(k):
+			seen_f[k] = true
+			ford_cells.append(c)
+	# Если дорога прошла только по краю русла — добавляем ближайшую клетку русла как брод.
+	if ford_cells.is_empty() and not route_cells.is_empty():
+		var mid: Vector2i = route_cells[route_cells.size() / 2]
+		var best_c: Vector2i = river_cells[0]
+		var best_d: float = 1e18
+		for rc: Vector2i in river_cells:
+			var dd: float = Vector2(rc).distance_to(Vector2(mid))
+			if dd < best_d:
+				best_d = dd
+				best_c = rc
+		ford_cells.append(best_c)
+
 func _plan_route_via_regions(rng: RandomNumberGenerator) -> void:
 	var points: Array[Vector2] = [Vector2(start_cell)]
 	for k in range(1, route_regions.size() - 1):
@@ -691,13 +866,31 @@ func _clear_road_corridors() -> void:
 	_clear_around(finish_cell, 4)
 
 func _apply_region_biomes() -> void:
+	# Биом = базовый биом региона + высота/влажность + псевдорека; дороги и броды — old_road.
 	for y in range(map_height):
 		for x in range(map_width):
 			var rid: int = int(region_grid[y][x])
-			if rid >= 0 and rid < regions.size():
-				biome_grid[y][x] = str(regions[rid]["biome"])
-			else:
-				biome_grid[y][x] = "meadow"
+			var base: String = str(regions[rid]["biome"]) if rid >= 0 and rid < regions.size() else "meadow"
+			var h: float = float(height_grid[y][x]) if height_grid.size() > y else 0.5
+			var m: float = float(moisture_grid[y][x]) if moisture_grid.size() > y else 0.5
+			if river_dist.size() > y and int(river_dist[y][x]) < 9999:
+				var rd: float = float(river_dist[y][x])
+				m = clampf(m + maxf(0.0, 1.0 - rd / 7.0) * 0.42, 0.0, 1.0)
+			var biome: String = base
+			if base == "meadow" or base == "dark_forest":
+				if h >= 0.78 and m < 0.60:
+					biome = "rocky_ridge"
+				elif h <= 0.30 and m >= 0.62:
+					biome = "bog"
+			elif base == "bog" and h >= 0.86 and m < 0.50:
+				biome = "rocky_ridge"
+			biome_grid[y][x] = biome
+	for rc: Vector2i in river_cells:
+		if grid[rc.y][rc.x] == 1:
+			continue
+		if rc.distance_to(start_cell) < 4 or rc.distance_to(finish_cell) < 4:
+			continue
+		biome_grid[rc.y][rc.x] = "bog"
 	for c: Vector2i in road_cells:
 		for y in range(c.y - 1, c.y + 2):
 			for x in range(c.x - 1, c.x + 2):
@@ -707,6 +900,9 @@ func _apply_region_biomes() -> void:
 					continue
 				if (x - c.x) * (x - c.x) + (y - c.y) * (y - c.y) <= 1:
 					biome_grid[y][x] = "old_road"
+	# Броды выделяем как старую дорогу/переправу, чтобы читались на реке.
+	for fc: Vector2i in ford_cells:
+		biome_grid[fc.y][fc.x] = "old_road"
 	_paint_circle_biome(start_cell, 3, "meadow")
 	_paint_circle_biome(finish_cell, 3, "old_road")
 
@@ -860,6 +1056,8 @@ func _generate_ridges(rng: RandomNumberGenerator) -> void:
 		var cx: int = rng.randi_range(border_thickness + 3, map_width - border_thickness - 4)
 		var cy: int = rng.randi_range(border_thickness + 3, map_height - border_thickness - 4)
 		if int(route_dist[cy][cx]) < 11 or int(road_dist[cy][cx]) < 4:
+			continue
+		if get_height_at_cell(Vector2i(cx, cy)) < 0.52:
 			continue
 		if Vector2i(cx, cy).distance_to(start_cell) < 12 or Vector2i(cx, cy).distance_to(finish_cell) < 12:
 			continue
@@ -1103,6 +1301,16 @@ func get_region_biome(region_id: int) -> String:
 		return ""
 	return str(regions[region_id].get("biome", ""))
 
+func get_height_at_cell(cell: Vector2i) -> float:
+	if height_grid.size() <= cell.y or height_grid[cell.y].size() <= cell.x or cell.x < 0 or cell.y < 0:
+		return 0.0
+	return float(height_grid[cell.y][cell.x])
+
+func get_moisture_at_cell(cell: Vector2i) -> float:
+	if moisture_grid.size() <= cell.y or moisture_grid[cell.y].size() <= cell.x or cell.x < 0 or cell.y < 0:
+		return 0.0
+	return float(moisture_grid[cell.y][cell.x])
+
 func get_route_world() -> PackedVector2Array:
 	return route_world
 
@@ -1163,6 +1371,15 @@ func _finalize_generation_report(route_connected: bool) -> void:
 	generation_report["region_biomes"] = _region_biome_summary()
 	generation_report["route_regions"] = route_regions.duplicate()
 	generation_report["road_edges"] = road_edges.size()
+	generation_report["river_cells"] = river_cells.size()
+	generation_report["fords"] = ford_cells.size()
+	if not height_grid.is_empty():
+		var hmin: float = 1.0; var hmax: float = 0.0
+		for hy in range(height_grid.size()):
+			for hx in range(height_grid[hy].size()):
+				var hv: float = float(height_grid[hy][hx])
+				hmin = minf(hmin, hv); hmax = maxf(hmax, hv)
+		generation_report["height_range"] = [snappedf(hmin, 0.01), snappedf(hmax, 0.01)]
 
 func _region_biome_summary() -> Dictionary:
 	var out: Dictionary = {}
@@ -1565,6 +1782,12 @@ func _draw() -> void:
 			draw_line(Vector2(0.0, py), Vector2(float(map_width * tile_size), py), GRID_LINE_COLOR, 1.0)
 		if route_world.size() >= 2:
 			draw_polyline(route_world, Color(0.95, 0.82, 0.35, 0.75), 3.0)
+		for rc: Vector2i in river_cells:
+			var rcp := grid_to_world(rc) + Vector2(tile_size / 2.0, tile_size / 2.0)
+			draw_circle(rcp, tile_size * 0.42, Color(0.2, 0.55, 0.95, 0.28))
+		for fc: Vector2i in ford_cells:
+			var fcp := grid_to_world(fc) + Vector2(tile_size / 2.0, tile_size / 2.0)
+			draw_circle(fcp, tile_size * 0.5, Color(0.95, 0.8, 0.3, 0.65))
 		for site: Variant in reserved_sites:
 			var sd: Dictionary = site
 			var sc: Vector2i = sd.get("cell", Vector2i.ZERO)
