@@ -131,10 +131,151 @@ function renderPolicyExamples(container, examples, actionFilter) {
 }
 function setPolicyFilter(action) {
   POLICY_FILTER = action || '';
-  renderPolicyTreeInto(el('policyTree'), window._policyPaths || [], window._policyFlows || [], window._policyExamples || []);
+  renderPolicyTreeInto(el('policyTree'), window._policyPaths || [], window._policyFlows || [], window._policyExamples || [], 'Дерево решений (выборка)');
   renderPolicyExamples(el('policyExamples'), window._policyExamples || [], POLICY_FILTER);
+  if (el('policyModal')?.classList.contains('open')) {
+    renderPolicyModalTree();
+    applyPolicyModalTransform();
+  }
 }
-function renderPolicyTreeInto(container, paths, flows, examples) {
+
+let POLICY_MODAL = { scale: 1, tx: 0, ty: 0, dragging: false, lx: 0, ly: 0, data: null, title: '' };
+
+function fitPolicyPreview(container) {
+  const wrap = container.querySelector('.ptree');
+  if (!wrap) return;
+  const inner = wrap.querySelector('.ptree-inner');
+  if (!inner) return;
+  inner.style.transform = 'none';
+  const avail = Math.max(100, wrap.clientWidth - 28);
+  const natural = Math.max(1, inner.scrollWidth);
+  const scale = Math.min(1, avail / natural);
+  inner.style.transform = `scale(${scale})`;
+  inner.style.transformOrigin = 'top left';
+  const h = Math.max(60, Math.ceil((inner.scrollHeight || inner.offsetHeight) * scale + 28));
+  wrap.style.height = h + 'px';
+}
+
+function renderPolicyModalTree() {
+  const stage = el('policyModalStage');
+  if (!stage || !POLICY_MODAL.data) return;
+  const byPath = {};
+  for (const p of (POLICY_MODAL.data.paths || [])) byPath[p.path] = (byPath[p.path] || 0) + Number(p.n || 0);
+  const flowsByNode = {};
+  for (const f of (POLICY_MODAL.data.flows || [])) flowsByNode[f.node] = f;
+  stage.innerHTML = `<div class="ptree-inner">${renderPolicyNode(POLICY_TREE, byPath, flowsByNode)}</div>`;
+}
+
+function applyPolicyModalTransform() {
+  const stage = el('policyModalStage');
+  if (!stage) return;
+  stage.style.transform = `translate(${POLICY_MODAL.tx}px, ${POLICY_MODAL.ty}px) scale(${POLICY_MODAL.scale})`;
+  const z = el('policyModalZoom');
+  if (z) z.textContent = Math.round(POLICY_MODAL.scale * 100) + '%';
+}
+
+function policyModalFit() {
+  const view = el('policyModalView'), stage = el('policyModalStage');
+  if (!view || !stage) return;
+  stage.style.transform = 'none';
+  const sw = Math.max(1, stage.scrollWidth || stage.offsetWidth || 1);
+  const sh = Math.max(1, stage.scrollHeight || stage.offsetHeight || 1);
+  const vw = view.clientWidth, vh = view.clientHeight;
+  const scale = Math.max(0.15, Math.min(1, (vw - 48) / sw, (vh - 48) / sh));
+  POLICY_MODAL.scale = scale;
+  POLICY_MODAL.tx = Math.max(16, (vw - sw * scale) / 2);
+  POLICY_MODAL.ty = Math.max(16, (vh - sh * scale) / 2);
+  applyPolicyModalTransform();
+}
+
+function policyModalReset() { policyModalFit(); }
+
+function zoomPolicyModalAt(factor, cx, cy) {
+  const old = POLICY_MODAL.scale;
+  const s = Math.max(0.15, Math.min(3.5, old * factor));
+  if (s === old) return;
+  POLICY_MODAL.tx = cx - (cx - POLICY_MODAL.tx) * (s / old);
+  POLICY_MODAL.ty = cy - (cy - POLICY_MODAL.ty) * (s / old);
+  POLICY_MODAL.scale = s;
+  applyPolicyModalTransform();
+}
+
+function policyModalZoom(dir) {
+  const view = el('policyModalView');
+  if (!view) return;
+  const r = view.getBoundingClientRect();
+  zoomPolicyModalAt(dir > 0 ? 1.18 : 1 / 1.18, r.width / 2, r.height / 2);
+}
+
+function openPolicyModal(paths, flows, examples, title) {
+  const modal = el('policyModal');
+  if (!modal) return;
+  POLICY_MODAL.data = { paths: paths || [], flows: flows || [] };
+  POLICY_MODAL.title = title || 'Дерево решений';
+  const t = el('policyModalTitle');
+  if (t) t.textContent = POLICY_MODAL.title + ' — колесо: зум, перетаскивание: панорама';
+  renderPolicyModalTree();
+  modal.classList.add('open');
+  modal.setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+  requestAnimationFrame(() => policyModalFit());
+}
+
+function closePolicyModal() {
+  const m = el('policyModal');
+  if (!m) return;
+  m.classList.remove('open');
+  m.setAttribute('aria-hidden', 'true');
+  document.body.style.overflow = '';
+}
+
+function setupPolicyModal() {
+  const view = el('policyModalView');
+  if (!view) return;
+  view.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = view.getBoundingClientRect();
+    zoomPolicyModalAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+  view.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest && e.target.closest('.pleaf')) return;
+    POLICY_MODAL.dragging = true;
+    POLICY_MODAL.lx = e.clientX;
+    POLICY_MODAL.ly = e.clientY;
+    view.classList.add('dragging');
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!POLICY_MODAL.dragging) return;
+    POLICY_MODAL.tx += e.clientX - POLICY_MODAL.lx;
+    POLICY_MODAL.ty += e.clientY - POLICY_MODAL.ly;
+    POLICY_MODAL.lx = e.clientX;
+    POLICY_MODAL.ly = e.clientY;
+    applyPolicyModalTransform();
+  });
+  window.addEventListener('mouseup', () => {
+    if (POLICY_MODAL.dragging) {
+      POLICY_MODAL.dragging = false;
+      view.classList.remove('dragging');
+    }
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && el('policyModal')?.classList.contains('open')) {
+      e.preventDefault();
+      closePolicyModal();
+    }
+  });
+  window.addEventListener('resize', () => {
+    document.querySelectorAll('.ptree').forEach(w => {
+      const c = w.parentElement;
+      if (c) fitPolicyPreview(c);
+    });
+  });
+  view.addEventListener('dblclick', (e) => { if (e.target === view) policyModalFit(); });
+}
+
+function renderPolicyTreeInto(container, paths, flows, examples, title) {
   if (!container) return;
   window._policyPaths = paths || [];
   window._policyFlows = flows || [];
@@ -147,8 +288,20 @@ function renderPolicyTreeInto(container, paths, flows, examples) {
   for (const f of (flows || [])) flowsByNode[f.node] = f;
   const has = (paths || []).length > 0;
   const legend = Object.entries(POLICY_NODE_TYPES).map(([k, v]) => `<span class="ptype-legend ${v.cls}">${esc(v.label)}</span>`).join('');
-  container.innerHTML = `<div class="small" style="margin-bottom:8px;">${has ? 'Есть решения с policy tree в выборке. Клик по листу — примеры решений.' : 'В выборке нет решений с policy tree (запустите симуляцию с --policy-tree=1).'} ${legend}</div>
-    <div class="ptree"><div class="ptree-inner">${renderPolicyNode(POLICY_TREE, byPath, flowsByNode)}</div></div>`;
+  const modalTitle = title || 'Дерево решений';
+  container.innerHTML = `<div class="ptree-note"><span class="small">${has ? 'Клик по дереву — развернуть на весь экран (зум колесиком мыши). Клик по листу — примеры решений.' : 'В выборке нет решений с policy tree (запустите симуляцию с --policy-tree=1).'}</span><span>${legend}<button class="secondary policyExpandBtn" style="margin-left:10px;">Развернуть</button></span></div>
+    <div class="ptree" title="Клик — развернуть на весь экран"><div class="ptree-inner">${renderPolicyNode(POLICY_TREE, byPath, flowsByNode)}</div></div>`;
+  const expand = () => openPolicyModal(paths || [], flows || [], examples || [], modalTitle);
+  const wrap = container.querySelector('.ptree');
+  if (wrap) {
+    wrap.addEventListener('click', (ev) => {
+      if (ev.target.closest && ev.target.closest('.pleaf')) return;
+      expand();
+    });
+    requestAnimationFrame(() => fitPolicyPreview(container));
+  }
+  const btn = container.querySelector('.policyExpandBtn');
+  if (btn) btn.addEventListener('click', (ev) => { ev.stopPropagation(); expand(); });
 }
 const DRIVE_RU = {
   hunger: 'Голод', safety: 'Безопасность', greed: 'Жадность', loyalty: 'Лояльность',
@@ -335,6 +488,14 @@ const COUNTER_META = {
   flee_reenter_count: ['Гоблины: повторные побеги', 'Сколько раз гоблин снова убегал во время 8-секундного кулдауна после лечения (детект цикла).'],
   goblin_revived: ['Гоблины: оживлено', 'Сколько павших гоблинов оживлено за золото через лазарет (Z).'],
   leader_carried: ['Лидеры: перенесено на новый уровень', 'Сколько лидеров перенесено со снимком (уровень, таланты, вещи) на новый уровень.'],
+  return_to_king: ['Гоблины: автовозврат к дому', 'Сколько раз гоблин уходил дальше 1.8× личного радиуса и возвращался к королю/стоянке.'],
+  roam_events: ['Гоблины: roam-вылазки', 'Сколько раз гоблин начинал самостоятельную вылазку вокруг дома.'],
+  roam_beyond_leash: ['Гоблины: roam за личным радиусом', 'Сколько roam-якорей оказалось дальше personal_leash от дома.'],
+  dist_sample_total: ['Дистанция: всего замеров', 'Замеры расстояния гоблинов от дома каждые 5 с.'],
+  dist_le_200: ['Дистанция: ≤200 px', 'Замеры, где гоблин был в пределах 200 px от дома.'],
+  dist_gt_500: ['Дистанция: >500 px', 'Замеры, где гоблин был дальше 500 px от дома.'],
+  home_zone_samples: ['Дистанция: в personal_leash', 'Замеры, где гоблин был в пределах личного радиуса.'],
+  far_zone_samples: ['Дистанция: дальше 1.8×leash', 'Замеры, где гоблин был в дальней зоне.'],
   enemy_hoard_raid: ['Монстры: миграция к кладу', 'Сколько раз кабан/разбойник смещался к богатому логову за добычей.'],
   pack_raid_started: ['Гоблины: рейд стаи', 'Сколько раз стая сама получила цель атаковать ближайшее логово.'],
   king_under_pressure: ['Король: давление', 'Сколько раз король был под атакой дольше 5 с и охрана получала +20 loyalty.'],
@@ -651,7 +812,7 @@ function renderRunDetail(r, unitFilter) {
     <h3 style="margin:14px 0 8px 0;">События мира (команды/фазы/стимулы)</h3>
     <table><thead><tr><th>t (сек)</th><th>Событие</th><th>Данные</th></tr></thead><tbody>${wes || '<tr><td colspan="3" class="muted">нет world-событий (запусти новый прогон)</td></tr>'}</tbody></table>
   `;
-  renderPolicyTreeInto(document.getElementById('runPolicyTree'), r.policy_paths || [], r.policy_flows || [], r.policy_examples || []);
+  renderPolicyTreeInto(document.getElementById('runPolicyTree'), r.policy_paths || [], r.policy_flows || [], r.policy_examples || [], 'Дерево решений (прогон #' + r.id + ')');
   renderPolicyExamples(document.getElementById('runPolicyExamples'), r.policy_examples || [], '');
   renderDrives(document.getElementById('runDrives'), r.drive_avgs || []);
   const btn = document.getElementById('applyUnitFilterBtn');
@@ -675,7 +836,7 @@ async function refresh() {
   renderStateBars(summary);
   renderFunnel(summary);
   renderDiagnostics(summary);
-  renderPolicyTreeInto(el('policyTree'), summary.policy_paths || [], summary.policy_flows || [], summary.policy_examples || []);
+  renderPolicyTreeInto(el('policyTree'), summary.policy_paths || [], summary.policy_flows || [], summary.policy_examples || [], 'Дерево решений (выборка)');
   renderPolicyPaths(el('policyPaths'), summary.policy_paths || []);
   renderPolicyExamples(el('policyExamples'), summary.policy_examples || [], POLICY_FILTER);
   renderDrives(el('driveBars'), summary.drive_avgs || []);
@@ -728,6 +889,7 @@ el('saveBtn').addEventListener('click', async () => {
 
 renderLegends();
 renderGuide();
+setupPolicyModal();
 refresh().catch(e => {
   el('summaryCards').innerHTML = `<div class="muted">Ошибка загрузки: ${esc(e.message)}</div>`;
 });

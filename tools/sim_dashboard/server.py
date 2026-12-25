@@ -98,6 +98,7 @@ def json_response(handler, obj, status=200):
     handler.send_header('Content-Type', 'application/json; charset=utf-8')
     handler.send_header('Content-Length', str(len(data)))
     handler.send_header('Access-Control-Allow-Origin', '*')
+    handler.send_header('Cache-Control', 'no-store')
     handler.end_headers()
     handler.wfile.write(data)
 
@@ -283,7 +284,8 @@ def query_runs(args=None):
     args = args or {}
     clause, vals = _run_filters(args)
     conn = db()
-    rows = conn.execute(f'SELECT * FROM runs {clause} ORDER BY id DESC LIMIT 500', vals).fetchall()
+    rows = conn.execute(f'''SELECT id, created_at, scenario, seed, seconds, goblins_alive, enemies_alive, gold, phase
+                           FROM runs {clause} ORDER BY id DESC LIMIT 500''', vals).fetchall()
     result = []
     for r in rows:
         item = dict(r)
@@ -446,6 +448,7 @@ def query_run(run_id):
     except Exception:
         item['timeline'] = []
         item['config'] = {}
+    item.pop('raw_json', None)
     item['world_events'] = [dict(x) for x in conn.execute('SELECT * FROM world_events WHERE run_id=? ORDER BY id DESC LIMIT 300', (run_id,)).fetchall()]
     conn.close()
     return item
@@ -471,6 +474,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(data)
 

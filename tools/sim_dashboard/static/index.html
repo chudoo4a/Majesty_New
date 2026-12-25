@@ -29,6 +29,10 @@
             <option value="idle">Простой (idle)</option>
             <option value="combat">Бой (combat)</option>
             <option value="mixed">Смешанный (mixed)</option>
+            <option value="peaceful_300">Мирная жизнь (peaceful_300)</option>
+            <option value="lair">Штурм логова (lair)</option>
+            <option value="camp">Стоянка (camp)</option>
+            <option value="long_run">Длинный прогон (long_run)</option>
           </select>
         </label>
         <label>Мин. время прогона (сек)
@@ -160,6 +164,23 @@
       </div>
     </section>
   </main>
+
+  <div id="policyModal" class="pmodal" aria-hidden="true">
+    <div class="pmodal-bar">
+      <b id="policyModalTitle">Дерево решений</b>
+      <div class="pmodal-controls">
+        <button class="secondary" onclick="policyModalZoom(-1)">−</button>
+        <span id="policyModalZoom" class="muted">100%</span>
+        <button class="secondary" onclick="policyModalZoom(1)">+</button>
+        <button class="secondary" onclick="policyModalReset()">Сброс</button>
+        <button class="secondary" onclick="closePolicyModal()">Закрыть (Esc)</button>
+      </div>
+    </div>
+    <div class="pmodal-view" id="policyModalView">
+      <div class="pmodal-stage" id="policyModalStage"></div>
+    </div>
+    <div class="pmodal-hint small">Колесо мыши — зум · перетаскивание — панорама · клик по листу — примеры решений внизу.</div>
+  </div>
 
   <script src="/app.js"></script>
 </body>

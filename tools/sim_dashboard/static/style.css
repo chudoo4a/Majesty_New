@@ -94,3 +94,17 @@ button.secondary:hover { background:#4a515c; }
 .mchart-fill { height:100%; background:#4fa35a; border-radius:4px; }
 .mchart-fill-blue { background:#4a8ab8; }
 .mchart-val { text-align:right; color:#f1f5f9; font-variant-numeric:tabular-nums; }
+/* Policy tree: inline fitted preview + fullscreen modal with wheel zoom/pan */
+.ptree { overflow:hidden; position:relative; cursor:zoom-in; max-height:360px; }
+.ptree:hover { border-color:#4a5d75; }
+.ptree-inner { display:flex; align-items:flex-start; gap:12px; width:max-content; transform-origin:top left; }
+.ptree-note { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
+.pmodal { display:none; position:fixed; inset:0; z-index:9999; background:rgba(8,10,14,.95); flex-direction:column; }
+.pmodal.open { display:flex; }
+.pmodal-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 16px; background:#151a21; border-bottom:1px solid var(--line); }
+.pmodal-controls { display:flex; gap:8px; align-items:center; }
+.pmodal-view { flex:1; position:relative; overflow:hidden; cursor:grab; background:#0b0e12; touch-action:none; }
+.pmodal-view.dragging { cursor:grabbing; }
+.pmodal-stage { position:absolute; left:0; top:0; transform-origin:0 0; will-change:transform; padding:24px; width:max-content; }
+.pmodal-hint { padding:6px 16px; background:#151a21; border-top:1px solid var(--line); }
+.pmodal .pleaf { cursor:pointer; }
