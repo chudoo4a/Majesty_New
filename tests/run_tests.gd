@@ -587,8 +587,42 @@ func _test_enemy_king_textures() -> void:
 		_assert(src.begins_with("art/concepts/GoblinKing/P2/"), "enemy P2 texture wired into sheet metadata: " + cid)
 
 
+func _test_chunk_seams(M) -> void:
+	# Четыре однотонные текстуры на пересечении чанков. В центре ожидаем
+	# равные вклады красного, зелёного, синего и чёрного.
+	var m = M.new()
+	m.map_width = 17
+	m.map_height = 17
+	m.tile_size = 32
+	m._surface_cache_ready = true
+	var textures := []
+	for color in [Color.RED, Color.GREEN, Color.BLUE, Color.BLACK]:
+		var image := Image.create_empty(32, 32, false, Image.FORMAT_RGBA8)
+		image.fill(color)
+		textures.append(image)
+	var keys := ["rock:test", "test_grass", "test_road", "test_dirt"]
+	for y in range(17):
+		for x in range(17):
+			var id := int(x >= 16) + 2 * int(y >= 16)
+			m._surf_keys.append(keys[id])
+			m._surf_imgs.append(textures[id])
+	for cc in [Vector2i.ONE, Vector2i.DOWN, Vector2i.RIGHT, Vector2i.ZERO]:
+		var chunk: Image = m._ensure_chunk_texture(cc).get_image()
+		var px := 511 if cc.x == 0 else 0
+		var py := 511 if cc.y == 0 else 0
+		var corner := chunk.get_pixel(px, py)
+		_assert(absf(corner.r - 0.25) < 0.02 and absf(corner.g - 0.25) < 0.02 and absf(corner.b - 0.25) < 0.02, "equal four-way blend at chunk corner %s" % cc)
+		if cc.y == 0:
+			var edge := chunk.get_pixel(px, 16)
+			_assert(absf(edge.r - 0.5) < 0.01 and absf(edge.g - 0.5) < 0.01, "rock blends across chunk border %s" % cc)
+			_assert(chunk.get_pixel(16, 16) == textures[cc.x].get_pixel(0, 0), "tile centers retain original texture")
+	for key in keys:
+		M._masked_edge_cache.erase(key + "|32|14|50")
+	m.free()
+
 func _test_surface_tile_blending() -> void:
 	var M = load("res://scripts/map_generator.gd")
+	_test_chunk_seams(M)
 	_assert(M._tile_blend_fade(32) == 14, "surface blend: fade width for 32px tiles is 14px")
 	_assert(M._tile_blend_fade(2) == 0, "surface blend: tiny tiles disable blending")
 	_assert(absf(M._tile_edge_alpha(0, 14, 0.80) - 0.80) < 0.001, "surface blend: edge alpha is full strength")
@@ -605,9 +639,9 @@ func _test_surface_tile_blending() -> void:
 	var mr: Image = masked[1] as Image
 	var mtl: Image = masked[4] as Image
 	_assert(ml.get_size() == Vector2i(256, 256), "surface blend: mask texture size preserved")
-	_assert(ml.get_pixel(0, 0).a > 0.75 and ml.get_pixel(20, 0).a == 0.0, "surface blend: left edge alpha gradient")
-	_assert(mr.get_pixel(255, 0).a > 0.75 and mr.get_pixel(230, 0).a == 0.0, "surface blend: right edge alpha gradient")
-	_assert(mtl.get_pixel(0, 0).a > 0.75 and mtl.get_pixel(20, 20).a == 0.0, "surface blend: top-left corner alpha gradient")
+	_assert(absf(ml.get_pixel(0, 0).a - 0.5) < 0.01 and ml.get_pixel(20, 0).a == 0.0, "surface blend: left edge alpha gradient")
+	_assert(absf(mr.get_pixel(255, 0).a - 0.5) < 0.01 and mr.get_pixel(230, 0).a == 0.0, "surface blend: right edge alpha gradient")
+	_assert(absf(mtl.get_pixel(0, 0).a - 0.25) < 0.01 and mtl.get_pixel(20, 20).a == 0.0, "surface blend: top-left corner alpha gradient")
 	m.generate()
 	var t0: int = Time.get_ticks_msec()
 	var chunk0: ImageTexture = m._ensure_chunk_texture(Vector2i(0, 0))
@@ -618,7 +652,7 @@ func _test_surface_tile_blending() -> void:
 	_assert(m.get_chunk_count() == Vector2i(1, 1), "map chunks: 14x12 map is one chunk")
 	_assert(m.get_cached_chunk_count() == 1, "map chunks: built chunk is cached")
 	var cache: Dictionary = M._masked_edge_cache
-	_assert(cache.has("test_surface_blend|32|14|80"), "surface blend: edge masks cached")
+	_assert(cache.has("test_surface_blend|32|14|50"), "surface blend: edge masks cached")
 	# Многочанковая карта: размеры крайних чанков и LRU-вытеснение.
 	var m2 = M.new()
 	m2.map_width = 20
