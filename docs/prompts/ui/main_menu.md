@@ -1,6 +1,6 @@
 # Главное меню игры
 
-Промпт для концептов главного меню «Король Гоблинов». Формат 16:9, результаты — `art/concepts/ui_menu/menu_variant_*.png` (untracked art).
+Промпт для концептов главного меню «Король Гоблинов». Формат 16:9, результаты — `art/concepts/ui_menu/menu_variant_*.png` (в git). Вырезанные из концептов эмблема короны, костёр, анимации и фоновые пластины — в `assets/ui/` (см. [UIAssets.md](../../wiki/UIAssets.md)).
 
 ## Базовый промпт (RU)
 
@@ -28,6 +28,13 @@
 - Все надписи на русском; без английского текста, лишних кнопок и водяных знаков.
 - Читаемость при 1280×720.
 - Сохранять в `art/concepts/ui_menu/menu_variant_a..d.png`.
+
+## Вырезанные ассеты из концептов
+- **Корона A** → `assets/ui/icons/crown_emblem.png` (96×96) + петля `assets/ui/anim/crown_idle_strip.png` (8 кадров).
+- **Костёр B** → `assets/ui/icons/campfire.png` (128×128) + петля `assets/ui/anim/campfire_loop_strip.png` (8 кадров).
+- **Фоновые пластины без меню и текста:** `assets/ui/backgrounds/menu_road_art.png` (из A, 1250×1080), `assets/ui/backgrounds/menu_camp_art.png` (из B, 1200×1080).
+- **Превью и манифест:** [assets/ui/preview.png](../../../assets/ui/preview.png), [assets/ui/ui_manifest.json](../../../assets/ui/ui_manifest.json).
+- Концепты C и D оставлены как самостоятельные полноэкранные композиции без нарезки.
 
 ## Изображения в проекте
 - **Вариант A — «Король на дороге»**: [art/concepts/ui_menu/menu_variant_a.png](../../../art/concepts/ui_menu/menu_variant_a.png)

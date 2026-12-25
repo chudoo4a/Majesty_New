@@ -183,6 +183,7 @@ func _init() -> void:
 	_test_biome_idle_fallback()
 	_test_enemy_multipliers_survive_levelup()
 	_test_meat_drops_and_appetite()
+	_test_ui_assets_layout()
 	print("[TEST] Done. passed=%d failed=%d" % [_passed, _failed])
 	if _failed > 0:
 		quit(1)
@@ -3048,3 +3049,36 @@ func _test_meat_drops_and_appetite() -> void:
 	_assert(meat_cfg is Dictionary and str(meat_cfg.get("mode", "")) == "M1+A", "meat config: AI config exposes M1+A parameters")
 	gob.free()
 	m.free()
+
+func _test_ui_assets_layout() -> void:
+	var manifest_path := "res://assets/ui/ui_manifest.json"
+	_assert(FileAccess.file_exists(manifest_path), "ui assets: manifest exists")
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(manifest_path))
+	_assert(parsed is Dictionary, "ui assets: manifest is valid JSON")
+	if not (parsed is Dictionary):
+		return
+	var icons: Dictionary = parsed.get("icons", {})
+	_assert(icons.size() == 8, "ui assets: 8 extracted icons in manifest")
+	for id: String in ["action_food", "action_drum", "action_whip", "action_gold_lure", "action_bounty", "action_explore", "crown_emblem", "campfire"]:
+		var icon: Dictionary = icons.get(id, {})
+		var p: String = "res://assets/ui/" + str(icon.get("path", ""))
+		_assert(icon.get("path", "") != "" and FileAccess.file_exists(p), "ui assets: icon file exists: " + id)
+		_assert(icon.get("game_element", "") != "" and icon.get("source", "") != "", "ui assets: icon mapped to game element: " + id)
+	var anims: Dictionary = parsed.get("animations", {})
+	_assert(anims.size() == 8, "ui assets: 8 animation strips in manifest")
+	for an: String in ["action_food_idle", "action_drum_idle", "action_whip_idle", "action_gold_lure_idle", "action_bounty_idle", "action_explore_idle", "crown_idle", "campfire_loop"]:
+		var a: Dictionary = anims.get(an, {})
+		var strip_path: String = "res://assets/ui/" + str(a.get("strip", ""))
+		var cell: Array = a.get("cell", [])
+		_assert(int(a.get("frames", 0)) == 8 and cell.size() == 2 and float(a.get("fps", 0.0)) > 0.0 and bool(a.get("loop", false)), "ui assets: animation metadata valid: " + an)
+		_assert(FileAccess.file_exists(strip_path), "ui assets: animation strip exists: " + an)
+		var tex: Texture2D = load(strip_path) as Texture2D
+		_assert(tex != null and cell.size() == 2 and tex.get_width() == int(cell[0]) * 8 and tex.get_height() == int(cell[1]), "ui assets: animation strip is 8 horizontal frames: " + an)
+	var bgs: Dictionary = parsed.get("backgrounds", {})
+	_assert(bgs.size() == 2, "ui assets: 2 menu background plates")
+	for bg_name: String in ["menu_road_art", "menu_camp_art"]:
+		var bg: Dictionary = bgs.get(bg_name, {})
+		var bp: String = "res://assets/ui/" + str(bg.get("path", ""))
+		_assert(bool(bg.get("path", "") != "") and FileAccess.file_exists(bp), "ui assets: background plate exists: " + bg_name)
+	var concepts: Dictionary = parsed.get("concepts", {})
+	_assert(concepts.size() == 8 and concepts.has("menu_variant_a.png") and concepts.has("ingame_variant_b.png"), "ui assets: all 8 source concepts mapped")

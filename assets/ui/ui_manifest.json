@@ -1,0 +1,282 @@
+{
+  "schema": 1,
+  "root": "res://assets/ui",
+  "generated_by": "tools/art/extract_ui_concepts.py",
+  "source_dir": "art/concepts/ui_menu",
+  "source_of_truth": "Последние версии 8 концептов из art/concepts/ui_menu/ (menu_variant_a..d, ingame_variant_a..d)",
+  "concepts": {
+    "menu_variant_a.png": {
+      "game_element": "Главное меню, вариант A — «Король на дороге»",
+      "description": "Король на носилках на сумеречной лесной дороге, меню справа; используется для эмблемы короны и фоновой пластины.",
+      "extracted": [
+        "icons/crown_emblem.png",
+        "anim/crown_idle_strip.png",
+        "backgrounds/menu_road_art.png"
+      ]
+    },
+    "menu_variant_b.png": {
+      "game_element": "Главное меню, вариант B — «Лагерь гоблинов»",
+      "description": "Лагерь у палатки и костра, король на подушках, меню-пергамент справа; используется для костра и фоновой пластины.",
+      "extracted": [
+        "icons/campfire.png",
+        "anim/campfire_loop_strip.png",
+        "backgrounds/menu_camp_art.png"
+      ]
+    },
+    "menu_variant_c.png": {
+      "game_element": "Главное меню, вариант C — «Трон из коряг»",
+      "description": "Крупный план короля на троне, меню снизу по центру; самостоятельный концепт, спрайты не вырезались.",
+      "extracted": []
+    },
+    "menu_variant_d.png": {
+      "game_element": "Главное меню, вариант D — «Карта похода»",
+      "description": "Пергаментная карта с маршрутом старт→финиш, фигурками короля и гоблинов, меню слева; самостоятельный концепт.",
+      "extracted": []
+    },
+    "ingame_variant_a.png": {
+      "game_element": "Игровой HUD, вариант A — «Классика»",
+      "description": "Верхняя полоса ресурсов на всю ширину, инспектор справа, отряд и мини-карта слева, события снизу, действия по центру.",
+      "extracted": []
+    },
+    "ingame_variant_b.png": {
+      "game_element": "Игровой HUD, вариант B — «Военный планшет»",
+      "description": "Верхняя панель с портретом короля, левая колонка отряда и целей, инспектор справа, быстрые действия внизу; источник самых чётких иконок действий.",
+      "extracted": [
+        "icons/action_food.png",
+        "icons/action_drum.png",
+        "icons/action_whip.png",
+        "icons/action_gold_lure.png",
+        "icons/action_bounty.png",
+        "icons/action_explore.png",
+        "anim/action_food_idle_strip.png",
+        "anim/action_drum_idle_strip.png",
+        "anim/action_whip_idle_strip.png",
+        "anim/action_gold_lure_idle_strip.png",
+        "anim/action_bounty_idle_strip.png",
+        "anim/action_explore_idle_strip.png"
+      ]
+    },
+    "ingame_variant_c.png": {
+      "game_element": "Игровой HUD, вариант C — «Пергамент и дерево»",
+      "description": "Угловые панели-карточки, крупная шкала злости сверху, мини-карта справа снизу; самостоятельный концепт.",
+      "extracted": []
+    },
+    "ingame_variant_d.png": {
+      "game_element": "Игровой HUD, вариант D — «Компактный рейнджер»",
+      "description": "Тонкая верхняя строка, раскрывающиеся карточки отряда/инспектора, крупные иконки действий внизу, максимум обзора карты.",
+      "extracted": []
+    }
+  },
+  "icons": {
+    "action_food": {
+      "path": "icons/action_food.png",
+      "size": [
+        64,
+        64
+      ],
+      "alt": "Еда (H) — окорок",
+      "game_element": "Стимул «Еда» (H), покупной рацион; иконка кнопки/маркера еды",
+      "source": "ingame_variant_b.png"
+    },
+    "action_drum": {
+      "path": "icons/action_drum.png",
+      "size": [
+        64,
+        64
+      ],
+      "alt": "Барабан (B)",
+      "game_element": "Стимул «Барабан» (B), гоблинский боевой барабан; иконка кнопки/маркера",
+      "source": "ingame_variant_b.png"
+    },
+    "action_whip": {
+      "path": "icons/action_whip.png",
+      "size": [
+        64,
+        64
+      ],
+      "alt": "Кнут (V)",
+      "game_element": "Стимул «Кнут» (V); иконка кнопки/маркера",
+      "source": "ingame_variant_b.png"
+    },
+    "action_gold_lure": {
+      "path": "icons/action_gold_lure.png",
+      "size": [
+        64,
+        64
+      ],
+      "alt": "Золото-приманка (G)",
+      "game_element": "Стимул «Золото-приманка» (G), золотая монета; иконка кнопки/маркера",
+      "source": "ingame_variant_b.png"
+    },
+    "action_bounty": {
+      "path": "icons/action_bounty.png",
+      "size": [
+        64,
+        64
+      ],
+      "alt": "Награда (T)",
+      "game_element": "Награда/баунти (T), звезда награды; иконка кнопки/маркера",
+      "source": "ingame_variant_b.png"
+    },
+    "action_explore": {
+      "path": "icons/action_explore.png",
+      "size": [
+        64,
+        64
+      ],
+      "alt": "Разведка (E)",
+      "game_element": "Разведка/флаг разведки (E); иконка-глаз в HUD",
+      "source": "ingame_variant_b.png"
+    },
+    "crown_emblem": {
+      "path": "icons/crown_emblem.png",
+      "size": [
+        96,
+        96
+      ],
+      "alt": "Эмблема короны короля гоблинов",
+      "game_element": "Логотип/эмблема короны в меню (варианты A–C) и декаль короля",
+      "source": "menu_variant_a.png"
+    },
+    "campfire": {
+      "path": "icons/campfire.png",
+      "size": [
+        128,
+        128
+      ],
+      "alt": "Костёр гоблинского лагеря (меню B)",
+      "game_element": "Костёр лагеря на экране меню (вариант B) и возможный декор стоянки",
+      "source": "menu_variant_b.png"
+    }
+  },
+  "animations": {
+    "action_food_idle": {
+      "strip": "anim/action_food_idle_strip.png",
+      "frames": 8,
+      "cell": [
+        64,
+        64
+      ],
+      "fps": 6.0,
+      "loop": true,
+      "kind": "ui_hover_idle",
+      "game_element": "Стимул «Еда» (H), покупной рацион; иконка кнопки/маркера еды"
+    },
+    "action_drum_idle": {
+      "strip": "anim/action_drum_idle_strip.png",
+      "frames": 8,
+      "cell": [
+        64,
+        64
+      ],
+      "fps": 10.0,
+      "loop": true,
+      "kind": "ui_hover_idle",
+      "game_element": "Стимул «Барабан» (B), гоблинский боевой барабан; иконка кнопки/маркера"
+    },
+    "action_whip_idle": {
+      "strip": "anim/action_whip_idle_strip.png",
+      "frames": 8,
+      "cell": [
+        64,
+        64
+      ],
+      "fps": 10.0,
+      "loop": true,
+      "kind": "ui_hover_idle",
+      "game_element": "Стимул «Кнут» (V); иконка кнопки/маркера"
+    },
+    "action_gold_lure_idle": {
+      "strip": "anim/action_gold_lure_idle_strip.png",
+      "frames": 8,
+      "cell": [
+        64,
+        64
+      ],
+      "fps": 6.0,
+      "loop": true,
+      "kind": "ui_hover_idle",
+      "game_element": "Стимул «Золото-приманка» (G), золотая монета; иконка кнопки/маркера"
+    },
+    "action_bounty_idle": {
+      "strip": "anim/action_bounty_idle_strip.png",
+      "frames": 8,
+      "cell": [
+        64,
+        64
+      ],
+      "fps": 6.0,
+      "loop": true,
+      "kind": "ui_hover_idle",
+      "game_element": "Награда/баунти (T), звезда награды; иконка кнопки/маркера"
+    },
+    "action_explore_idle": {
+      "strip": "anim/action_explore_idle_strip.png",
+      "frames": 8,
+      "cell": [
+        64,
+        64
+      ],
+      "fps": 6.0,
+      "loop": true,
+      "kind": "ui_hover_idle",
+      "game_element": "Разведка/флаг разведки (E); иконка-глаз в HUD"
+    },
+    "crown_idle": {
+      "strip": "anim/crown_idle_strip.png",
+      "frames": 8,
+      "cell": [
+        96,
+        96
+      ],
+      "fps": 6.0,
+      "loop": true,
+      "kind": "logo_idle",
+      "game_element": "Эмблема короны в главном меню"
+    },
+    "campfire_loop": {
+      "strip": "anim/campfire_loop_strip.png",
+      "frames": 8,
+      "cell": [
+        128,
+        128
+      ],
+      "fps": 8.0,
+      "loop": true,
+      "kind": "prop_loop",
+      "game_element": "Костёр лагеря в главном меню (вариант B)"
+    }
+  },
+  "backgrounds": {
+    "menu_road_art": {
+      "path": "backgrounds/menu_road_art.png",
+      "size": [
+        1250,
+        1080
+      ],
+      "source": "menu_variant_a.png",
+      "description": "Левая иллюстрация меню A (король на дороге) без панели и текста",
+      "usage": "фон/иллюстрация главного меню (слева), поверх — меню и логотип"
+    },
+    "menu_camp_art": {
+      "path": "backgrounds/menu_camp_art.png",
+      "size": [
+        1200,
+        1080
+      ],
+      "source": "menu_variant_b.png",
+      "description": "Левая иллюстрация меню B (лагерь у костра) без панели и текста",
+      "usage": "фон/иллюстрация главного меню (слева), поверх — меню и логотип"
+    }
+  },
+  "source_sha256_16": {
+    "ingame_variant_a.png": "557f3f7583aa6836",
+    "ingame_variant_b.png": "457d95a3a59e3d2e",
+    "ingame_variant_c.png": "9c27c5e3a337c96d",
+    "ingame_variant_d.png": "ab6c41d107079b9b",
+    "menu_variant_a.png": "da70319c3e74c05d",
+    "menu_variant_b.png": "2e98f922559862ff",
+    "menu_variant_c.png": "434a26eac79c2168",
+    "menu_variant_d.png": "c74cf6b33167aa58"
+  }
+}

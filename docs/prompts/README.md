@@ -13,8 +13,9 @@
 ## Оглавление
 
 ### Интерфейс
-- [Главное меню](ui/main_menu.md) — 16:9, логотип «КОРОЛЬ ГОБЛИНОВ», русские пункты меню.
+- [Главное меню](ui/main_menu.md) — 16:9, логотип «КОРОЛЬ ГОБЛИНОВ», русские пункты меню, 4 компоновки.
 - [Игровой HUD](ui/game_hud.md) — HUD в процессе игры, 4 компоновки.
+- [Иконки HUD и спрайты из концептов](ui/icons.md) — что вырезано из концептов, промпты новых иконок и таблица UI-анимаций.
 
 ### Гоблины (племя игрока)
 | Юнит | Файл | Игровой id / роль |
@@ -40,7 +41,7 @@
 ### Люди: деревня, крестьяне и королевская стража
 | Тип | Файл | Игровая привязка |
 |---|---|---|
-| Деревня (луг/старая дорога, богатая, лесная заимка, разграбленная) | [humans/village.md](humans/village.md) | `village.gd`, 4 деревни на карте |
+| Деревня: обычная, богатая, лесная заимка + разрушенные состояния | [humans/village.md](humans/village.md) | `village.gd`, 4 деревни на карте; состояния `LOOTED`/`RECOVERING` |
 | Крестьянин-пахарь | [humans/peasants/farmer.md](humans/peasants/farmer.md) | `villager.gd`, `ROLE_PEASANT` |
 | Крестьянка | [humans/peasants/woman.md](humans/peasants/woman.md) | визуальный вариант `ROLE_PEASANT` |
 | Староста | [humans/peasants/elder.md](humans/peasants/elder.md) | `villager.gd`, `ROLE_ELDER` |
@@ -60,18 +61,32 @@
 | Логова (4 объекта) | [world/lairs.md](world/lairs.md) | `lair.gd`, `assets/textures/lairs/` |
 | Стоянка (палатка, мусор) | [world/camp.md](world/camp.md) | `camp.gd`, `assets/textures/props/` |
 
+### Предметы, стимулы и маркеры
+| Объект | Файл | Игровая привязка |
+|---|---|---|
+| Мясо с убитых (порции small/medium/large) | [items/meat.md](items/meat.md) | `FOOD` + `food_kind="meat"` (M1), `meat_drops.gd` |
+| Рацион `H`, лесные грибы, болотные травы | [items/food.md](items/food.md) | `FOOD` + `food_kind="ration"` / `"wild"` |
+| Барабан | [items/drum.md](items/drum.md) | `StimulusType.DRUM` (`B`); не путать с барабанщиком |
+| Кнут | [items/whip.md](items/whip.md) | `StimulusType.WHIP` (`V`) |
+| Золото: монета-приманка и горка | [items/gold.md](items/gold.md) | `StimulusType.GOLD` (`G`), клады, дроп |
+| Камни | [items/stone.md](items/stone.md) | `StimulusType.STONE`, метательный ресурс |
+| Награда за врага/логово | [items/bounty_marker.md](items/bounty_marker.md) | `StimulusType.BOUNTY` (`T`) |
+| Флаг разведки | [items/explore_flag.md](items/explore_flag.md) | `StimulusType.EXPLORE` (`E`) |
+| Метка грабежа деревни | [items/village_raid_marker.md](items/village_raid_marker.md) | `StimulusType.VILLAGE_RAID` (`T` по деревне) |
+
 ## Изображения в проекте
 
 У каждого промпта есть раздел «Изображения в проекте» со ссылками и встроенными превью. Что уже есть:
 
-- **UI:** 4 концепта меню и 4 концепта игрового HUD — `art/concepts/ui_menu/menu_variant_a..d.png`, `ingame_variant_a..d.png` (добавлены в git).
+- **UI:** 4 концепта меню и 4 концепта игрового HUD — `art/concepts/ui_menu/menu_variant_a..d.png`, `ingame_variant_a..d.png` (в git). Из них вырезаны 8 спрайтов с прозрачностью, 8 анимационных полос и 2 фоновые пластины — `assets/ui/`; см. [wiki/UIAssets.md](../wiki/UIAssets.md) и [assets/ui/README.md](../../assets/ui/README.md).
 - **Гоблины:** готовые спрайты/превью в `assets/sprites/` и `assets/sprites/goblin_*_ai/`.
 - **Враги:** готовые листы 4×8 и превью в `assets/sprites/enemies/`.
 - **Мир:** 12 текстур биомов (`assets/textures/biomes/`), 4 логова (`assets/textures/lairs/`), 2 объекта стоянки (`assets/textures/props/`).
-- **Люди (деревня, крестьяне, королевская стража):** изображений в проекте пока нет; промпты ждут генерации.
+- **Предметы и маркеры:** для еды, барабана, кнута, золота-приманки, награды и разведки уже есть UI-иконки и анимации в `assets/ui/icons/action_*.png` и `assets/ui/anim/action_*_idle_strip.png`. Мировых спрайтов мяса, рациона, грибов/трав, камня, флага разведки, метки грабежа и горки золота пока нет — это новые промпты в `docs/prompts/items/`, ждут генерации.
+- **Люди (деревня, крестьяне, королевская стража):** изображений в проекте пока нет; промпты ждут генерации. Для деревни готовы отдельные промпты обычного, богатого и лесного состояния, а также три разрушенных состояния (`LOOTED`/`RECOVERING`).
 
 ## Правила хранения
 
-- В git попадают только тексты промптов (`docs/prompts/`); сырые сгенерированные изображения и концепты (untracked `art/`) не коммитятся.
-- Один юнит/тип = один файл; новые юниты добавляй отдельным файлом и строкой в этой таблице.
-- Формат листов и пути приёмки — `assets/sprites/README.md` и `docs/prompts/style.md`.
+- В git попадают тексты промптов (`docs/prompts/`), принятые игровые ассеты (`assets/ui/` и другие `assets/`) и согласованные концепты UI в `art/concepts/ui_menu/` (добавлены по запросу). Сырые сгенерированные изображения и промежуточные концепты в `art/generated/` и `art/concepts/*` (кроме `ui_menu`) не коммитятся.
+- Один юнит/тип/объект = один файл или раздел; новые объекты добавляй отдельным файлом и строкой в таблицах выше.
+- Формат листов и пути приёмки — `assets/sprites/README.md`, `assets/ui/README.md` и `docs/prompts/style.md`.
