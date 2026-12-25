@@ -2464,6 +2464,43 @@ func _test_architecture_modules() -> void:
 	k_in.free()
 	m_in.free()
 
+	# --- GoblinBrain: гистерезис, commit-окно и policy-бонус ---
+	var BrainScript = load("res://scripts/goblin_brain.gd")
+	var gb = BrainScript.new()
+	_assert(gb.is_needs_commit_action("carry") == true and gb.is_needs_commit_action("wander") == false, "brain: needs commit classification")
+	_assert(gb.is_needs_commit_action("raid_village") == true and gb.is_needs_commit_action("attack") == false, "brain: attack is not a needs-commit action")
+	gb.decide_policy_action = "gold"
+	gb.decide_policy_confidence = 0.5
+	_assert(gb.policy_bonus_for("gold", 0.25, 0.40) == 0.0, "brain: policy bonus ignored below confidence threshold")
+	gb.decide_policy_confidence = 0.65
+	_assert(absf(gb.policy_bonus_for("gold", 0.25, 0.40) - 0.25) < 0.001, "brain: policy bonus base at threshold")
+	gb.decide_policy_confidence = 0.95
+	var hi_b: float = gb.policy_bonus_for("gold", 0.25, 0.40)
+	_assert(hi_b > 0.25 and hi_b <= 0.40, "brain: policy bonus grows with confidence")
+	_assert(gb.policy_bonus_for("stone", 0.25, 0.40) == 0.0, "brain: policy bonus only for policy action")
+	gb.current_choice = "gold"
+	gb.needs_commit_cd = 0.0
+	var res_b: Dictionary = gb.pick_action_with_hysteresis([{"action": "gold", "score": 0.50}, {"action": "eat_food", "score": 0.53}], "eat_food", 0.53)
+	_assert(str(res_b.get("action", "")) == "gold", "brain: margin keeps current action")
+	_assert((res_b.get("candidate", {}) as Dictionary).get("action", "") == "gold", "brain: result includes chosen candidate")
+	res_b = gb.pick_action_with_hysteresis([{"action": "gold", "score": 0.50}, {"action": "eat_food", "score": 0.60}], "eat_food", 0.60)
+	_assert(str(res_b.get("action", "")) == "eat_food", "brain: clear better action switches")
+	res_b = gb.pick_action_with_hysteresis([{"action": "gold", "score": 0.50}, {"action": "attack_rejected", "score": 0.99}], "attack_rejected", 0.99)
+	_assert(str(res_b.get("action", "")) == "attack_rejected", "brain: raw best remains if no valid alternatives")
+	gb.current_choice = "carry"
+	gb.needs_commit_action = "carry"
+	gb.needs_commit_cd = 2.0
+	res_b = gb.pick_action_with_hysteresis([{"action": "carry", "score": 0.50}, {"action": "gold", "score": 0.90}], "gold", 0.90)
+	_assert(str(res_b.get("action", "")) == "carry", "brain: commit blocks switching to another needs action")
+	res_b = gb.pick_action_with_hysteresis([{"action": "carry", "score": 0.50}, {"action": "attack", "score": 0.60}], "attack", 0.60)
+	_assert(str(res_b.get("action", "")) == "attack", "brain: attack overrides commit")
+	res_b = gb.pick_action_with_hysteresis([{"action": "carry", "score": 0.50}, {"action": "defend_king", "score": 0.55}], "defend_king", 0.55)
+	_assert(str(res_b.get("action", "")) == "defend_king", "brain: defend_king overrides commit")
+	gb.tick(1.5)
+	_assert(gb.needs_commit_cd > 0.0 and gb.needs_commit_action == "carry", "brain: tick counts down commit window")
+	gb.tick(1.0)
+	_assert(gb.needs_commit_cd == 0.0 and gb.needs_commit_action == "", "brain: tick expires commit window")
+
 
 func _test_lair_defense_and_damage() -> void:
 	var L = load("res://scripts/lair.gd")
@@ -2538,7 +2575,7 @@ func _test_sprite_storage_layout() -> void:
 		_assert(ResourceLoader.exists(SpriteStorage.sheet_path(cid)), "storage path matches manifest: " + cid)
 
 func _test_all_scripts_load() -> void:
-	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd", "game_input.gd"]:
+	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd", "game_input.gd", "goblin_brain.gd"]:
 		var sc: Variant = load("res://scripts/" + f)
 		_assert(sc != null, "script loads: " + f)
 

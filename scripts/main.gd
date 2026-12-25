@@ -33,8 +33,8 @@ var map: MapGenerator
 var king: KingStretcher
 var camera: Camera2D:
 	get: return input_controller.camera if input_controller != null else null
-var input_controller: GameInput = null
-var hud: GameHud = null
+var input_controller = null
+var hud = null
 var info_label: Label:
 	get: return hud.info_label if hud != null else null
 var debug_draw: bool = false
@@ -109,7 +109,7 @@ var revive_list: VBoxContainer:
 	get: return hud.revive_list if hud != null else null
 var revive_open: bool = false
 # Архитектурный модуль экономики: main.gold — совместимое свойство-делегат.
-var economy: GameEconomy = GameEconomyScript.new(START_GOLD)
+var economy = GameEconomyScript.new(START_GOLD)
 var gold: int:
 	get:
 		return economy.gold
@@ -298,7 +298,7 @@ var sim_stats := {
 # Архитектурный модуль телеметрии: свойства ниже совместимы с прежними полями.
 const DECISION_LOG_MAX := 2000
 const WORLD_EVENT_LOG_MAX := 1000
-var telemetry_log: TelemetryLog = TelemetryLogScript.new(DECISION_LOG_MAX, WORLD_EVENT_LOG_MAX)
+var telemetry_log = TelemetryLogScript.new(DECISION_LOG_MAX, WORLD_EVENT_LOG_MAX)
 var decision_log: Array:
 	get:
 		return telemetry_log.decisions

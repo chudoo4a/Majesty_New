@@ -4,6 +4,7 @@ class_name Goblin
 
 const SpriteStorage = preload("res://scripts/sprite_storage.gd")
 const NavigationScript = preload("res://scripts/navigation.gd")
+const GoblinBrainScript = preload("res://scripts/goblin_brain.gd")
 
 enum GoblinType { PEON, CARRIER, WARRIOR, GATHERER, ARCHER, DRUMMER }
 enum State { IDLE, WANDER, MOVE_TO_TARGET, CARRYING, GATHERING, GUARDING, ATTACKING, FLEEING, HEALING, LOOTING }
@@ -131,16 +132,28 @@ const ESCORT_OFFSETS := [
 	Vector2(0, -80), Vector2(0, 80), Vector2(-95, 0), Vector2(95, 0),
 ]
 var _attack_commit_cd: float = 0.0
-var _needs_commit_action: String = ""
-var _needs_commit_cd: float = 0.0
+# Архитектурный модуль выбора намерения; свойства ниже сохраняют прежние имена полей.
+var brain = GoblinBrainScript.new()
+var _needs_commit_action: String:
+	get: return brain.needs_commit_action
+	set(value): brain.needs_commit_action = value
+var _needs_commit_cd: float:
+	get: return brain.needs_commit_cd
+	set(value): brain.needs_commit_cd = value
 var _escort_commit_cd: float = 0.0
 var _carry_commit_cd: float = 0.0
-var _current_choice: String = ""
+var _current_choice: String:
+	get: return brain.current_choice
+	set(value): brain.current_choice = value
 var _pack_following: bool = false
 var _drummer_following: bool = false
 var _path_fail_streak: int = 0
-var _decide_policy_action: String = ""
-var _decide_policy_confidence: float = 0.0
+var _decide_policy_action: String:
+	get: return brain.decide_policy_action
+	set(value): brain.decide_policy_action = value
+var _decide_policy_confidence: float:
+	get: return brain.decide_policy_confidence
+	set(value): brain.decide_policy_confidence = value
 var personal_gold: int = 0
 var personality: String = "normal" # brave/greedy/coward
 
@@ -1297,9 +1310,7 @@ func _process(delta: float) -> void:
 	if slow_timer <= 0.0:
 		slow_mult = 1.0
 	_path_fail_cd = maxf(0.0, _path_fail_cd - delta)
-	_needs_commit_cd = maxf(0.0, _needs_commit_cd - delta)
-	if _needs_commit_cd <= 0.0 and _needs_commit_action != "":
-		_needs_commit_action = ""
+	brain.tick(delta)
 	_escort_commit_cd = maxf(0.0, _escort_commit_cd - delta)
 	_carry_commit_cd = maxf(0.0, _carry_commit_cd - delta)
 	if not _unreachable_stimuli.is_empty():
@@ -1580,49 +1591,13 @@ func _policy_tree_active() -> bool:
 	return world != null and ("policy_tree_enabled" in world) and bool(world.policy_tree_enabled)
 
 func _is_needs_commit_action(action: String) -> bool:
-	return NEEDS_COMMIT_ACTIONS.has(action)
+	return brain.is_needs_commit_action(action)
 
 func _policy_bonus_for(action: String, base: float = 0.25, max_bonus: float = POLICY_BONUS_MAX) -> float:
-	if _decide_policy_action == "" or _decide_policy_action != action:
-		return 0.0
-	if _decide_policy_confidence < POLICY_CONFIDENCE_MIN:
-		return 0.0
-	var t: float = clampf((_decide_policy_confidence - POLICY_CONFIDENCE_MIN) / maxf(0.001, 1.0 - POLICY_CONFIDENCE_MIN), 0.0, 1.0)
-	return clampf(base + (max_bonus - base) * t, 0.0, POLICY_BONUS_MAX)
+	return brain.policy_bonus_for(action, base, max_bonus)
 
 func _pick_action_with_hysteresis(candidates: Array, raw_best_action: String, raw_best_score: float) -> Dictionary:
-	var by_action: Dictionary = {}
-	for c: Variant in candidates:
-		if not (c is Dictionary):
-			continue
-		var cd: Dictionary = c
-		var a: String = str(cd.get("action", ""))
-		if a == "" or a.ends_with("_rejected"):
-			continue
-		var sc: float = float(cd.get("score", 0.0))
-		if not by_action.has(a) or sc > float((by_action[a] as Dictionary).get("score", 0.0)):
-			by_action[a] = cd
-	var chosen: String = raw_best_action
-	var chosen_score: float = raw_best_score
-	if by_action.has(chosen):
-		chosen_score = float((by_action[chosen] as Dictionary).get("score", chosen_score))
-	# 1. Инерция/маржа: не дёргаться, если текущее действие почти не уступает лучшему.
-	if _current_choice != "" and _current_choice != chosen and by_action.has(_current_choice):
-		var cur_sc: float = float((by_action[_current_choice] as Dictionary).get("score", 0.0))
-		if cur_sc > 0.0 and raw_best_score < cur_sc + NEEDS_SWITCH_MARGIN:
-			chosen = _current_choice
-			chosen_score = cur_sc
-	# 2. Commit-окно needs-действий: не переключаться, кроме override (атака/защита/помощь).
-	if _needs_commit_cd > 0.0 and _needs_commit_action != "" and chosen != _needs_commit_action and by_action.has(_needs_commit_action):
-		var commit_sc: float = float((by_action[_needs_commit_action] as Dictionary).get("score", 0.0))
-		var override_now: bool = NEEDS_COMMIT_OVERRIDES.has(chosen) or chosen == "flee" or chosen == "defend_king"
-		if commit_sc > 0.0 and not override_now:
-			chosen = _needs_commit_action
-			chosen_score = commit_sc
-	var res: Dictionary = {"action": chosen, "score": chosen_score}
-	if by_action.has(chosen):
-		res["candidate"] = by_action[chosen]
-	return res
+	return brain.pick_action_with_hysteresis(candidates, raw_best_action, raw_best_score)
 
 func _pack_follow_needed() -> bool:
 	if _pack_leader == null or not is_instance_valid(_pack_leader) or not _free_for_self() \
