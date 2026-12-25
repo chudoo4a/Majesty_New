@@ -2,7 +2,7 @@ extends Node2D
 
 class_name Stimulus
 
-enum StimulusType { GOLD, FOOD, DRUM, WHIP, FLAG, BOUNTY, STONE, EXPLORE }
+enum StimulusType { GOLD, FOOD, DRUM, WHIP, FLAG, BOUNTY, STONE, EXPLORE, VILLAGE_RAID }
 
 @export var stimulus_type: StimulusType = StimulusType.GOLD
 @export var amount: int = 5
@@ -16,6 +16,7 @@ var reward_gold: int = 0
 var reward_exp: int = 0
 var target_enemy: Node = null
 var target_lair: int = -1
+var target_village: int = -1
 var is_loot: bool = false
 var world: Node = null
 
@@ -53,6 +54,17 @@ func _process(delta: float) -> void:
 			else:
 				# target dead/invalid; keep marker in place (will be handled) or remove
 				target_enemy = null
+	elif stimulus_type == StimulusType.VILLAGE_RAID:
+		if target_village >= 0 and world != null and world.has_method("get_villages"):
+			var found_v: Node = null
+			for v: Variant in world.get_villages():
+				if is_instance_valid(v) and int(v.village_id) == target_village:
+					found_v = v
+					break
+			if found_v == null or (found_v.has_method("has_loot") and not found_v.has_loot()):
+				take()
+				return
+			global_position = found_v.global_position + Vector2(0, -42)
 	# Анимируем/перерисовываем только стимулы в кадре (или при отсутствии камеры, напр. в тестах).
 	# 70+ далёких стимулов раньше перестраивали draw-команды каждый кадр и съедали ~3 мс.
 	if _is_near_camera():
@@ -138,3 +150,12 @@ func _draw() -> void:
 			draw_circle(Vector2(-3, 0), 3, Color(0.6, 0.6, 0.62))
 			draw_circle(Vector2(3, 2), 2.5, Color(0.45, 0.45, 0.48))
 			draw_circle(Vector2(-1, -2), 1.5, Color(0.75, 0.75, 0.78, 0.7))
+		StimulusType.VILLAGE_RAID:
+			# Метка «награда за грабёж»: красный мешок с монетой.
+			draw_circle(Vector2(0, 0), 11, Color(0.35, 0.12, 0.10, 0.9))
+			draw_arc(Vector2(0, 0), 11, 0, TAU, 20, Color(1.0, 0.72, 0.2), 2.0)
+			draw_circle(Vector2(0, 1), 6.5, Color(0.86, 0.68, 0.28))
+			draw_arc(Vector2(0, 1), 6.5, 0, TAU, 16, Color(0.38, 0.24, 0.08), 1.5)
+			draw_line(Vector2(-4, -6), Vector2(4, -6), Color(0.36, 0.22, 0.1), 2.0)
+			draw_line(Vector2(-3, -2), Vector2(3, 4), Color(0.45, 0.16, 0.12), 1.6)
+			draw_line(Vector2(3, -2), Vector2(-3, 4), Color(0.45, 0.16, 0.12), 1.6)

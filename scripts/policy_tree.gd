@@ -65,6 +65,9 @@ static func _build_context(g: Node) -> Dictionary:
 	var has_lair_bounty: bool = false
 	if g.has_method("_has_lair_bounty"):
 		has_lair_bounty = bool(g._has_lair_bounty())
+	var village_hint: Dictionary = {}
+	if g.has_method("_village_raid_hint"):
+		village_hint = g._village_raid_hint()
 	var escort_active: bool = false
 	if g.has_method("_should_escort_king"):
 		escort_active = bool(g._should_escort_king())
@@ -94,6 +97,8 @@ static func _build_context(g: Node) -> Dictionary:
 		"allies_nearby": allies_nearby,
 		"carry_need": carry_need,
 		"has_lair_bounty": has_lair_bounty,
+		"village_raid_marked": bool(village_hint.get("marked", false)),
+		"village_raid_dist": float(village_hint.get("dist", 9999.0)),
 		"escort_active": escort_active,
 		"archer_seek_ally": archer_seek_ally,
 		"drummer_follow": drummer_follow,
@@ -194,6 +199,7 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 	var reasons: Dictionary = {
 		"carry": "Нужно нести носилки и есть мотивация",
 		"attack_lair": "Есть награда за логово и достаточно сил",
+		"raid_village": "Есть метка грабежа деревни — идти грабить",
 		"attack": "Выгодная цель рядом",
 		"eat_food": "Низкая мотивация и рядом еда",
 		"gold": "Рядом золото",
@@ -206,6 +212,8 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 		scores["carry"] = 0.35 + 0.25 * carry_need + 0.25 * motivation + d_loyalty * 0.05 + d_pack * 0.05
 	if has_lair_bounty and enemy_power_ratio >= 0.9:
 		scores["attack_lair"] = 0.65 + 0.15 * minf(enemy_power_ratio, 2.0) + d_greed * 0.10 + d_bravado * 0.10
+	if bool(ctx.get("village_raid_marked", false)):
+		scores["raid_village"] = 0.80 + d_greed * 0.15 + d_bravado * 0.05 + d_pack * 0.05
 	var goblin_type_ctx: int = int(ctx.get("goblin_type", -1))
 	var is_warrior_ctx: bool = goblin_type_ctx == 2
 	var attack_threshold: float = 0.7 if is_warrior_ctx else 0.9

@@ -121,6 +121,25 @@ func _assert_metrics(main: Node, _elapsed: float) -> bool:
 		if stuck >= 5:
 			push_error("[SIM_ASSERT] enemy_stuck_detected >= 5")
 			ok = false
+	if scenario == "village_raid" and sim_seconds >= 120.0:
+		var v_spawned: int = int(st.get("villages_spawned", 0))
+		var v_mob: int = int(st.get("village_mob_formed", 0))
+		var v_loot: int = int(st.get("village_building_looted", 0))
+		var v_looted: int = int(st.get("village_looted", 0))
+		var anger: int = int(st.get("human_anger_added", 0))
+		print("[SIM_ASSERT] villages=%d mob_formed=%d looted_parts=%d villages_looted=%d anger_added=%d" % [v_spawned, v_mob, v_loot, v_looted, anger])
+		if v_spawned < 2:
+			push_error("[SIM_ASSERT] villages_spawned < 2")
+			ok = false
+		if v_mob < 1:
+			push_error("[SIM_ASSERT] village_mob_formed < 1")
+			ok = false
+		if v_loot < 1 or v_looted < 1:
+			push_error("[SIM_ASSERT] village was not looted (parts=%d looted=%d)" % [v_loot, v_looted])
+			ok = false
+		if anger < 20:
+			push_error("[SIM_ASSERT] human_anger_added < 20")
+			ok = false
 	print("[SIM_ASSERT] %s" % ("PASS" if ok else "FAIL"))
 	return ok
 
@@ -177,6 +196,25 @@ func _apply_scenario(main: Node) -> void:
 					gs[i].hp = maxi(5, int(gs[i].max_hp * 0.35))
 			if main.has_method("record_world_event"):
 				main.record_world_event("sim_camp", {"source": "sim"})
+		"village_raid":
+			# P0: король стоит, ближайшая деревня помечается меткой грабежа.
+			main.king.clear_target()
+			if main.has_method("record_world_event"):
+				main.record_world_event("sim_village_raid", {"source": "sim"})
+			if main.has_method("get_villages"):
+				var vs: Array = main.get_villages()
+				var best_v: Node = null
+				var best_d: float = 1e12
+				for v: Variant in vs:
+					if not is_instance_valid(v):
+						continue
+					var dv: float = start.distance_to((v as Node2D).global_position)
+					if dv < best_d:
+						best_d = dv
+						best_v = v
+				if best_v != null:
+					main.gold = maxi(main.gold, 8)
+					main._place_village_raid_marker(best_v)
 		"peaceful_300":
 			# Долгая мирная жизнь: король стоит, стимулы у логова будят умных монстров.
 			main.king.clear_target()

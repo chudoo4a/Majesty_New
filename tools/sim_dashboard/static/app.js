@@ -8,24 +8,24 @@ function esc(s) { return String(s ?? '').replaceAll('&','&amp;').replaceAll('<',
 function num(v, d=0) { const n = Number(v); return Number.isFinite(n) ? n.toFixed(d) : '0'; }
 
 const ACTION_RU = {
-  wander:'Бродит',carry:'Идёт к носилкам',carry_attach:'Взялся за носилки',detach:'Бросил носилки',attack:'Атакует',attack_hit:'Попадание',no_attack:'Не атакует',flee:'Бежит',heal:'Лечится/отходит',eat_food:'Идёт за едой',gold:'Идёт за золотом',stone:'Ищет камни',pickup_gold:'Подобрал золото',explore:'Идёт к флагу',claim_explore:'Забрал награду',rally:'К барабану',drummer:'Барабанит',defend_king:'Защищает короля',attack_lair:'Атакует логово',lair_hit:'Удар по логову',defend_self:'Отбивается от угрозы',attack_rejected:'Атака отклонена',attack_lair_rejected:'Штурм логова отклонён',camp_tent_heal:'Лечится в палатке',path_fail:'Нет пути',stuck:'Застрял',damage_taken:'Получил урон',dead:'Погиб',escort:'Сопровождает короля',seek_ally:'Идёт к союзнику',follow_warrior:'Следует за воином',follow_pack:'Держится стаи'
+  wander:'Бродит',carry:'Идёт к носилкам',carry_attach:'Взялся за носилки',detach:'Бросил носилки',attack:'Атакует',attack_hit:'Попадание',no_attack:'Не атакует',flee:'Бежит',heal:'Лечится/отходит',eat_food:'Идёт за едой',gold:'Идёт за золотом',stone:'Ищет камни',pickup_gold:'Подобрал золото',explore:'Идёт к флагу',claim_explore:'Забрал награду',rally:'К барабану',drummer:'Барабанит',defend_king:'Защищает короля',attack_lair:'Атакует логово',lair_hit:'Удар по логову',raid_village:'Идёт грабить деревню',loot:'Грабит деревню',loot_abort:'Бросил грабёж',defend_self:'Отбивается от угрозы',attack_rejected:'Атака отклонена',attack_lair_rejected:'Штурм логова отклонён',camp_tent_heal:'Лечится в палатке',path_fail:'Нет пути',stuck:'Застрял',damage_taken:'Получил урон',dead:'Погиб',escort:'Сопровождает короля',seek_ally:'Идёт к союзнику',follow_warrior:'Следует за воином',follow_pack:'Держится стаи'
 };
 const REASON_RU = {
-  default:'обычное блуждание',carry_target:'есть цель переноски',at_stretcher:'дошёл до носилок',no_target:'нет цели',no_motivation:'нет мотивации',defend_king:'король под угрозой',attack_plan:'выгодная цель',no_target_ratio:'нет выгодной цели',too_risky_ratio:'слишком рискованно',out_of_range:'вне радиуса',plan_rejected:'план отклонён',gather_stone:'нужны камни',food_or_motivation:'еда/мотивация',gold_nearby:'видит золото',explore_reward:'видит флаг',reward_taken:'награда получена',gold_taken:'золото подобрано',empty_path:'путь не найден',no_progress:'нет прогресса',melee_hit:'удар',throw_hit:'бросок камня',hit:'получил удар',killed:'погиб',state_transition:'смена состояния',lair_bounty:'награда за логово',defend_lair:'защита логова',lair_destroyed:'логова разрушено',camp_heal:'рядом палатка стоянки',under_attack:'под атакой — переключился на угрозу',low_hp_or_burst_or_morale:'мало HP / сильный урон / упала мораль',danger:'рядом опасность',attack_rejected:'атака отклонена',attack_lair_rejected:'штурм логова отклонён',king_moving:'король движется',archer_seek_shield:'лучнику нужна защита',drum_support:'подбадривает воина',pack_follow:'держится вместе с группой'
+  default:'обычное блуждание',carry_target:'есть цель переноски',at_stretcher:'дошёл до носилок',no_target:'нет цели',no_motivation:'нет мотивации',defend_king:'король под угрозой',attack_plan:'выгодная цель',no_target_ratio:'нет выгодной цели',too_risky_ratio:'слишком рискованно',out_of_range:'вне радиуса',plan_rejected:'план отклонён',gather_stone:'нужны камни',village_bounty:'метка грабежа деревни',greedy_raid:'жадность: можно пограбить',village_loot_start:'начал грабить',village_loot:'добыча из деревни',villager_interrupt:'жители помешали',target_lost:'цель грабежа потеряна',food_or_motivation:'еда/мотивация',gold_nearby:'видит золото',explore_reward:'видит флаг',reward_taken:'награда получена',gold_taken:'золото подобрано',empty_path:'путь не найден',no_progress:'нет прогресса',melee_hit:'удар',throw_hit:'бросок камня',hit:'получил удар',killed:'погиб',state_transition:'смена состояния',lair_bounty:'награда за логово',defend_lair:'защита логова',lair_destroyed:'логова разрушено',camp_heal:'рядом палатка стоянки',under_attack:'под атакой — переключился на угрозу',low_hp_or_burst_or_morale:'мало HP / сильный урон / упала мораль',danger:'рядом опасность',attack_rejected:'атака отклонена',attack_lair_rejected:'штурм логова отклонён',king_moving:'король движется',archer_seek_shield:'лучнику нужна защита',drum_support:'подбадривает воина',pack_follow:'держится вместе с группой'
 };
 function ruAction(a){ return ACTION_RU[a] || a || ''; }
 function ruReason(r){ return REASON_RU[r] || r || ''; }
 
 const POLICY_LEAF_RU = {
   flee: 'Бежать', attack: 'Атаковать', defend_king: 'Защищать короля',
-  carry: 'Нести носилки', attack_lair: 'Штурм логова', eat_food: 'Идти за едой',
+  carry: 'Нести носилки', attack_lair: 'Штурм логова', raid_village: 'Грабить деревню', eat_food: 'Идти за едой',
   gold: 'Идти за золотом', explore: 'К флагу разведки', stone: 'Искать камни',
   wander: 'Бродить', escort: 'Сопровождать короля', seek_ally: 'Идти к союзнику',
   follow_warrior: 'Следовать за воином', follow_pack: 'Держаться стаи'
 };
 const POLICY_LEAF_CLASS = {
   flee: 'pleaf-flee', attack: 'pleaf-attack', defend_king: 'pleaf-defend',
-  carry: 'pleaf-carry', attack_lair: 'pleaf-siege', eat_food: 'pleaf-food',
+  carry: 'pleaf-carry', attack_lair: 'pleaf-siege', raid_village: 'pleaf-attack', eat_food: 'pleaf-food',
   gold: 'pleaf-gold', explore: 'pleaf-explore', stone: 'pleaf-stone', wander: 'pleaf-wander',
   escort: 'pleaf-defend', seek_ally: 'pleaf-explore', follow_warrior: 'pleaf-defend', follow_pack: 'pleaf-explore'
 };
@@ -69,6 +69,7 @@ const POLICY_TREE = {
                 leaves: [
                   { leaf: 'carry', path: 'needs → carry' },
                   { leaf: 'attack_lair', path: 'needs → attack_lair' },
+                  { leaf: 'raid_village', path: 'needs → raid_village' },
                   { leaf: 'attack', path: 'needs → attack' },
                   { leaf: 'eat_food', path: 'needs → eat_food' },
                   { leaf: 'gold', path: 'needs → gold' },
@@ -420,6 +421,7 @@ const GOBLIN_STATES = {
   '6': { name: 'Атакует', desc: 'Сражается с врагом. Важно смотреть вместе с потерями и побегами.' },
   '7': { name: 'Убегает', desc: 'Паника/отступление из-за низкого HP, морали или бурст-урона.' },
   '8': { name: 'Лечится', desc: 'Отошёл в безопасное место и восстанавливает здоровье.' },
+  '9': { name: 'Грабит деревню', desc: 'Потрошит амбар или грядку; урон или крик жителей могут прервать грабёж.' },
 };
 
 const ENEMY_STATES = {
@@ -518,6 +520,20 @@ const COUNTER_META = {
   king_under_pressure: ['Король: давление', 'Сколько раз король был под атакой дольше 5 с и охрана получала +20 loyalty.'],
   lair_social_event: ['Логова: социальные события', 'Сколько раз двое жителей логова общались по расписанию.'],
   enemy_cascade_retreat: ['Монстры: каскадное отступление', 'Сколько раз после серии смертей рядом остальные монстры бежали/шли проверять.'],
+  villages_spawned: ['Деревни: создано', 'Сколько враждебных деревень появилось на карте.'],
+  village_skipped: ['Деревни: пропущено', 'Сколько деревень не удалось разместить (не нашлось площадки).'],
+  villagers_spawned: ['Деревни: жителей создано', 'Сколько крестьян и старост появилось (включая респавн после восстановления).'],
+  village_alert_started: ['Деревни: тревоги', 'Сколько раз жители замечали гоблинов и переходили к прогону.'],
+  village_mob_formed: ['Деревни: ополчение собрано', 'Сколько раз крестьяне собрались в отряд для атаки.'],
+  village_battle_started: ['Деревни: бой с ополчением', 'Сколько раз ополчение переходило к атаке на гоблинов.'],
+  village_routed: ['Деревни: ополчение разбито', 'Сколько раз ополчение бежало (50% потерь или гибель старосты).'],
+  village_raid_started: ['Деревни: начало грабежа', 'Сколько раз гоблин начинал грабить амбар или грядку.'],
+  village_building_looted: ['Деревни: добыча взята', 'Сколько порций из амбара/грядок унесено гоблинами.'],
+  village_looted: ['Деревни: разграблено', 'Сколько раз деревня полностью лишалась амбара и уходила на восстановление.'],
+  village_recovered: ['Деревни: восстановлено', 'Сколько раз разграбленная деревня возвращалась к обычной жизни.'],
+  villager_killed: ['Деревни: жителей убито', 'Сколько крестьян и старост погибло (даёт злость людей, но не опыт/золото гоблинам).'],
+  human_anger_added: ['Люди: злость выросла', 'Суммарный прирост шкалы «злость людей» за грабежи и убийства.'],
+  human_anger_decay: ['Люди: злость спала', 'Сколько единиц злости людей угасло со временем.'],
 };
 
 function stateName(side, code) {

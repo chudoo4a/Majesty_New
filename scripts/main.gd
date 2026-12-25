@@ -33,6 +33,13 @@ var goblins: Array = []
 var stimuli: Array = []
 var enemies: Array = []
 var lairs: Array = []
+var villages: Array = []
+var human_anger: int = 0
+var _village_accum: float = 0.0
+var _human_anger_decay_acc: float = 0.0
+const HUMAN_ANGER_MAX: int = 100
+const HUMAN_ANGER_DECAY_INTERVAL: float = 60.0
+const VILLAGE_RAID_MARKER_COST: int = 4
 var _lair_id_seq: int = 1
 var camp: Camp = null
 var _camp_id_seq: int = 1
@@ -103,6 +110,7 @@ var stim_costs := {
 	Stimulus.StimulusType.GOLD: 0,
 	Stimulus.StimulusType.FLAG: 0,
 	Stimulus.StimulusType.EXPLORE: 5,
+	Stimulus.StimulusType.VILLAGE_RAID: VILLAGE_RAID_MARKER_COST,
 }
 var stim_cooldowns := {
 	Stimulus.StimulusType.FOOD: 2.0,
@@ -112,6 +120,7 @@ var stim_cooldowns := {
 	Stimulus.StimulusType.GOLD: 1.0,
 	Stimulus.StimulusType.FLAG: 0.0,
 	Stimulus.StimulusType.EXPLORE: 2.0,
+	Stimulus.StimulusType.VILLAGE_RAID: 2.0,
 }
 var stim_cd_left := {}
 var stim_max_active := {
@@ -121,6 +130,7 @@ var stim_max_active := {
 	Stimulus.StimulusType.BOUNTY: 4,
 	Stimulus.StimulusType.GOLD: 8,
 	Stimulus.StimulusType.EXPLORE: 4,
+	Stimulus.StimulusType.VILLAGE_RAID: 2,
 }
 var hud_note: String = ""
 var hud_note_timer: float = 0.0
@@ -220,6 +230,21 @@ var sim_stats := {
 	"camp_pile_level": 0,
 	"camp_rat_spawned": 0,
 	"camp_vermin_killed": 0,
+	# P0: враждебные деревни
+	"villages_spawned": 0,
+	"village_skipped": 0,
+	"villagers_spawned": 0,
+	"village_alert_started": 0,
+	"village_mob_formed": 0,
+	"village_battle_started": 0,
+	"village_routed": 0,
+	"village_raid_started": 0,
+	"village_building_looted": 0,
+	"village_looted": 0,
+	"village_recovered": 0,
+	"villager_killed": 0,
+	"human_anger_added": 0,
+	"human_anger_decay": 0,
 }
 
 # Decision/event log for AI debugging (capped)
@@ -276,6 +301,8 @@ func get_ai_config() -> Dictionary:
 			"drummer_support_aura_max": Goblin.DRUMMER_SUPPORT_AURA_MAX,
 			"initial_party": {"peons": INITIAL_PARTY_TYPES.size(), "peon_start_stones": Goblin.PEON_START_STONES},
 		},
+		"villages": Village.get_config_all(),
+		"human_anger": {"max": HUMAN_ANGER_MAX, "decay_interval": HUMAN_ANGER_DECAY_INTERVAL, "raid_marker_cost": VILLAGE_RAID_MARKER_COST},
 		"pressure_interval_base": _pressure_interval,
 	}
 
@@ -527,6 +554,7 @@ func _spawn_initial_enemies() -> void:
 	_clear_poi_markers()
 	_clear_lairs()
 	_clear_camp()
+	_clear_villages()
 	# Поселения распределены вдоль маршрута; на выросшей карте их становится больше.
 	# Часть логов уводим вбок от прямого коридора, чтобы они были контентом для разведки,
 	# а не обязательным «коридором смерти» на пути носилок.
@@ -537,6 +565,7 @@ func _spawn_initial_enemies() -> void:
 		var p: Vector2 = _find_poi_spot(t, i)
 		if p != Vector2.ZERO:
 			_place_poi(types[i % types.size()], p)
+	_spawn_villages()
 	_spawn_biome_inhabitants()
 	_spawn_biome_resources()
 
@@ -578,6 +607,300 @@ func _clear_poi_markers() -> void:
 	for c in get_children():
 		if c is PoiMarker:
 			c.queue_free()
+
+# ---------------------------------------------------------------------------
+# P0: враждебные деревни, грабёж, злость людей
+# ---------------------------------------------------------------------------
+
+func _clear_villages() -> void:
+	for v: Variant in villages:
+		if is_instance_valid(v):
+			v.queue_free()
+	villages.clear()
+	_village_accum = 0.0
+	human_anger = 0
+	_human_anger_decay_acc = 0.0
+
+func _spawn_villages() -> void:
+	# 4 деревни на 112×84: 2 луговых, 1 богатый придорожный хутор, 1 лесная заимка.
+	var defs: Array = [
+		{"type": "meadow", "rich": false, "peasants": 4, "t": 0.25},
+		{"type": "meadow", "rich": false, "peasants": 4, "t": 0.44},
+		{"type": "old_road", "rich": true, "peasants": 5, "t": 0.62},
+		{"type": "dark_forest", "rich": false, "peasants": 3, "t": 0.80},
+	]
+	for i in range(defs.size()):
+		var d: Dictionary = defs[i]
+		var placed: bool = _try_place_village(i, str(d["type"]), bool(d["rich"]), int(d["peasants"]), float(d["t"]))
+		if not placed and str(d["type"]) != "meadow":
+			# Если нужного биома рядом с маршрутом нет — пробуем обычный луговой хутор.
+			placed = _try_place_village(i, "meadow", false, int(d["peasants"]), float(d["t"]))
+		if not placed:
+			inc_stat("village_skipped")
+			record_world_event("village_skipped", {"index": i, "type": str(d["type"])})
+
+func _route_sample(t: float, pts: PackedVector2Array) -> Array:
+	if pts.is_empty():
+		return [Vector2.ZERO, Vector2(1, 0)]
+	var total: float = 0.0
+	for i in range(1, pts.size()):
+		total += pts[i - 1].distance_to(pts[i])
+	if total <= 0.001:
+		return [pts[0], Vector2(1, 0)]
+	var want: float = total * clampf(t, 0.0, 1.0)
+	var acc: float = 0.0
+	for i in range(1, pts.size()):
+		var seg: float = pts[i - 1].distance_to(pts[i])
+		if acc + seg >= want:
+			var frac: float = (want - acc) / maxf(seg, 0.001)
+			return [pts[i - 1].lerp(pts[i], frac), (pts[i] - pts[i - 1]).normalized()]
+		acc += seg
+	return [pts[pts.size() - 1], (pts[pts.size() - 1] - pts[pts.size() - 2]).normalized()]
+
+func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_base: float) -> bool:
+	if map == null:
+		return false
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = int(map.map_seed) + 5555 + index * 131
+	var sc: float = _world_scale()
+	var start_w: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+	var finish_w: Vector2 = map.grid_to_world(map.finish_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+	var route_pts: PackedVector2Array = map.get_path_world(start_w, finish_w)
+	var side_base: float = 1.0 if index % 2 == 0 else -1.0
+	for attempt in range(360):
+		var t: float = clampf(t_base + rng.randf_range(-0.07, 0.07), 0.08, 0.92)
+		var lat: float = rng.randf_range(9.0, 14.0) * float(tile_size)
+		var side: float = side_base if attempt < 240 else (-side_base)
+		if attempt >= 300:
+			lat = rng.randf_range(12.0, 20.0) * float(tile_size)
+			t = clampf(t_base + rng.randf_range(-0.15, 0.15), 0.08, 0.92)
+		var along: float = rng.randf_range(-2.5, 2.5) * float(tile_size)
+		var sample: Array = _route_sample(t, route_pts)
+		var base: Vector2 = sample[0]
+		var dir: Vector2 = sample[1]
+		var perp: Vector2 = Vector2(-dir.y, dir.x)
+		var center_cell: Vector2i = map.world_to_grid(base + perp * side * lat + dir * along)
+		# Не ставим вплотную к периметру стен.
+		if center_cell.x < 7 or center_cell.y < 6 or center_cell.x > map.map_width - 8 or center_cell.y > map.map_height - 7:
+			continue
+		var center_world: Vector2 = map.grid_to_world(center_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+		if center_world.distance_to(start_w) < 260.0 * sc or center_world.distance_to(finish_w) < 170.0 * sc:
+			continue
+		var biome_here: String = map.get_biome_at_cell(center_cell)
+		if vtype == "old_road":
+			# Придорожный богатый хутор: подходит луг или старая дорога рядом с трактом.
+			if biome_here != "meadow" and biome_here != "old_road":
+				continue
+		elif biome_here != vtype:
+			continue
+		var too_close: bool = false
+		for l: Variant in lairs:
+			if is_instance_valid(l) and l.alive and center_world.distance_to(l.global_position) < 200.0 * sc:
+				too_close = true
+				break
+		if too_close:
+			continue
+		for vv: Variant in villages:
+			if is_instance_valid(vv) and center_world.distance_to(vv.global_position) < 260.0 * sc:
+				too_close = true
+				break
+		if too_close:
+			continue
+		var v: Village = Village.new()
+		v.name = "Village_%d" % (index + 1)
+		v.village_id = index + 1
+		v.village_type = vtype
+		v.is_rich = rich
+		v.map = map
+		v.world = self
+		v.display_name_ru = _village_name_ru(index, vtype)
+		if not v.plan_layout(center_cell, map, rng):
+			v.free()
+			continue
+		add_child(v)
+		v.global_position = center_world
+		v.setup_villagers(peasants, true)
+		villages.append(v)
+		inc_stat("villages_spawned")
+		record_world_event("village_spawned", {
+			"village_id": v.village_id, "name": v.display_name_ru, "type": vtype, "rich": rich,
+			"x": center_world.x, "y": center_world.y, "houses": v.house_offsets.size(),
+			"gardens": v.garden_offsets.size(), "villagers": v.villagers.size(),
+		})
+		return true
+	return false
+
+func _village_name_ru(index: int, vtype: String) -> String:
+	var names: Array[String] = ["Зелёные Холмы", "Тихий Брод", "Старый Тракт", "Тёмная Чаща", "Светлый Лог", "Медвежий Угол"]
+	var base: String = str(Village.VILLAGE_TYPE_NAMES.get(vtype, "Деревня"))
+	return "%s «%s»" % [base, names[index % names.size()]]
+
+func get_villages() -> Array:
+	return villages.filter(func(v): return is_instance_valid(v) and not v.is_queued_for_deletion())
+
+func get_human_combatants() -> Array:
+	var out: Array = []
+	for v: Variant in get_villages():
+		if "villagers" not in v:
+			continue
+		for vill: Variant in v.villagers:
+			if is_instance_valid(vill) and vill.has_method("is_combatant") and vill.is_combatant():
+				out.append(vill)
+	return out
+
+func _find_village_near_point(world_pos: Vector2, radius: float = 80.0) -> Node:
+	var best: Node = null
+	var best_d: float = radius
+	for v: Variant in get_villages():
+		var d: float = world_pos.distance_to((v as Node2D).global_position)
+		if d < best_d:
+			best_d = d
+			best = v
+	return best
+
+func _update_villages(delta: float) -> void:
+	_village_accum += delta
+	if _village_accum < 0.1:
+		return
+	var dt: float = _village_accum
+	_village_accum = 0.0
+	for v: Variant in get_villages():
+		if is_instance_valid(v) and v.has_method("tick"):
+			v.tick(dt)
+
+func add_human_anger(amount: int, reason: String = "") -> void:
+	if amount == 0:
+		return
+	var old_val: int = human_anger
+	human_anger = clampi(human_anger + amount, 0, HUMAN_ANGER_MAX)
+	var delta: int = human_anger - old_val
+	if delta == 0:
+		return
+	if delta > 0:
+		inc_stat("human_anger_added", delta)
+		record_world_event("human_anger_change", {"old": old_val, "new": human_anger, "delta": delta, "reason": reason})
+		if old_val < 40 and human_anger >= 40:
+			_show_note("Люди встревожены (злость %d/%d)" % [human_anger, HUMAN_ANGER_MAX])
+		if old_val < 70 and human_anger >= 70:
+			_show_note("Люди в тревоге (злость %d/%d)" % [human_anger, HUMAN_ANGER_MAX])
+		if old_val < 100 and human_anger >= 100:
+			_show_note("Люди в ярости! Злость %d/%d" % [human_anger, HUMAN_ANGER_MAX])
+	else:
+		record_world_event("human_anger_change", {"old": old_val, "new": human_anger, "delta": delta, "reason": reason})
+
+func _update_human_anger(delta: float) -> void:
+	if human_anger <= 0:
+		_human_anger_decay_acc = 0.0
+		return
+	_human_anger_decay_acc += delta
+	while _human_anger_decay_acc >= HUMAN_ANGER_DECAY_INTERVAL:
+		_human_anger_decay_acc -= HUMAN_ANGER_DECAY_INTERVAL
+		if human_anger > 0:
+			var old_val: int = human_anger
+			human_anger -= 1
+			inc_stat("human_anger_decay")
+			record_world_event("human_anger_change", {"old": old_val, "new": human_anger, "delta": -1, "reason": "decay"})
+
+func _human_anger_label() -> String:
+	if human_anger >= HUMAN_ANGER_MAX:
+		return "ярость"
+	if human_anger >= 70:
+		return "тревога"
+	if human_anger >= 40:
+		return "напряжение"
+	return "спокойно"
+
+func notify_village_state(v: Node, old_state: int, new_state: int) -> void:
+	if v == null or not is_instance_valid(v):
+		return
+	record_world_event("village_state_change", {"village_id": int(v.village_id), "name": v.display_name_ru, "old_state": old_state, "new_state": new_state})
+
+func notify_village_loot(v: Node, goblin: Node, result: Dictionary) -> void:
+	if v == null or not is_instance_valid(v):
+		return
+	inc_stat("village_building_looted")
+	record_world_event("village_raid", {
+		"village_id": int(v.village_id), "name": v.display_name_ru, "by": str(result.get("goblin", "")),
+		"kind": str(result.get("kind", "")), "treasury": int(result.get("treasury", 0)),
+		"personal": int(result.get("personal", 0)), "anger": int(result.get("anger", 0)),
+		"looted": bool(result.get("looted", false)),
+	})
+	var total_gold: int = int(result.get("treasury", 0)) + int(result.get("personal", 0))
+	if goblin != null and is_instance_valid(goblin) and total_gold > 0:
+		spawn_float_text(goblin.global_position + Vector2(0, -30), "+%d зол." % total_gold, Color(1.0, 0.86, 0.3))
+
+func notify_village_looted(v: Node) -> void:
+	if v == null or not is_instance_valid(v):
+		return
+	inc_stat("village_looted")
+	record_world_event("village_looted", {"village_id": int(v.village_id), "name": v.display_name_ru, "x": v.global_position.x, "y": v.global_position.y, "anger": human_anger})
+	_show_note("%s разграблена! Она восстановится через некоторое время." % v.display_name_ru)
+
+func notify_villager_killed(v: Node, villager: Node, attacker: Node) -> void:
+	inc_stat("villager_killed")
+	var is_elder: bool = villager != null and is_instance_valid(villager) and ("role" in villager) and str(villager.role) == "elder"
+	var anger_gain: int = Village.ANGER_ELDER_KILLED if is_elder else Village.ANGER_PEASANT_KILLED
+	add_human_anger(anger_gain, "villager_killed")
+	record_world_event("villager_killed", {
+		"village_id": int(v.village_id) if v != null and is_instance_valid(v) else -1,
+		"villager": str(villager.villager_name_ru) if villager != null and is_instance_valid(villager) and ("villager_name_ru" in villager) else "",
+		"elder": is_elder, "anger_gain": anger_gain,
+		"by": str(attacker.goblin_name) if attacker != null and is_instance_valid(attacker) and ("goblin_name" in attacker) else "",
+	})
+	if v != null and is_instance_valid(v):
+		_show_note("%s: житель убит! Злость людей +%d." % [v.display_name_ru, anger_gain])
+
+func notify_village_recovered(v: Node) -> void:
+	if v == null or not is_instance_valid(v):
+		return
+	inc_stat("village_recovered")
+	record_world_event("village_recovered", {"village_id": int(v.village_id), "name": v.display_name_ru, "x": v.global_position.x, "y": v.global_position.y, "villagers": v._alive_count()})
+	_show_note("%s восстановлена и снова готова дать отпор." % v.display_name_ru)
+
+func _place_village_raid_marker(v: Node) -> void:
+	if phase != GamePhase.PLAYING or v == null or not is_instance_valid(v):
+		return
+	var type: Stimulus.StimulusType = Stimulus.StimulusType.VILLAGE_RAID
+	var cost: int = int(stim_costs.get(type, 0))
+	var cd: float = float(stim_cd_left.get(type, 0.0))
+	if cd > 0.0:
+		_show_note("Кулдаун: %.1fс" % cd)
+		return
+	if _count_active_stimuli(type) >= int(stim_max_active.get(type, 99)):
+		_show_note("Лимит меток грабежа")
+		return
+	if gold < cost:
+		_show_note("Не хватает золота (%d)" % cost)
+		return
+	if not v.has_loot():
+		_show_note("В деревне пока нечего грабить — она восстанавливается")
+		return
+	for ex: Variant in stimuli:
+		if not is_instance_valid(ex) or ("taken" in ex and ex.taken):
+			continue
+		if "stimulus_type" in ex and int(ex.stimulus_type) == int(type) and "target_village" in ex and int(ex.target_village) == int(v.village_id):
+			_show_note("На эту деревню уже есть метка грабежа")
+			return
+	var s: Stimulus = Stimulus.new()
+	s.stimulus_type = type
+	s.global_position = v.global_position + Vector2(0, -42)
+	s.lifetime = -1.0
+	s.radius = 260.0
+	s.power = 1.0
+	s.reward_gold = 0
+	s.reward_exp = 0
+	s.target_village = int(v.village_id)
+	s.world = self
+	s.name = "VillageRaid_%d" % _stim_id_seq
+	_stim_id_seq += 1
+	add_child(s)
+	stimuli.append(s)
+	gold -= cost
+	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
+	record_noise(v.global_position, 350.0, "village_raid_marker")
+	record_world_event("village_raid_marked", {"stim_id": s.name, "village_id": int(v.village_id), "name": v.display_name_ru, "cost": cost})
+	_poke_goblins()
+	_show_note("Гоблинам указано разграбить «%s» (-%dg)" % [v.display_name_ru, cost])
 
 func pressure_hp_mult(level: int) -> float:
 	if level <= 0:
@@ -680,6 +1003,7 @@ func _refresh_hud() -> void:
 		+ "Гоблины П/В/Л/Б: %d/%d/%d/%d | Враги К/Л/Бр/Каб/Паук/Рейд: %d/%d/%d/%d/%d/%d\n" % [gc[0],gc[1],gc[2],gc[3], ec[0],ec[1],ec[2],ec[3],ec[4],ec[5]] \
 		+ "Логова: %d живых | Привязано: %d | Враги (автолимит): %d/%d\n" % [lairs_alive, bound_total, get_enemies().size(), global_auto_enemy_cap()] \
 		+ "Стоянка: %s\n" % camp_txt \
+		+ "Злость людей: %d/%d (%s) | Деревни: %d | T по деревне — метка грабежа\n" % [human_anger, HUMAN_ANGER_MAX, _human_anger_label(), get_villages().size()] \
 		+ "КД: Еда%d Барабан%d Кнут%d Награда%d | Цель: %s  Дист: %d  Seed: %d | Дебаг:%s" % [cd_h, cd_b, cd_v, cd_t, ("есть" if king.has_target else "нет"), int(dist), map.map_seed, ("ВКЛ" if debug_draw else "выкл")]
 	if hud_note != "":
 		info_label.text += "\n" + hud_note
@@ -1026,6 +1350,10 @@ func _place_attack_bounty_at(world_pos: Vector2) -> void:
 	record_world_event("intent_bounty_place", {"x": world_pos.x, "y": world_pos.y})
 	if phase != GamePhase.PLAYING:
 		return
+	var village_near: Node = _find_village_near_point(world_pos, 80.0)
+	if village_near != null:
+		_place_village_raid_marker(village_near)
+		return
 	var type: Stimulus.StimulusType = Stimulus.StimulusType.BOUNTY
 	var cost: int = int(stim_costs.get(type, 0))
 	var cd: float = float(stim_cd_left.get(type, 0.0))
@@ -1219,6 +1547,8 @@ func _process(delta: float) -> void:
 		_update_world_pressure(delta)
 		_update_lairs(delta)
 		_update_camp(delta)
+		_update_villages(delta)
+		_update_human_anger(delta)
 		_update_world_automation(delta)
 		_check_win_lose()
 	# Debug-оверлеи перерисовываются только по явному переключению/изменению состояния,
@@ -1570,7 +1900,8 @@ func _cleanup_arrays() -> void:
 	stimuli = stimuli.filter(func(s): return is_instance_valid(s))
 	goblins = goblins.filter(func(g): return is_instance_valid(g))
 	enemies = enemies.filter(func(e): return is_instance_valid(e))
-	lairs = lairs.filter(func(l): return is_instance_valid(l))
+	lairs = lairs.filter(func(l): return is_instance_valid(l) and not l.is_queued_for_deletion())
+	villages = villages.filter(func(v): return is_instance_valid(v) and not v.is_queued_for_deletion())
 
 func _check_win_lose() -> void:
 	if phase != GamePhase.PLAYING:
@@ -1622,6 +1953,7 @@ func get_stimuli(kind: String) -> Array:
 			"bounty": if s.stimulus_type == Stimulus.StimulusType.BOUNTY: out.append(s)
 			"explore": if s.stimulus_type == Stimulus.StimulusType.EXPLORE: out.append(s)
 			"stone": if s.stimulus_type == Stimulus.StimulusType.STONE: out.append(s)
+			"village_raid": if s.stimulus_type == Stimulus.StimulusType.VILLAGE_RAID: out.append(s)
 	return out
 
 func get_goblins() -> Array:
@@ -2171,6 +2503,7 @@ func _ru_action(a: String) -> String:
 		"attack":"Атакует","attack_hit":"Удар/выстрел","no_attack":"Не атакует","flee":"Бежит","heal":"Лечится/отходит",
 		"eat_food":"Идёт за едой","gold":"Идёт за золотом","stone":"Ищет камни","pickup_gold":"Подобрал золото",
 		"explore":"Идёт к флагу разведки","claim_explore":"Забрал награду разведки","rally":"К барабану","drummer":"Поднимает мораль",
+		"raid_village":"Идёт грабить деревню","loot":"Грабит деревню","loot_abort":"Бросил грабёж",
 		"defend_king":"Защищает короля","attack_lair":"Атакует логово","lair_hit":"Удар по логову","defend_self":"Отбивается от угрозы","attack_rejected":"Атака отклонена","attack_lair_rejected":"Штурм логова отклонён","camp_tent_heal":"Лечится в палатке","path_fail":"Нет пути","stuck":"Застрял","damage_taken":"Получил урон","dead":"Погиб","escort":"Сопровождает короля","seek_ally":"Идёт к союзнику","follow_warrior":"Следует за воином","follow_pack":"Держится стаи"
 	}.get(a, a)
 
@@ -2185,7 +2518,7 @@ func _ru_reason(r: String) -> String:
 		"attack_rejected":"атака отклонена",
 		"attack_lair_rejected":"штурм логова отклонён",
 		"too_risky_ratio":"слишком рискованно","out_of_range":"вне радиуса","plan_rejected":"план атаки отклонён",
-		"gather_stone":"нужны камни","food_or_motivation":"нужна еда/мотивация","gold_nearby":"видит золото","explore_reward":"видит флаг разведки",
+		"gather_stone":"нужны камни","village_bounty":"метка грабежа деревни","greedy_raid":"жадность: можно пограбить","village_loot_start":"начал грабить","village_loot":"добыча из деревни","villager_interrupt":"жители помешали","target_lost":"цель грабежа потеряна","food_or_motivation":"нужна еда/мотивация","gold_nearby":"видит золото","explore_reward":"видит флаг разведки",
 		"reward_taken":"награда получена","gold_taken":"золото подобрано","empty_path":"путь не найден","no_progress":"нет прогресса",
 		"melee_hit":"удар в ближнем бою","throw_hit":"бросок камня","hit":"получил удар","killed":"погиб","state_transition":"смена состояния",
 		"lair_bounty":"награда за логово","defend_lair":"защита логова","lair_destroyed":"логова разрушено","king_moving":"король движется","archer_seek_shield":"лучнику нужна защита","drum_support":"подбадривает воина","pack_follow":"держится вместе с группой"
@@ -2201,6 +2534,7 @@ func _ru_stim_name(t: int) -> String:
 		Stimulus.StimulusType.BOUNTY: return "Награда за врага или логово"
 		Stimulus.StimulusType.STONE: return "Камни"
 		Stimulus.StimulusType.EXPLORE: return "Флаг разведки"
+		Stimulus.StimulusType.VILLAGE_RAID: return "Метка грабежа деревни"
 		_: return "Стимул"
 
 func _update_goblin_info() -> void:

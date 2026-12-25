@@ -13,6 +13,9 @@ class StubWorld extends Node:
 	var goblins_list: Array = []
 	var lairs_list: Array = []
 	var stimuli_list: Array = []
+	var villages_list: Array = []
+	var gold: int = 0
+	var human_anger: int = 0
 	var sallies: int = 0
 	var last_mode: String = ""
 	var last_min_count: int = 0
@@ -25,12 +28,37 @@ class StubWorld extends Node:
 		return lairs_list
 	func get_stimuli(_kind: String = "") -> Array:
 		return stimuli_list
+	func get_villages() -> Array:
+		return villages_list
+	func get_human_combatants() -> Array:
+		return []
 	func inc_stat(n: String, amt: int = 1) -> void:
 		stats[n] = int(stats.get(n, 0)) + amt
 	func record_world_event(_event: String, _meta: Dictionary = {}) -> void:
 		pass
 	func record_decision(_d: Dictionary) -> void:
 		pass
+	func add_gold(amount: int) -> void:
+		gold += amount
+	func add_human_anger(amount: int, reason: String = "") -> void:
+		var old_val: int = human_anger
+		human_anger = clampi(human_anger + amount, 0, 100)
+		var delta: int = human_anger - old_val
+		if delta > 0:
+			inc_stat("human_anger_added", delta)
+			record_world_event("human_anger_change", {"old": old_val, "new": human_anger, "delta": delta, "reason": reason})
+	func notify_village_loot(_v: Node, _g: Node, _r: Dictionary) -> void:
+		inc_stat("village_building_looted")
+	func notify_village_looted(_v: Node) -> void:
+		inc_stat("village_looted")
+	func notify_village_recovered(_v: Node) -> void:
+		inc_stat("village_recovered")
+	func notify_village_state(_v: Node, _old: int, _new: int) -> void:
+		pass
+	func notify_villager_killed(_v: Node, villager: Node, _attacker: Node) -> void:
+		inc_stat("villager_killed")
+		var is_elder: bool = villager != null and ("role" in villager) and str(villager.role) == "elder"
+		add_human_anger(15 if is_elder else 10, "villager_killed")
 	func is_sim_active() -> bool:
 		return true
 	func get_recent_noise(_pos: Vector2, _max_dist: float = 220.0, _max_age: float = 6.0) -> Vector2:
@@ -97,6 +125,7 @@ func _init() -> void:
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
+	_test_hostile_villages_p0()
 	_test_lair_defense_and_damage()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
@@ -1461,6 +1490,145 @@ func _test_balance_p0_p1_round() -> void:
 	da.free()
 	stub.free()
 	sk.free()
+
+
+func _make_test_village(V: Variant, stub: Variant, id: int, peasants: int = 3, rich: bool = false) -> Node:
+	var v = V.new()
+	v.village_id = id
+	v.village_type = "old_road" if rich else "meadow"
+	v.is_rich = rich
+	v.display_name_ru = "Тестовая деревня %d" % id
+	v.world = stub
+	v.global_position = Vector2(1000.0 * float(id), 1000.0)
+	v.barn_offset = Vector2(0, 0)
+	var n_houses: int = 6 if rich else 4
+	var h_offsets: Array[Vector2] = []
+	for i in range(n_houses):
+		var col: int = i % 2
+		var row: int = i / 2
+		h_offsets.append(Vector2(-96.0 + 192.0 * float(col), -96.0 + 72.0 * float(row)))
+	v.house_offsets = h_offsets
+	var n_gardens: int = 4 if rich else 2
+	var g_offsets: Array[Vector2] = []
+	for i in range(n_gardens):
+		g_offsets.append(Vector2(-150.0 + 96.0 * float(i % 3), 96.0 + 64.0 * float(i / 3)))
+	v.garden_offsets = g_offsets
+	v.garden_ready.clear()
+	v.garden_timers.clear()
+	for _i in range(n_gardens):
+		v.garden_ready.append(true)
+		v.garden_timers.append(0.0)
+	v.well_offset = Vector2(28, 28)
+	v.campfire_offset = Vector2(-28, 28)
+	v.muster_offset = Vector2(-28, 28)
+	v.barn_portions_total = 3
+	v.barn_loot_left = 3
+	stub.villages_list.append(v)
+	v.setup_villagers(peasants, true)
+	return v
+
+func _test_hostile_villages_p0() -> void:
+	var V = load("res://scripts/village.gd")
+	var G = load("res://scripts/goblin.gd")
+	# 1) Добыча, злость, разграбление, пауза и восстановление.
+	var stub = StubWorld.new()
+	var v = _make_test_village(V, stub, 1, 3, false)
+	_assert(v.villagers.size() == 4, "village P0: 3 peasants + elder spawned")
+	_assert(v.has_loot() and v.barn_loot_left == 3 and v.garden_ready.size() == 2, "village P0: has barn portions and ripe gardens")
+	var g = G.new()
+	g.alive = true
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	g.world = stub
+	g.personal_gold = 0
+	g.carry_motivation = 0.0
+	g.goblin_name = "Тест"
+	var res = v.apply_loot("barn", 0, g)
+	_assert(int(res.get("treasury", 0)) == 4 and int(res.get("personal", 0)) == 2, "village P0: barn portion splits loot 50/30")
+	_assert(stub.gold == 4 and g.personal_gold == 2, "village P0: treasury and goblin receive gold")
+	_assert(stub.human_anger == 8 and v.barn_loot_left == 2, "village P0: barn portion gives +8 anger")
+	_assert(int(stub.stats.get("village_building_looted", 0)) == 1, "village P0: loot counter increments")
+	var gres = v.apply_loot("garden", 1, g)
+	_assert(int(gres.get("treasury", 0)) == 3 and v.garden_ready[1] == false and stub.human_anger == 11, "village P0: garden loot gives +3 gold and +3 anger")
+	_assert(v.apply_loot("garden", 1, g).is_empty(), "village P0: looted garden cannot be looted again")
+	v.apply_loot("barn", 0, g)
+	v.apply_loot("barn", 0, g)
+	_assert(v.barn_loot_left == 0 and v.state == V.VillageState.LOOTED, "village P0: empty barn -> LOOTED")
+	_assert(int(stub.stats.get("village_looted", 0)) == 1 and not v.has_loot(), "village P0: looted village has no loot and event")
+	_assert(stub.human_anger == 27, "village P0: full barn (24) + garden (3) = 27 anger")
+	# Восстановление стоит, пока гоблин рядом (≤200 px).
+	g.global_position = v.global_position + Vector2(50, 0)
+	stub.goblins_list = [g]
+	for _i in range(60):
+		v.tick(1.0)
+	_assert(v.state == V.VillageState.LOOTED and v.recovery_timer >= 240.0, "village P0: recovery pauses while goblins nearby")
+	stub.goblins_list.clear()
+	for _i in range(250):
+		v.tick(1.0)
+	_assert(v.state == V.VillageState.WORKING and v.barn_loot_left == 3 and v.has_loot(), "village P0: village recovers after timer")
+	_assert(int(stub.stats.get("village_recovered", 0)) == 1, "village P0: recovery counter increments")
+	g.free()
+	v.free()
+	stub.free()
+	# 2) Тревога -> сбор ополчения -> бой.
+	var stub2 = StubWorld.new()
+	var v2 = _make_test_village(V, stub2, 2, 3, false)
+	var threat = G.new()
+	threat.alive = true
+	threat.goblin_type = G.GoblinType.PEON
+	threat._apply_type_base_stats()
+	threat._recalc_stats()
+	threat.global_position = v2.global_position + Vector2(100, 0)
+	threat.max_hp = 1000
+	threat.hp = 1000
+	threat.world = stub2
+	stub2.goblins_list = [threat]
+	v2.tick(0.2)
+	_assert(v2.state == V.VillageState.ALERT, "village P0: goblin in radius triggers ALERT")
+	for _i in range(30):
+		v2.tick(0.2)
+	_assert(v2.state == V.VillageState.MUSTER or v2.state == V.VillageState.FIGHTING, "village P0: persistent threat triggers mob muster")
+	_assert(int(stub2.stats.get("village_mob_formed", 0)) == 1, "village P0: mob formed counter")
+	for _i in range(25):
+		v2.tick(0.2)
+	_assert(v2.state == V.VillageState.FIGHTING, "village P0: muster completes into FIGHTING")
+	_assert(int(stub2.stats.get("village_battle_started", 0)) == 1, "village P0: battle started counter")
+	var hp_before: int = threat.hp
+	for _i in range(80):
+		v2.tick(0.2)
+	_assert(threat.hp < hp_before, "village P0: mob damages goblin in fight")
+	threat.free()
+	v2.free()
+	stub2.free()
+	# 3) Гибель старосты -> злость +15, ополчение бежит.
+	var stub3 = StubWorld.new()
+	var v3 = _make_test_village(V, stub3, 3, 2, true)
+	v3._begin_muster()
+	var elder: Variant = null
+	for vill: Variant in v3.villagers:
+		if str(vill.role) == "elder":
+			elder = vill
+	_assert(elder != null, "village P0: elder exists")
+	if elder != null:
+		elder.take_damage(999, null)
+	_assert(int(stub3.stats.get("villager_killed", 0)) == 1 and stub3.human_anger == 15, "village P0: elder death gives +15 anger")
+	_assert(v3.state == V.VillageState.ROUT, "village P0: elder death routs militia")
+	v3.free()
+	stub3.free()
+	# 4) Богатая деревня: больше домов/грядок, добыча и злость ×1.5.
+	var stub4 = StubWorld.new()
+	var vr = _make_test_village(V, stub4, 4, 2, true)
+	_assert(vr.is_rich and vr.house_offsets.size() == 6 and vr.garden_offsets.size() == 4, "village P0: rich layout has 6 houses and 4 gardens")
+	var g4 = G.new()
+	g4.world = stub4
+	g4.personal_gold = 0
+	var rr = vr.apply_loot("barn", 0, g4)
+	_assert(int(rr.get("treasury", 0)) == 6 and int(rr.get("personal", 0)) == 4, "village P0: rich barn portion gives 6/4 gold")
+	_assert(stub4.human_anger == 12, "village P0: rich barn portion gives 8*1.5=12 anger")
+	g4.free()
+	vr.free()
+	stub4.free()
 
 
 func _test_lair_defense_and_damage() -> void:

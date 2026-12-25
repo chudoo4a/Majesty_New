@@ -5,7 +5,7 @@ class_name Goblin
 const SpriteStorage = preload("res://scripts/sprite_storage.gd")
 
 enum GoblinType { PEON, CARRIER, WARRIOR, GATHERER, ARCHER, DRUMMER }
-enum State { IDLE, WANDER, MOVE_TO_TARGET, CARRYING, GATHERING, GUARDING, ATTACKING, FLEEING, HEALING }
+enum State { IDLE, WANDER, MOVE_TO_TARGET, CARRYING, GATHERING, GUARDING, ATTACKING, FLEEING, HEALING, LOOTING }
 
 @export var goblin_type: GoblinType = GoblinType.PEON
 @export var move_speed: float = 55.0
@@ -43,6 +43,12 @@ var _bob_t: float = 0.0
 var _carry_slot: int = -1
 var _gather_target: Node = null
 var _attack_target: Node = null
+var _raid_village: Node = null
+var _loot_target: Dictionary = {}
+var _loot_timer: float = 0.0
+var _loot_shout_timer: float = 0.0
+var _raid_cooldown: float = 0.0
+var villager_shout_timer: float = 0.0
 var _last_attacker: Node = null
 var _last_attacker_timer: float = 0.0
 var _attack_cd: float = 0.0
@@ -91,6 +97,15 @@ const SAFE_EXTRA_MARGIN := 25.0
 const CHASE_SAFE_RADIUS := 450.0
 const CARRY_DRAIN_PER_SEC := 7.5
 const FLEE_SPEED_MULT := 1.35
+# P0 деревни: грабёж, крик жителей и ополчение.
+const LOOT_TIME := 3.0
+const LOOT_INTERRUPT_SHOUT_TIME := 1.5
+const LOOT_ABORT_COOLDOWN := 6.0
+const RAID_MARKED_RADIUS := 1200.0
+const RAID_MIN_RATIO_MARKED := 0.60
+const RAID_MIN_RATIO_GREEDY := 1.15
+const VILLAGER_SHOUT_SPEED_MULT := 0.85
+const VILLAGER_SHOUT_DAMAGE_MULT := 0.85
 const KING_ESCORT_SPEED_MULT := 1.35
 const KING_DANGER_RADIUS := 200.0
 const ESCORT_OFFSETS := [
@@ -480,6 +495,8 @@ func _sprite_action_row(is_moving: bool, is_attacking: bool) -> int:
 			return 6
 		State.HEALING:
 			return 7
+		State.LOOTING:
+			return 5
 		State.WANDER, State.MOVE_TO_TARGET, State.GUARDING:
 			return 1 if is_moving else 0
 		_:
@@ -1310,7 +1327,7 @@ func _update_drives(delta: float) -> void:
 	drives["pack"] = clampf(float(_count_allies_in_radius(PACK_FORM_RADIUS)) / 4.0, 0.0, 1.0)
 	drives["bravado"] = clampf(brav, 0.0, 1.0)
 	drives["fatigue"] = clampf(_time_since_rest / 120.0, 0.0, 1.0)
-	drives["fear"] = clampf((1.0 - _morale) * 0.5 + clampf(_burst_damage / float(maxi(1, max_hp)), 0.0, 1.0) * 0.3 + danger_prox * 0.2, 0.0, 1.0)
+	drives["fear"] = clampf((1.0 - _morale) * 0.5 + clampf(_burst_damage / float(maxi(1, max_hp)), 0.0, 1.0) * 0.3 + danger_prox * 0.2 + (0.25 if villager_shout_timer > 0.0 else 0.0), 0.0, 1.0)
 
 func _pick_assigned_warrior() -> void:
 	_assigned_warrior = null
@@ -1525,6 +1542,12 @@ func _decide() -> void:
 	# SAFETY: если гоблин несёт носилки и HP просел ниже 30% — сначала бросаем носилки, потом бежим.
 	if state == State.CARRYING and float(hp) / float(maxi(1, max_hp)) < 0.30:
 		_start_flee()
+		return
+	# P0: пока идёт грабёж, не переключаемся на другие дела, пока цель доступна.
+	if state == State.LOOTING:
+		if _can_complete_raid_target():
+			return
+		_abort_loot(false)
 		return
 
 	var policy_pref: String = ""
@@ -1791,6 +1814,26 @@ func _decide() -> void:
 			best_action = "explore"
 			_gather_target = explore_node
 
+	# --- Грабёж деревни (P0): по метке «награда за грабёж» или по жадности ---
+	var raid_village: Node = null
+	var raid_target: Dictionary = {}
+	var raid_cand_reason: String = ""
+	if not _under_attack_now():
+		var raid_cand: Dictionary = _find_raid_candidate()
+		if not raid_cand.is_empty():
+			var raid_score: float = float(raid_cand.get("score", 0.0))
+			raid_cand_reason = str(raid_cand.get("reason", ""))
+			if policy_pref == "raid_village":
+				raid_score += 0.25
+			if policy_pref == "flee" or policy_pref == "carry" or policy_pref == "attack_lair" or policy_pref == "attack":
+				raid_score *= 0.45
+			candidates.append({"action":"raid_village","score":raid_score,"reason":str(raid_cand.get("reason","village_loot")),"ratio":float(raid_cand.get("ratio",0.0)),"required":float(raid_cand.get("required",0.6))})
+			if raid_score > best_score:
+				best_score = raid_score
+				best_action = "raid_village"
+				raid_village = raid_cand.get("village", null)
+				raid_target = raid_cand.get("target", {})
+
 	# --- Fight nearby enemy (group-aware) ---
 	if _engage_lock_cd <= 0.0:
 		var plan: Dictionary = _best_attack_plan(false)
@@ -1943,6 +1986,7 @@ func _decide() -> void:
 		elif best_action == "gold": reason = "gold_nearby"
 		elif best_action == "explore": reason = "explore_reward"
 		elif best_action == "stone": reason = "gather_stone"
+		elif best_action == "raid_village": reason = str(raid_cand_reason) if raid_cand_reason != "" else "village_raid"
 		elif best_action == "attack_lair": reason = "lair_bounty"
 		elif best_action == "seek_ally": reason = "archer_seek_shield"
 		elif best_action == "follow_warrior": reason = "drum_support"
@@ -2032,6 +2076,9 @@ func _decide() -> void:
 			if _gather_target != null and is_instance_valid(_gather_target):
 				_go_to(_gather_target.global_position)
 				state = State.GATHERING
+		"raid_village":
+			if raid_village != null and is_instance_valid(raid_village) and not raid_target.is_empty():
+				_start_loot(raid_village, raid_target)
 		"seek_ally", "follow_warrior", "follow_pack":
 			_cancel_roam()
 			_clear_intents()
@@ -2134,6 +2181,11 @@ func _stimulus_influence(kind: String) -> float:
 func _clear_intents() -> void:
 	set_meta("want_carry", false)
 	set_meta("want_eat", false)
+	set_meta("want_loot", false)
+	_raid_village = null
+	_loot_target = {}
+	_loot_timer = 0.0
+	_loot_shout_timer = 0.0
 
 func _start_carry() -> void:
 	if king == null:
@@ -2239,6 +2291,8 @@ func _act(delta: float) -> void:
 			_move_along_path(delta)
 			if _arrived_at_target():
 				_on_arrived()
+		State.LOOTING:
+			_update_looting(delta)
 		State.ATTACKING:
 			_do_attack(delta)
 		State.FLEEING:
@@ -2391,6 +2445,20 @@ func _on_arrived() -> void:
 				return
 		set_meta("want_carry", false)
 
+	# P0: пришли грабить деревню — начинаем потрошить амбар/грядку.
+	if get_meta("want_loot", false):
+		set_meta("want_loot", false)
+		if _can_complete_raid_target():
+			_loot_timer = LOOT_TIME
+			_loot_shout_timer = 0.0
+			state = State.LOOTING
+			_stat("village_raid_started")
+			_log("LOOT start %s/%s village=%s" % [str(_loot_target.get("kind","")), str(_loot_target.get("index",0)), str(_raid_village.village_id) if _raid_village != null else "?"])
+			_record_decision("loot", "village_loot_start", 0.0, _raid_village, {"kind": str(_loot_target.get("kind","")), "loot_index": int(_loot_target.get("index", 0))})
+			return
+		_abort_loot(true)
+		return
+
 	# Eat food to gain temporary carry motivation
 	if get_meta("want_eat", false):
 		set_meta("want_eat", false)
@@ -2493,6 +2561,8 @@ func _is_safe_enough() -> bool:
 
 func _calc_outgoing_damage(target: Variant, base_dmg: int) -> int:
 	var dmg: float = float(base_dmg) * spec_dmg_mult
+	if villager_shout_timer > 0.0:
+		dmg *= VILLAGER_SHOUT_DAMAGE_MULT
 	if spec_low_hp_dmg_mult > 1.0 and float(hp) / float(maxi(1, max_hp)) < 0.50:
 		dmg *= spec_low_hp_dmg_mult
 	if _has_talent("warrior_hard_hit"):
@@ -2501,10 +2571,187 @@ func _calc_outgoing_damage(target: Variant, base_dmg: int) -> int:
 		dmg *= 1.30
 	if _has_talent("warrior_crit") and randf() < 0.15:
 		dmg *= 2.0
-	if target != null and is_instance_valid(target) and not ("enemy_type" in target):
+	if target != null and is_instance_valid(target) and not ("enemy_type" in target) and not _is_villager_target(target):
 		if _has_talent("siege_ram"):
 			dmg *= 1.25
 	return maxi(1, int(round(dmg)))
+
+func _can_complete_raid_target() -> bool:
+	if _raid_village == null or not is_instance_valid(_raid_village) or _loot_target.is_empty():
+		return false
+	if not _raid_village.has_method("can_loot"):
+		return false
+	return bool(_raid_village.can_loot(str(_loot_target.get("kind", "")), int(_loot_target.get("index", 0))))
+
+func _start_loot(v: Node, target: Dictionary) -> void:
+	if v == null or not is_instance_valid(v) or target.is_empty():
+		return
+	_cancel_roam()
+	_clear_intents()
+	_raid_village = v
+	_loot_target = target.duplicate()
+	_loot_timer = 0.0
+	_loot_shout_timer = 0.0
+	var pos: Vector2 = target.get("pos", v.global_position)
+	_go_to(pos)
+	state = State.MOVE_TO_TARGET
+	set_meta("want_loot", true)
+	_record_decision("raid_village", str(target.get("reason", "village_raid")), 0.0, v, {"kind": str(target.get("kind", "")), "loot_index": int(target.get("index", 0))})
+	_log("RAID -> village=%s kind=%s dist=%.0f" % [str(v.village_id), str(target.get("kind", "")), global_position.distance_to(pos)])
+
+func _abort_loot(blocked: bool = true) -> void:
+	var was_looting: bool = state == State.LOOTING or (state == State.MOVE_TO_TARGET and _raid_village != null)
+	_clear_intents()
+	if state == State.LOOTING or state == State.MOVE_TO_TARGET:
+		state = State.WANDER
+		_pick_wander_target(true)
+	if blocked:
+		_raid_cooldown = maxf(_raid_cooldown, LOOT_ABORT_COOLDOWN)
+	if was_looting:
+		_record_decision("loot_abort", "villager_interrupt" if blocked else "target_lost", 0.0, null, {})
+		_log("LOOT abort blocked=%s" % str(blocked))
+
+func _village_by_id(vid: int) -> Node:
+	if vid < 0 or world == null or not world.has_method("get_villages"):
+		return null
+	for v: Variant in world.get_villages():
+		if is_instance_valid(v) and int(v.village_id) == vid:
+			return v
+	return null
+
+func _village_raid_hint() -> Dictionary:
+	var mark: Node2D = _find_nearest_stimulus("village_raid")
+	if mark == null or not ("target_village" in mark):
+		return {"marked": false, "dist": 9999.0, "village_id": -1}
+	var v: Node = _village_by_id(int(mark.target_village))
+	if v == null:
+		return {"marked": false, "dist": 9999.0, "village_id": -1}
+	return {"marked": true, "dist": global_position.distance_to((v as Node2D).global_position), "village_id": int(v.village_id)}
+
+func _raid_target_for(v: Node) -> Dictionary:
+	if v == null or not is_instance_valid(v) or not v.has_method("lootable_targets"):
+		return {}
+	var targets: Array = v.lootable_targets()
+	if targets.is_empty():
+		return {}
+	var best: Dictionary = {}
+	var best_d: float = 1e12
+	for t: Variant in targets:
+		var td: Dictionary = t
+		var pos: Vector2 = td.get("pos", (v as Node2D).global_position)
+		var d: float = global_position.distance_to(pos)
+		# Амбар чуть приоритетнее грядки, если он рядом.
+		if str(td.get("kind", "")) == "barn":
+			d *= 0.85
+		if d < best_d:
+			best_d = d
+			best = td
+	return best
+
+func _raid_power_ratio(v: Node) -> float:
+	if v == null or not is_instance_valid(v):
+		return 0.0
+	var enemy_power: float = 0.0
+	if "villagers" in v:
+		for vill: Variant in v.villagers:
+			if is_instance_valid(vill) and ("alive" in vill) and bool(vill.alive) and ("hp" in vill):
+				enemy_power += _power(vill, self)
+	enemy_power = maxf(enemy_power, 1.0)
+	var target_pos: Vector2 = (v as Node2D).global_position
+	var ally_power: float = _power(self, v)
+	if world != null and world.has_method("get_goblins"):
+		var counted: int = 0
+		for g: Variant in world.get_goblins():
+			if counted >= 8:
+				break
+			if not is_instance_valid(g) or g == self:
+				continue
+			if "alive" in g and not bool(g.alive):
+				continue
+			if "hp" in g and "max_hp" in g and float(g.hp) / float(maxi(1, int(g.max_hp))) < 0.35:
+				continue
+			if "state" in g and int(g.state) in [7, 8]:
+				continue
+			var gp: Vector2 = (g as Node2D).global_position
+			if gp.distance_to(global_position) <= 260.0 or gp.distance_to(target_pos) <= 280.0:
+				ally_power += _power(g, v)
+				counted += 1
+	return ally_power / enemy_power
+
+func _find_raid_candidate() -> Dictionary:
+	var out: Dictionary = {}
+	if _raid_cooldown > 0.0 or world == null or not world.has_method("get_villages"):
+		return out
+	if _under_attack_now():
+		return out
+	if float(drives.get("fear", 0.0)) > 0.85:
+		return out
+	var mark: Node2D = _find_nearest_stimulus("village_raid")
+	var marked_vid: int = int(mark.target_village) if mark != null and ("target_village" in mark) else -1
+	var greed: float = float(drives.get("greed", 0.0))
+	var best_score: float = 0.0
+	for v: Variant in world.get_villages():
+		if not is_instance_valid(v) or not v.has_method("lootable_targets"):
+			continue
+		if not v.has_loot():
+			continue
+		var target: Dictionary = _raid_target_for(v)
+		if target.is_empty():
+			continue
+		var vid: int = int(v.village_id)
+		var marked: bool = marked_vid >= 0 and vid == marked_vid
+		var dist_v: float = global_position.distance_to((v as Node2D).global_position)
+		var ratio: float = _raid_power_ratio(v)
+		var score: float = 0.0
+		var reason: String = ""
+		var required: float = RAID_MIN_RATIO_MARKED
+		if marked:
+			if dist_v > RAID_MARKED_RADIUS or ratio < RAID_MIN_RATIO_MARKED:
+				continue
+			score = 1.05 + 0.15 * greed + 0.10 * _bravado() - 0.25 * float(drives.get("fear", 0.0)) + minf(0.20, ratio * 0.10)
+			reason = "village_bounty"
+		else:
+			# Без метки деревню грабят только рядом и по явной жадности.
+			if marked_vid >= 0:
+				continue
+			if dist_v > 280.0 or (personality != "greedy" and greed < 0.45):
+				continue
+			if ratio < RAID_MIN_RATIO_GREEDY or not _free_for_self():
+				continue
+			score = 0.55 + 0.25 * greed + 0.10 * _bravado() - 0.15 * float(drives.get("fear", 0.0))
+			reason = "greedy_raid"
+			required = RAID_MIN_RATIO_GREEDY
+		if score > best_score:
+			best_score = score
+			var tcopy: Dictionary = target.duplicate()
+			tcopy["reason"] = reason
+			out = {"village": v, "target": tcopy, "score": score, "reason": reason, "ratio": ratio, "required": required, "marked": marked}
+	return out
+
+func _update_looting(delta: float) -> void:
+	if not _can_complete_raid_target():
+		_abort_loot(false)
+		return
+	# Крик жителей сам по себе не сбивает с ног, но трусливые/простые гоблины бросают грабёж.
+	if villager_shout_timer > 0.0 and goblin_type != GoblinType.WARRIOR and personality != "brave":
+		_loot_shout_timer += delta
+		if _loot_shout_timer >= LOOT_INTERRUPT_SHOUT_TIME:
+			_abort_loot(true)
+			return
+	else:
+		_loot_shout_timer = maxf(0.0, _loot_shout_timer - delta)
+	_loot_timer -= delta
+	if _loot_timer <= 0.0:
+		var kind: String = str(_loot_target.get("kind", ""))
+		var idx: int = int(_loot_target.get("index", 0))
+		var vid: int = int(_raid_village.village_id) if _raid_village != null and is_instance_valid(_raid_village) else -1
+		var res: Dictionary = _raid_village.apply_loot(kind, idx, self) if _raid_village != null and is_instance_valid(_raid_village) else {}
+		if not res.is_empty():
+			_log("LOOTED village=%s kind=%s treasury=%d personal=%d anger=%d" % [str(vid), str(res.get("kind", "")), int(res.get("treasury", 0)), int(res.get("personal", 0)), int(res.get("anger", 0))])
+		_clear_intents()
+		state = State.WANDER
+		_pick_wander_target(true)
+		_think_timer = 0.0
 
 func _do_attack(delta: float) -> void:
 	if _attack_target == null or not is_instance_valid(_attack_target):
@@ -2536,7 +2783,7 @@ func _do_attack(delta: float) -> void:
 				_attack_target.take_damage(throw_dmg, self)
 				var throw_killed: bool = _is_target_dead(_attack_target)
 				_add_aptitude("ranged", THROW_APTITUDE + (KILL_BONUS_APTITUDE if throw_killed else 0.0))
-				if not ("is_camp_vermin" in _attack_target and bool(_attack_target.is_camp_vermin)):
+				if not ("is_camp_vermin" in _attack_target and bool(_attack_target.is_camp_vermin)) and not _is_villager_target(_attack_target):
 					gain_exp(1)
 				_record_decision("attack_hit", "throw_hit", float(throw_dmg), _attack_target, {"kind":"stone","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
 		return
@@ -2569,7 +2816,7 @@ func _do_attack(delta: float) -> void:
 				var melee_killed: bool = _is_target_dead(_attack_target)
 				var melee_kind: String = "ranged" if attack_range > 60.0 else "melee"
 				_add_aptitude(melee_kind, MELEE_HIT_APTITUDE + (KILL_BONUS_APTITUDE if melee_killed else 0.0))
-				if not ("is_camp_vermin" in _attack_target and bool(_attack_target.is_camp_vermin)):
+				if not ("is_camp_vermin" in _attack_target and bool(_attack_target.is_camp_vermin)) and not _is_villager_target(_attack_target):
 					gain_exp(1) # small exp for using attack skill
 				_record_decision("attack_hit", "melee_hit", float(melee_dmg), _attack_target, {"kind":"melee","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
 
@@ -2593,9 +2840,12 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 	var reduced: int = maxi(1, dmg_in - (armor + armor_bonus))
 	hp -= reduced
 	_combat_timer = 5.0
-	if _attacker != null and is_instance_valid(_attacker) and ("enemy_type" in _attacker):
+	if _attacker != null and is_instance_valid(_attacker) and _is_hostile_unit(_attacker):
 		_last_attacker = _attacker
 		_last_attacker_timer = 6.0
+	if hp > 0 and _attacker != null and is_instance_valid(_attacker) and _is_villager_target(_attacker):
+		if _raid_village != null and (state == State.LOOTING or state == State.MOVE_TO_TARGET):
+			_abort_loot(true)
 	# статус от лесного паука / кабана
 	if _attacker != null and is_instance_valid(_attacker) and ("enemy_type" in _attacker):
 		var et := int(_attacker.enemy_type)
@@ -2788,7 +3038,8 @@ func _move_along_path(delta: float) -> void:
 	var catchup_m: float = 1.0
 	if global_position.distance_to(_home_pos()) > _personal_leash() * 1.5:
 		catchup_m = 1.3
-	var step: float = move_speed * boost * biome_mult * slow_m * flee_m * escort_m * catchup_m * delta
+	var shout_m: float = VILLAGER_SHOUT_SPEED_MULT if villager_shout_timer > 0.0 else 1.0
+	var step: float = move_speed * boost * biome_mult * slow_m * flee_m * escort_m * catchup_m * shout_m * delta
 	if dist <= step:
 		global_position = next
 		if to_next.length_squared() > 0.0001:
@@ -2835,16 +3086,35 @@ func _find_nearest_stimulus(kind: String) -> Node2D:
 			best_d = d; best = s
 	return best
 
+func _is_villager_target(t: Variant) -> bool:
+	return t != null and is_instance_valid(t) and ("is_villager" in t) and bool(t.is_villager)
+
+func _is_hostile_unit(n: Variant) -> bool:
+	if n == null or not is_instance_valid(n):
+		return false
+	return ("enemy_type" in n) or (("is_villager" in n) and bool(n.is_villager))
+
+func _hostile_targets() -> Array:
+	# Все, кого гоблин считает боевой угрозой: монстры/логова-защитники + ополчение деревень.
+	var out: Array = []
+	if world != null and world.has_method("get_enemies"):
+		for e: Variant in world.get_enemies():
+			if is_instance_valid(e) and (not ("alive" in e) or bool(e.alive)):
+				out.append(e)
+	if world != null and world.has_method("get_human_combatants"):
+		for h: Variant in world.get_human_combatants():
+			if is_instance_valid(h) and (not ("alive" in h) or bool(h.alive)):
+				out.append(h)
+	return out
+
 func _find_enemy_near_king() -> Node2D:
-	if world == null or not world.has_method("get_enemies"):
-		return null
 	var best: Node2D = null
 	var best_d: float = 999999.0
 	var center: Vector2 = king.global_position if king != null else global_position
-	for e: Variant in world.get_enemies():
+	for e: Variant in _hostile_targets():
 		if not is_instance_valid(e):
 			continue
-		var d: float = center.distance_to(e.global_position)
+		var d: float = center.distance_to((e as Node2D).global_position)
 		if d < best_d:
 			best_d = d
 			best = e
@@ -2854,14 +3124,12 @@ func _find_enemy_near_king() -> Node2D:
 	return best
 
 func _find_nearest_enemy() -> Node2D:
-	if world == null or not world.has_method("get_enemies"):
-		return null
 	var best: Node2D = null
 	var best_d: float = 999999.0
-	for e: Variant in world.get_enemies():
+	for e: Variant in _hostile_targets():
 		if not is_instance_valid(e):
 			continue
-		var d: float = global_position.distance_to(e.global_position)
+		var d: float = global_position.distance_to((e as Node2D).global_position)
 		if d < best_d:
 			best_d = d; best = e
 	return best
@@ -2889,6 +3157,8 @@ func _tick_combat_timers(delta: float) -> void:
 	_last_attacker_timer = maxf(0.0, _last_attacker_timer - delta)
 	if _last_attacker_timer <= 0.0:
 		_last_attacker = null
+	_raid_cooldown = maxf(0.0, _raid_cooldown - delta)
+	villager_shout_timer = maxf(0.0, villager_shout_timer - delta)
 	_engage_lock_cd = maxf(0.0, _engage_lock_cd - delta)
 	_flee_replan_cd = maxf(0.0, _flee_replan_cd - delta)
 	_flee_check_cd = maxf(0.0, _flee_check_cd - delta)
@@ -2910,12 +3180,11 @@ func _tick_combat_timers(delta: float) -> void:
 
 func _update_morale(delta: float) -> void:
 	var danger_near: bool = false
-	if world != null and world.has_method("get_enemies"):
-		for e: Variant in world.get_enemies():
-			if not is_instance_valid(e): continue
-			if global_position.distance_to(e.global_position) < 300.0:
-				danger_near = true
-				break
+	for e: Variant in _hostile_targets():
+		if not is_instance_valid(e): continue
+		if global_position.distance_to((e as Node2D).global_position) < 300.0:
+			danger_near = true
+			break
 	if not danger_near:
 		_morale = minf(1.0, _morale + MORALE_RECOVER_PER_SEC * delta)
 	else:
@@ -2948,7 +3217,7 @@ func _should_flee() -> bool:
 	elif personality == "coward":
 		flee_hp += 0.05
 		morale_flee += 0.10
-	if _has_talent("siege_unbreakable") and hp_ratio > 0.20 and state == State.ATTACKING and _attack_target != null and is_instance_valid(_attack_target) and not ("enemy_type" in _attack_target):
+	if _has_talent("siege_unbreakable") and hp_ratio > 0.20 and state == State.ATTACKING and _attack_target != null and is_instance_valid(_attack_target) and not ("enemy_type" in _attack_target) and not _is_villager_target(_attack_target):
 		return false
 	if _flee_exit_cooldown > 0.0:
 		# После выхода из побега/лечения не циклюем побег по HP; только реальный burst или паника.
@@ -2979,22 +3248,18 @@ func _is_enemy_returning(e: Node) -> bool:
 	return int(e.state) == 7 # RETURN_HOME
 
 func _has_enemy_within_threat_margin() -> bool:
-	if world == null or not world.has_method("get_enemies"):
-		return false
-	for e: Variant in world.get_enemies():
+	for e: Variant in _hostile_targets():
 		if not is_instance_valid(e):
 			continue
-		if global_position.distance_to(e.global_position) <= _danger_radius(e) + SAFE_EXTRA_MARGIN:
+		if global_position.distance_to((e as Node2D).global_position) <= _danger_radius(e) + SAFE_EXTRA_MARGIN:
 			return true
 	return false
 
 
 func _is_escape_complete() -> bool:
-	if world == null or not world.has_method("get_enemies"):
-		return true
-	for e: Variant in world.get_enemies():
+	for e: Variant in _hostile_targets():
 		if not is_instance_valid(e): continue
-		var d: float = global_position.distance_to(e.global_position)
+		var d: float = global_position.distance_to((e as Node2D).global_position)
 		if d <= _danger_radius(e) + SAFE_EXTRA_MARGIN:
 			return false
 		if _is_enemy_chasing(e) and d < CHASE_SAFE_RADIUS:
@@ -3003,13 +3268,11 @@ func _is_escape_complete() -> bool:
 
 func _nearby_threats(radius: float = 500.0) -> Array:
 	var out: Array = []
-	if world == null or not world.has_method("get_enemies"):
-		return out
-	for e: Variant in world.get_enemies():
+	for e: Variant in _hostile_targets():
 		if not is_instance_valid(e): continue
 		if _is_enemy_returning(e):
 			continue
-		if global_position.distance_to(e.global_position) <= radius:
+		if global_position.distance_to((e as Node2D).global_position) <= radius:
 			out.append(e)
 	return out
 
@@ -3393,15 +3656,18 @@ func _best_attack_plan(defend_king: bool) -> Dictionary:
 	var best: Dictionary = {}
 	var best_score: float = -999.0
 	var best_rejected: Dictionary = {}
-	if world == null or not world.has_method("get_enemies"):
+	if world == null:
+		return best
+	var all_targets: Array = _hostile_targets()
+	if all_targets.is_empty():
 		return best
 	var candidates: Array = []
 	var king_pos: Vector2 = king.global_position if king != null and is_instance_valid(king) else global_position
-	for e: Variant in world.get_enemies():
+	for e: Variant in all_targets:
 		if not is_instance_valid(e): continue
 		if "alive" in e and not e.alive: continue
-		var d_me: float = global_position.distance_to(e.global_position)
-		var d_king: float = king_pos.distance_to(e.global_position)
+		var d_me: float = global_position.distance_to((e as Node2D).global_position)
+		var d_king: float = king_pos.distance_to((e as Node2D).global_position)
 		if defend_king:
 			if d_king > 350.0 and d_me > 220.0:
 				continue
@@ -3421,10 +3687,10 @@ func _best_attack_plan(defend_king: bool) -> Dictionary:
 		var required: float = calc_required_attack_ratio(bounty, defend_king)
 		# enemy pack (count all enemies near target)
 		var enemy_power: float = _power(e, self)
-		for other: Variant in world.get_enemies():
+		for other: Variant in all_targets:
 			if other == e or not is_instance_valid(other): continue
 			if "alive" in other and not other.alive: continue
-			if e.global_position.distance_to(other.global_position) <= PACK_RADIUS:
+			if (e as Node2D).global_position.distance_to((other as Node2D).global_position) <= PACK_RADIUS:
 				enemy_power += _power(other, self)
 		# allies
 		var ally_power: float = _power(self, e)
