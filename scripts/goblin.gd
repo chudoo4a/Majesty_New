@@ -169,6 +169,7 @@ var _pack_leader_timer: float = 0.0
 var _roam_anchor: Vector2 = Vector2.ZERO
 var _roam_timer: float = 0.0
 var _roam_cd: float = 0.0
+var _far_zone_flag: bool = false
 var _showoff_cd: float = 0.0
 var _last_logged_action: String = ""
 var policy_action: String = ""
@@ -831,6 +832,10 @@ func _pick_assigned_warrior() -> void:
 		if "state" in g and int(g.state) in [State.FLEEING, State.HEALING]:
 			continue
 		var d: float = global_position.distance_to((g as Node2D).global_position)
+		if d > _personal_leash() * 1.5:
+			continue
+		if (g as Node2D).global_position.distance_to(_home_pos()) > _personal_leash() * 1.6:
+			continue
 		var s: float = float(g.level) * 2.0 + float(g.attack_damage) * 0.5 + float(g.hp) / float(maxi(1, g.max_hp)) * 3.0 - d / 100.0
 		if s > best_score:
 			best_score = s
@@ -871,7 +876,11 @@ func _pick_pack_leader() -> void:
 func _update_social_roles(delta: float) -> void:
 	if goblin_type == GoblinType.DRUMMER:
 		_assigned_warrior_timer -= delta
-		if _assigned_warrior_timer <= 0.0 or _assigned_warrior == null or not is_instance_valid(_assigned_warrior) or _unreachable_stimuli.has(int(_assigned_warrior.get_instance_id())):
+		if _assigned_warrior != null and is_instance_valid(_assigned_warrior):
+			if global_position.distance_to((_assigned_warrior as Node2D).global_position) > _personal_leash() * 1.5 or ( _assigned_warrior as Node2D).global_position.distance_to(_home_pos()) > _personal_leash() * 1.6 or _unreachable_stimuli.has(int(_assigned_warrior.get_instance_id())):
+				_assigned_warrior = null
+				_assigned_warrior_timer = 4.0
+		if _assigned_warrior_timer <= 0.0:
 			_assigned_warrior_timer = 4.0
 			_pick_assigned_warrior()
 		# Барабанный зов: если барабанщик долго не вёл воина, он сам созывает отряд барабаном.
@@ -1178,14 +1187,19 @@ func _decide() -> void:
 			var de: float = global_position.distance_to(near_enemy.global_position)
 			scared = de < 90.0 and float(hp) / float(max_hp) < 0.5
 		if not scared:
-			var stone_score: float = _stone_motivation(stone_node, carry_drive_now)
-			if policy_pref == "stone":
-				stone_score += 0.12
-			candidates.append({"action":"stone","score":stone_score,"reason":"gather_stone"})
-			if stone_score > best_score:
-				best_score = stone_score
-				best_action = "stone"
-				_gather_target = stone_node
+			var stone_leash: float = _personal_leash()
+			var stone_home_d: float = stone_node.global_position.distance_to(_home_pos())
+			if stone_home_d <= stone_leash * 2.2:
+				var stone_score: float = _stone_motivation(stone_node, carry_drive_now)
+				if policy_pref == "stone":
+					stone_score += 0.12
+				if stone_home_d > stone_leash * 1.2:
+					stone_score *= 0.15
+				candidates.append({"action":"stone","score":stone_score,"reason":"gather_stone"})
+				if stone_score > best_score:
+					best_score = stone_score
+					best_action = "stone"
+					_gather_target = stone_node
 
 	# --- Go eat food (to get carry motivation buff / self care) ---
 	var food_node: Node2D = _find_nearest_stimulus("food")
@@ -1214,20 +1228,25 @@ func _decide() -> void:
 
 	# --- GOLD activities ---
 	if gold_node != null and not path_locked:
-		var score_gold2: float = gold_inf * (0.9 if carry_drive_now < 0.2 else 0.15)
-		if goblin_type == GoblinType.WARRIOR:
-			score_gold2 = gold_inf * 0.45
-		if _free_for_self():
-			score_gold2 = maxf(score_gold2, gold_inf * 0.75)
-		if not _free_for_self() and gold_node != null and global_position.distance_to(gold_node.global_position) > 120.0:
-			score_gold2 *= 0.2
-		if personality == "greedy": score_gold2 *= 1.35
-		score_gold2 += float(drives.get("greed", 0.0)) * 0.20
-		if policy_pref == "gold":
-			score_gold2 += 0.25
-		candidates.append({"action":"gold","score":score_gold2,"reason":"gold_nearby"})
-		if score_gold2 > best_score:
-			best_score = score_gold2; best_action = "gold"; _gather_target = gold_node
+		var gold_leash: float = _personal_leash()
+		var gold_home_d: float = gold_node.global_position.distance_to(_home_pos())
+		if gold_home_d <= gold_leash * 2.2:
+			var score_gold2: float = gold_inf * (0.9 if carry_drive_now < 0.2 else 0.15)
+			if goblin_type == GoblinType.WARRIOR:
+				score_gold2 = gold_inf * 0.45
+			if _free_for_self():
+				score_gold2 = maxf(score_gold2, gold_inf * 0.75)
+			if not _free_for_self() and gold_node != null and global_position.distance_to(gold_node.global_position) > 120.0:
+				score_gold2 *= 0.2
+			if personality == "greedy": score_gold2 *= 1.35
+			score_gold2 += float(drives.get("greed", 0.0)) * 0.20
+			if policy_pref == "gold":
+				score_gold2 += 0.25
+			if gold_home_d > gold_leash * 1.2:
+				score_gold2 *= 0.15
+			candidates.append({"action":"gold","score":score_gold2,"reason":"gold_nearby"})
+			if score_gold2 > best_score:
+				best_score = score_gold2; best_action = "gold"; _gather_target = gold_node
 
 	# --- RALLY to drum position (non-carriers may gather there) ---
 	if drum_inf > 0.1 and goblin_type == GoblinType.WARRIOR and not path_locked:
@@ -1239,12 +1258,15 @@ func _decide() -> void:
 
 	# --- Explore reward flag (open to all, first who reaches gets it) ---
 	var explore_node: Node2D = _find_nearest_stimulus("explore")
-	if explore_node != null and not path_locked:
+	var explore_elig: float = _explore_eligible()
+	if explore_node != null and not path_locked and explore_elig > 0.0:
 		var dexp: float = global_position.distance_to(explore_node.global_position)
+		var exp_leash: float = _personal_leash()
+		var effective_range: float = clampf(exp_leash * 2.5, 200.0, 700.0)
 		var reward_mult := 1.0
 		if "power" in explore_node: reward_mult += float(explore_node.power) * 0.25
 		if "reward_gold" in explore_node: reward_mult += clampf(float(explore_node.reward_gold) / 20.0, 0.0, 0.6)
-		var explore_score: float = (1.0 - clampf(dexp / 900.0, 0.0, 1.0)) * (0.55 + 0.20 * _bravado()) * reward_mult
+		var explore_score: float = (1.0 - clampf(dexp / effective_range, 0.0, 1.0)) * (0.35 + 0.20 * _bravado()) * reward_mult
 		# less tempting when carrying motivation is high and king needs carriers
 		if carry_score > 0.4:
 			explore_score *= 0.5
@@ -1252,6 +1274,7 @@ func _decide() -> void:
 		if not _free_for_self() and dexp > 120.0:
 			explore_score *= 0.1
 		explore_score += float(drives.get("greed", 0.0)) * 0.15 + float(drives.get("bravado", 0.0)) * 0.10 + (1.0 - float(drives.get("fear", 0.0))) * 0.05
+		explore_score *= explore_elig
 		if _roam_timer > 0.0 and dexp < 400.0:
 			explore_score *= 1.5
 		if policy_pref == "explore":
@@ -1350,6 +1373,9 @@ func _decide() -> void:
 					_gather_target = ally
 	if goblin_type == GoblinType.DRUMMER and _free_for_self() and _assigned_warrior != null and is_instance_valid(_assigned_warrior) and not _unreachable_stimuli.has(int(_assigned_warrior.get_instance_id())):
 		var wd: float = global_position.distance_to((_assigned_warrior as Node2D).global_position)
+		if wd > _personal_leash() * 1.5:
+			# Слишком далеко от дома — барабанщик не уходит в дальнюю погоню за воином.
+			wd = 0.0
 		if wd > DRUMMER_WARRIOR_FOLLOW_DIST:
 			var follow_score: float = 0.30 + 0.25 * (1.0 - clampf(wd / 300.0, 0.0, 1.0))
 			if "state" in _assigned_warrior and int(_assigned_warrior.state) == State.ATTACKING:
@@ -1378,7 +1404,14 @@ func _decide() -> void:
 	# Idle autonomy: roam/explore when free
 	if best_action == "wander" and _free_for_self():
 		if _roam_timer <= 0.0 and _roam_cd <= 0.0:
-			var p_roam: float = clampf(0.25 + 0.5 * _ambition(), 0.25, 0.75)
+			var roam_leash: float = _personal_leash()
+			var roam_home: Vector2 = _home_pos()
+			var roam_dist: float = global_position.distance_to(roam_home)
+			var roam_dist_factor: float = clampf(roam_dist / maxf(100.0, roam_leash), 0.0, 2.0)
+			var base_p_roam: float = 0.05 + 0.15 * _ambition()
+			if roam_dist > roam_leash:
+				base_p_roam *= 0.1
+			var p_roam: float = clampf(base_p_roam * (1.0 + roam_dist_factor * 0.3), 0.0, 0.50)
 			if randf() < p_roam:
 				_begin_roam()
 		# if roaming, keep wandering around anchor
@@ -1425,6 +1458,8 @@ func _decide() -> void:
 			"roam": _roam_timer > 0.0,
 			"state": str(state),
 			"hp_pct": float(hp) / float(maxi(1,max_hp)),
+			"dist_king": global_position.distance_to(king.global_position) if king != null and is_instance_valid(king) else 0.0,
+			"leash": _personal_leash(),
 			"danger_now": clampf(1.0 - (global_position.distance_to(_find_nearest_enemy().global_position) / 250.0), 0.0, 1.0) if _find_nearest_enemy() != null else 0.0,
 		}
 		if policy_pref != "":
@@ -1947,13 +1982,14 @@ func _do_attack(delta: float) -> void:
 		state = State.WANDER
 		_pick_wander_target()
 		return
-	# Если бьют гоблина — не ломаем неопасные объекты, переключаемся на напавшего.
-	if _attack_target is Lair or ("poi_type" in _attack_target and "hp" in _attack_target and not ("enemy_type" in _attack_target)):
+	# Если бьют логово — переключаемся на напавшего, но не бросаем штурм просто из-за старого combat_timer.
+	var is_lair_target: bool = _attack_target is Lair
+	if is_lair_target or ("poi_type" in _attack_target and "hp" in _attack_target and not ("enemy_type" in _attack_target)):
 		var threat: Node2D = _recent_attacker(360.0)
 		if threat != null:
 			_attack_target = threat
 			_record_decision("defend_self", "under_attack", global_position.distance_to(threat.global_position), threat, {"switched_from": "structure"})
-		elif _combat_timer > 0.0 or _burst_damage > 0.0:
+		elif not is_lair_target and (_combat_timer > 0.0 or _burst_damage > 0.0):
 			_attack_target = null
 			state = State.WANDER
 			_pick_wander_target(true)
@@ -2073,18 +2109,40 @@ func _pick_wander_target(away_from_king: bool = false) -> void:
 	_wander_timer = randf_range(0.5, 1.5)
 	if map == null:
 		return
-	var center: Vector2 = king.global_position if king != null else global_position
-	var radius: float = 160.0
+	var home: Vector2 = _home_pos()
+	var leash: float = _personal_leash()
+	var center: Vector2 = home
+	var radius: float = minf(160.0, leash * 0.9)
 	if away_from_king:
-		# Go do own business away from stretcher.
-		center = global_position + (global_position - king.global_position).normalized() * 120.0
-		if king != null and (global_position - king.global_position).length() < 10.0:
-			center = global_position + Vector2(randf_range(-1,1), randf_range(-1,1)).normalized() * 120.0
-		radius = 260.0
-	# Roam/explore mode: wander around anchor farther from king
-	if _roam_timer > 0.0 and _roam_anchor != Vector2.ZERO:
-		center = _roam_anchor
-		radius = 180.0
+		# Go do own business away from stretcher, but stay within personal leash.
+		var away_dir: Vector2 = Vector2(1, 0)
+		if king != null and is_instance_valid(king):
+			var delta_k: Vector2 = global_position - king.global_position
+			if delta_k.length() > 10.0:
+				away_dir = delta_k.normalized()
+			else:
+				away_dir = Vector2(randf_range(-1, 1), randf_range(-1, 1)).normalized()
+		center = global_position + away_dir * minf(80.0, leash * 0.4)
+		radius = minf(200.0, leash * 0.8)
+	# P1: если гоблин ушёл слишком далеко от дома — возвращаем к королю/стоянке.
+	var dist_home: float = global_position.distance_to(home)
+	if dist_home > leash * 1.8:
+		if not _far_zone_flag:
+			_far_zone_flag = true
+			if world != null and world.has_method("inc_stat"):
+				world.inc_stat("return_to_king")
+		center = home
+		radius = maxf(40.0, leash * 0.5)
+		if _roam_timer > 0.0:
+			_roam_timer = 0.0
+			_roam_anchor = Vector2.ZERO
+			_roam_cd = maxf(_roam_cd, 4.0)
+	else:
+		_far_zone_flag = false
+		# Roam/explore mode: wander around anchor within leash.
+		if _roam_timer > 0.0 and _roam_anchor != Vector2.ZERO:
+			center = _roam_anchor
+			radius = minf(180.0, leash * 0.7)
 	for _i in range(10):
 		var offset: Vector2 = Vector2(randf_range(-radius, radius), randf_range(-radius, radius))
 		var cell: Vector2i = map.world_to_grid(center + offset)
@@ -2172,7 +2230,10 @@ func _move_along_path(delta: float) -> void:
 	var slow_m := slow_mult if slow_timer > 0.0 else 1.0
 	var flee_m: float = FLEE_SPEED_MULT if state == State.FLEEING else 1.0
 	var escort_m: float = KING_ESCORT_SPEED_MULT if state == State.GUARDING else 1.0
-	var step: float = move_speed * boost * biome_mult * slow_m * flee_m * escort_m * delta
+	var catchup_m: float = 1.0
+	if global_position.distance_to(_home_pos()) > _personal_leash() * 1.5:
+		catchup_m = 1.3
+	var step: float = move_speed * boost * biome_mult * slow_m * flee_m * escort_m * catchup_m * delta
 	if dist <= step:
 		global_position = next
 		if to_next.length_squared() > 0.0001:
@@ -2540,6 +2601,56 @@ func _ally_ready(g: Variant) -> bool:
 func _ambition() -> float:
 	return clampf(0.06 * float(level - 1) + 0.025 * float(agility), 0.0, 1.0)
 
+
+func _personal_leash() -> float:
+	# Комфортный радиус жизни: базовые гоблины держатся у короля/стоянки,
+	# тяга к приключениям растёт с уровнем, профессией, характером и талантами следопыта.
+	var base: float = 180.0 + 30.0 * float(level - 1)
+	match goblin_type:
+		GoblinType.CARRIER:
+			base -= 30.0
+		GoblinType.GATHERER:
+			base += 40.0
+		GoblinType.ARCHER:
+			base += 20.0
+		GoblinType.DRUMMER:
+			base -= 20.0
+	if personality == "brave":
+		base += 60.0
+	elif personality == "greedy":
+		base += 40.0
+	elif personality == "coward":
+		base -= 60.0
+	if _has_talent("scout_light_step"):
+		base += 80.0
+	if _has_talent("scout_keen_eye"):
+		base += 60.0
+	if _has_talent("scout_shadow"):
+		base += 100.0
+	return maxf(80.0, base)
+
+
+func _home_pos() -> Vector2:
+	# Дом — активная стоянка (если есть), иначе король.
+	if world != null and world.has_method("get_camp"):
+		var c: Variant = world.get_camp()
+		if c != null and is_instance_valid(c) and ("active" in c) and bool(c.active):
+			return (c as Node2D).global_position
+	if king != null and is_instance_valid(king):
+		return king.global_position
+	return global_position
+
+
+func _explore_eligible() -> float:
+	# Кто вообще склонен идти к флагам разведки: следопыты, храбрые воины, опытные не-трусы.
+	if goblin_type == GoblinType.WARRIOR and _bravado() > 0.2:
+		return 0.3 + 0.3 * _bravado()
+	if _has_talent("scout_light_step") or _has_talent("scout_keen_eye") or _has_talent("scout_shadow"):
+		return 0.6 + 0.3 * _bravado()
+	if level >= 3 and personality != "coward":
+		return 0.2 + 0.2 * _bravado()
+	return 0.0
+
 func _bravado() -> float:
 	var stat_bonus: float = float(maxi(0, strength + agility + armor - 7))
 	return clampf(0.08 * float(level - 1) + 0.04 * stat_bonus, 0.0, 1.0)
@@ -2592,13 +2703,16 @@ func _cancel_roam() -> void:
 func _begin_roam() -> bool:
 	if not _free_for_self() or _roam_cd > 0.0 or map == null or king == null:
 		return false
-	var R: float = clampf(220.0 + 45.0 * float(level - 1) + 12.0 * float(agility), 220.0, 700.0)
+	var home: Vector2 = _home_pos()
+	var leash: float = _personal_leash()
+	# P0: радиус roam привязан к персональному leash, а не к фиксированным 220–700 px.
+	var R: float = clampf(leash * 0.8 + 10.0 * float(agility), 100.0, leash * 1.5)
 	var best: Vector2 = Vector2.ZERO
 	var found: bool = false
 	for _i in range(14):
 		var ang: float = randf() * TAU
 		var dist: float = randf_range(R * 0.6, R)
-		var cand: Vector2 = king.global_position + Vector2(cos(ang), sin(ang)) * dist
+		var cand: Vector2 = home + Vector2(cos(ang), sin(ang)) * dist
 		var cell: Vector2i = map.world_to_grid(cand)
 		if not map.is_walkable(cell):
 			cell = map.find_nearest_walkable(cell)
@@ -2622,7 +2736,11 @@ func _begin_roam() -> bool:
 		return false
 	_roam_anchor = best
 	_roam_timer = randf_range(8.0, 12.0)
-	_log("ROAM start anchor=%s R=%.0f ambition=%.2f bravado=%.2f" % [str(_roam_anchor), clampf(220.0 + 45.0 * float(level - 1) + 12.0 * float(agility), 220.0, 700.0), _ambition(), _bravado()])
+	if world != null and world.has_method("inc_stat"):
+		world.inc_stat("roam_events")
+		if best.distance_to(home) > leash:
+			world.inc_stat("roam_beyond_leash")
+	_log("ROAM start anchor=%s R=%.0f leash=%.0f ambition=%.2f bravado=%.2f" % [str(_roam_anchor), R, leash, _ambition(), _bravado()])
 	return true
 
 func _bounty_bonus_for_target(target: Node) -> float:

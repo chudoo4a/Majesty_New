@@ -329,6 +329,7 @@ func take_damage(amount: int, attacker: Node = null) -> void:
 	var reduced: int = maxi(1, amount)
 	hp = maxi(0, hp - reduced)
 	last_attacker = attacker
+	queue_redraw()
 	var main_node := get_parent()
 	if main_node != null and main_node.has_method("spawn_damage_number"):
 		main_node.spawn_damage_number(global_position + Vector2(0, -22), reduced, Color(1.0, 0.55, 0.25))

@@ -60,6 +60,7 @@ var _pack_raid_cooldown: float = 0.0
 var _king_pressure_cd: float = 0.0
 var _recent_enemy_deaths: Array = []
 var _cascade_cd: float = 0.0
+var _home_sample_timer: float = 0.0
 const START_GOLD: int = 30
 # Стартовый отряд: 4 пеона, 2 воина, 2 лучника, 1 барабанщик (значения Goblin.GoblinType)
 const INITIAL_PARTY_TYPES: Array[int] = [0, 0, 0, 0, 2, 2, 4, 4, 5]
@@ -198,6 +199,14 @@ var sim_stats := {
 	"talent_tier_2_picked": 0,
 	"goblin_revived": 0,
 	"leader_carried": 0,
+	"return_to_king": 0,
+	"roam_events": 0,
+	"roam_beyond_leash": 0,
+	"dist_sample_total": 0,
+	"dist_le_200": 0,
+	"dist_gt_500": 0,
+	"home_zone_samples": 0,
+	"far_zone_samples": 0,
 	"camp_formed": 0,
 	"camp_broken": 0,
 	"camp_tent_heal": 0,
@@ -1148,6 +1157,7 @@ func _regenerate() -> void:
 	_pack_raid_cooldown = 0.0
 	_king_pressure_cd = 0.0
 	_cascade_cd = 0.0
+	_home_sample_timer = 0.0
 	map.map_seed = start_seed if start_seed != 0 else randi()
 	map.generate()
 	_spawn_stones()
@@ -1334,6 +1344,7 @@ func _update_world_automation(delta: float) -> void:
 	_king_pressure_cd = maxf(0.0, _king_pressure_cd - delta)
 	_cascade_cd = maxf(0.0, _cascade_cd - delta)
 	_update_king_pressure()
+	_update_home_metrics(delta)
 	if _pack_raid_cooldown <= 0.0 and int(sim_stats.get("pack_formed", 0)) >= 3 and int(sim_stats.get("attack_lair_started", 0)) == 0:
 		_pack_raid_timer += delta
 		if _pack_raid_timer >= 30.0:
@@ -1342,6 +1353,32 @@ func _update_world_automation(delta: float) -> void:
 				_pack_raid_cooldown = 60.0
 	else:
 		_pack_raid_timer = 0.0
+
+
+func _update_home_metrics(delta: float) -> void:
+	_home_sample_timer -= delta
+	if _home_sample_timer > 0.0:
+		return
+	_home_sample_timer = 5.0
+	for g: Variant in get_goblins():
+		if not is_instance_valid(g):
+			continue
+		var home: Vector2 = king.global_position if king != null and is_instance_valid(king) else g.global_position
+		if g.has_method("_home_pos"):
+			home = g._home_pos()
+		var d: float = g.global_position.distance_to(home)
+		var leash: float = 180.0
+		if g.has_method("_personal_leash"):
+			leash = g._personal_leash()
+		inc_stat("dist_sample_total")
+		if d <= 200.0:
+			inc_stat("dist_le_200")
+		if d > 500.0:
+			inc_stat("dist_gt_500")
+		if d <= leash:
+			inc_stat("home_zone_samples")
+		if d > leash * 1.8:
+			inc_stat("far_zone_samples")
 
 
 func _update_king_pressure() -> void:
@@ -2391,6 +2428,51 @@ func spawn_drum_call(pos: Vector2, source: Node = null) -> bool:
 	record_world_event("drum_call", {"x": snapped.x, "y": snapped.y, "by": str(source.goblin_name) if source != null and is_instance_valid(source) and ("goblin_name" in source) else ""})
 	return true
 
+func alert_lair_defenders(lair: Node, attacker: Node, max_count: int) -> int:
+	# На тревогу выходит ограниченный гарнизон (defense_allowance), а не все жители логова.
+	if lair == null or not is_instance_valid(lair) or max_count <= 0:
+		return 0
+	var target_pos: Vector2 = lair.global_position
+	if attacker != null and is_instance_valid(attacker) and ("global_position" in attacker):
+		target_pos = attacker.global_position
+	var leader: Node = lair.get_leader() if lair.has_method("get_leader") else null
+	var candidates: Array = []
+	for e: Variant in enemies:
+		if not is_instance_valid(e):
+			continue
+		if "alive" in e and not e.alive:
+			continue
+		if not ("lair_id" in e) or int(e.lair_id) != int(lair.lair_id):
+			continue
+		if ("role" in e) and str(e.role) != "resident":
+			continue
+		if not ("state" in e):
+			continue
+		if e.state in [Enemy.EnemyState.HOME_IDLE, Enemy.EnemyState.WANDER_HOME, Enemy.EnemyState.SLEEP, Enemy.EnemyState.PATROL, Enemy.EnemyState.GUARD]:
+			candidates.append(e)
+	candidates.sort_custom(func(a, b):
+		var la: float = 0.0 if a == leader else 1.0
+		var lb: float = 0.0 if b == leader else 1.0
+		if la != lb:
+			return la < lb
+		return a.global_position.distance_to(target_pos) < b.global_position.distance_to(target_pos)
+	)
+	var alerted: int = 0
+	for e: Variant in candidates:
+		if alerted >= max_count:
+			break
+		if "last_seen_pos" in e:
+			e.last_seen_pos = target_pos
+		if attacker != null and is_instance_valid(attacker) and ("_target" in e):
+			e._target = attacker
+		if e.has_method("_enter_state"):
+			e._enter_state(Enemy.EnemyState.ALERT)
+		elif "state" in e:
+			e.state = Enemy.EnemyState.ALERT
+		alerted += 1
+	return alerted
+
+
 func on_lair_alarm(lair: Node, attacker: Node) -> void:
 	if lair == null or not is_instance_valid(lair) or not lair.alive:
 		return
@@ -2398,14 +2480,18 @@ func on_lair_alarm(lair: Node, attacker: Node) -> void:
 		return
 	lair._alarm_cd = 12.0
 	inc_stat("lair_alarm")
-	record_world_event("lair_alarm", {"lair_id": lair.lair_id, "type": lair.poi_type, "hp": lair.hp, "attacker": str(attacker.goblin_name) if attacker != null and is_instance_valid(attacker) and ("goblin_name" in attacker) else ""})
-	alert_enemies_near(lair.global_position, 280.0, attacker, int(lair.lair_id))
-	var room: int = mini(int(lair.effective_defense_allowance()) if lair.has_method("effective_defense_allowance") else int(lair.defense_allowance), int(lair.effective_bound_cap()) - lair.get_bound_count())
-	for _i in range(maxi(0, room)):
+	var defense_n: int = int(lair.effective_defense_allowance()) if lair.has_method("effective_defense_allowance") else int(lair.defense_allowance)
+	var alerted: int = alert_lair_defenders(lair, attacker, defense_n)
+	var room: int = mini(maxi(0, defense_n - alerted), maxi(0, int(lair.effective_bound_cap()) - lair.get_bound_count()))
+	var spawned_def: int = 0
+	for _i in range(room):
 		if not _can_auto_spawn_enemy():
 			break
-		spawn_lair_enemy(lair, int(lair.exit_enemy_type), "defender", false, attacker)
-	_show_note("Логово «%s» атаковано! Выходят защитники" % str(lair.lair_name_ru))
+		if spawn_lair_enemy(lair, int(lair.exit_enemy_type), "defender", false, attacker) != null:
+			spawned_def += 1
+	record_world_event("lair_alarm", {"lair_id": lair.lair_id, "type": lair.poi_type, "hp": lair.hp, "attacker": str(attacker.goblin_name) if attacker != null and is_instance_valid(attacker) and ("goblin_name" in attacker) else "", "alerted": alerted, "spawned_defenders": spawned_def, "defense_allowance": defense_n})
+	lair.queue_redraw()
+	_show_note("Логово «%s» атаковано! Вышло защитников: %d" % [str(lair.lair_name_ru), alerted + spawned_def])
 	_poke_goblins()
 
 func on_lair_destroyed(lair: Node, attacker: Node) -> void:

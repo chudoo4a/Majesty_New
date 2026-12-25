@@ -102,6 +102,7 @@ static func _build_context(g: Node) -> Dictionary:
 		"food_dist": _stim_dist(g, "food"),
 		"gold_dist": _stim_dist(g, "gold"),
 		"explore_dist": _stim_dist(g, "explore"),
+		"explore_eligible": float(g._explore_eligible()) if g.has_method("_explore_eligible") else 1.0,
 		"stone_dist": _stim_dist(g, "stone"),
 		"stones": int(g.stones) if "stones" in g else 0,
 	}
@@ -119,6 +120,7 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 	var food_dist: float = float(ctx.get("food_dist", 9999.0))
 	var gold_dist: float = float(ctx.get("gold_dist", 9999.0))
 	var explore_dist: float = float(ctx.get("explore_dist", 9999.0))
+	var explore_eligible: float = float(ctx.get("explore_eligible", 1.0))
 	var stone_dist: float = float(ctx.get("stone_dist", 9999.0))
 	var stones: int = int(ctx.get("stones", 0))
 	var trace: Array = []
@@ -216,8 +218,8 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 		scores["eat_food"] = (1.0 - motivation) * 0.5 + (1.0 - food_dist / 250.0) * 0.4 + 0.1 + d_hunger * 0.15 + d_fatigue * 0.10
 	if gold_dist < 180.0:
 		scores["gold"] = 0.15 + (1.0 - gold_dist / 180.0) * 0.55 + d_greed * 0.15
-	if explore_dist < 400.0:
-		scores["explore"] = 0.12 + (1.0 - explore_dist / 400.0) * 0.45 + d_greed * 0.10 + d_bravado * 0.05 + (1.0 - d_fear) * 0.03
+	if explore_dist < 400.0 and explore_eligible > 0.0:
+		scores["explore"] = (0.12 + (1.0 - explore_dist / 400.0) * 0.45 + d_greed * 0.10 + d_bravado * 0.05 + (1.0 - d_fear) * 0.03) * explore_eligible
 	if stone_dist < 200.0 and stones < 3 and (nearest_enemy_dist < 250.0 or stones <= 2):
 		scores["stone"] = 0.15 + (1.0 - stone_dist / 200.0) * 0.25 + (1.0 - float(stones) / 5.0) * 0.12 + d_safety * 0.05
 

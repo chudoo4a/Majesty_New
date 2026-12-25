@@ -77,6 +77,8 @@ func _init() -> void:
 	_test_p2_world_automation()
 	_test_analyst_p0_fixes()
 	_test_revive_and_leaders()
+	_test_local_life_leash()
+	_test_lair_defense_and_damage()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
 	_test_enemy_multipliers_survive_levelup()
@@ -1055,6 +1057,90 @@ func _test_revive_and_leaders() -> void:
 	m3.free(); m2.free(); m.free()
 	l1.free(); l2.free(); l3.free()
 	g2.free(); g.free(); g3.free()
+
+
+func _test_local_life_leash() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var PT = load("res://scripts/policy_tree.gd")
+	var g = G.new()
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g.level = 1
+	g.personality = "normal"
+	g.talents.clear()
+	_assert(absf(g._personal_leash() - 180.0) < 0.01, "leash: lv1 peon normal = 180")
+	g.personality = "brave"
+	_assert(absf(g._personal_leash() - 240.0) < 0.01, "leash: brave adds +60")
+	g.personality = "coward"
+	_assert(absf(g._personal_leash() - 120.0) < 0.01, "leash: coward subtracts 60")
+	g.goblin_type = G.GoblinType.GATHERER
+	g.level = 2
+	g.personality = "greedy"
+	g.talents.append("scout_light_step")
+	_assert(absf(g._personal_leash() - 370.0) < 0.01, "leash: level/role/personality/scout talent combine")
+	# Explore eligibility
+	var p = G.new()
+	p.goblin_type = G.GoblinType.PEON
+	p._apply_type_base_stats()
+	p.level = 1
+	p.personality = "normal"
+	p.talents.clear()
+	_assert(p._explore_eligible() == 0.0, "explore: lv1 peon is not eligible")
+	p.talents.append("scout_light_step")
+	_assert(p._explore_eligible() > 0.0, "explore: scout talent makes eligible")
+	p.talents.clear()
+	p.level = 3
+	p.personality = "coward"
+	_assert(p._explore_eligible() == 0.0, "explore: lv3 coward without scout talent is not eligible")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "explore_dist": 200.0, "explore_eligible": 0.0}).get("action", "") != "explore", "explore: policy needs skips ineligible explorer")
+	p.free()
+	g.free()
+
+
+func _test_lair_defense_and_damage() -> void:
+	var L = load("res://scripts/lair.gd")
+	var E = load("res://scripts/enemy.gd")
+	var G = load("res://scripts/goblin.gd")
+	var MainScript = load("res://scripts/main.gd")
+	var l = L.new()
+	l.alive = true
+	l.max_hp = 80
+	l.hp = 80
+	l.take_damage(10, null)
+	_assert(l.hp == 70, "lair: take_damage reduces HP")
+	# На тревогу выходит только ограниченный гарнизон, а не все жители
+	var m = MainScript.new()
+	var garrison: Array = []
+	for i in range(5):
+		var e = E.new()
+		e.enemy_type = E.EnemyType.RAT
+		e._apply_type_stats()
+		e.lair_id = 7
+		e.role = "resident"
+		e.alive = true
+		e.state = E.EnemyState.HOME_IDLE
+		e.global_position = Vector2(i * 12, 0)
+		garrison.append(e)
+	m.enemies = garrison
+	var lair = L.new()
+	lair.alive = true
+	lair.lair_id = 7
+	var attacker = G.new()
+	attacker.global_position = Vector2(60, 0)
+	var alerted: int = m.alert_lair_defenders(lair, attacker, 2)
+	_assert(alerted == 2, "lair: alarm alerts only defense allowance")
+	var in_alert: int = 0
+	var still_home: int = 0
+	for e: Variant in garrison:
+		if int(e.state) == int(E.EnemyState.ALERT):
+			in_alert += 1
+		elif int(e.state) == int(E.EnemyState.HOME_IDLE):
+			still_home += 1
+	_assert(in_alert == 2, "lair: exactly 2 defenders leave on alarm")
+	_assert(still_home == 3, "lair: other residents stay inside")
+	m.free(); l.free(); lair.free(); attacker.free()
+	for e: Variant in garrison:
+		e.free()
 
 
 func _test_all_scripts_load() -> void:
