@@ -2,7 +2,7 @@ extends SceneTree
 
 # Автономный бот для прогонов «Короля гоблинов» (headless).
 # Управляет только тем, что доступно игроку: ставит цель носилкам, нанимает гоблинов,
-# покупает улучшения, оживляет павших, ставит еду/барабан/кнут/награды/флаги/метки грабежа.
+# покупает улучшения, оживляет павших, ставит еду/барабан/флаг сбора/награды/флаги/метки грабежа.
 # Три модели поведения: aggressive, stealth, balanced.
 #
 # Запуск:
@@ -72,7 +72,7 @@ var _bot_counters: Dictionary = {
 	"bot_revive": 0, "bot_upgrade": 0,
 	"bot_bounty_enemy": 0, "bot_bounty_lair": 0, "bot_village_raid": 0,
 	"bot_explore": 0, "bot_rally": 0, "bot_target_changes": 0, "bot_goal_changes": 0,
-	"bot_loot_pauses": 0,
+	"bot_loot_pauses": 0, "bot_collect_flag": 0,
 }
 
 func _get_arg(name: String, default_val: String) -> String:
@@ -593,7 +593,7 @@ func _update_movement(main_node: Node) -> void:
 				_force_replan = true
 
 # =====================================================================
-# Поддержка: еда, барабан, кнут, найм, улучшения, награды
+# Поддержка: еда, барабан, флаг сбора, найм, улучшения, награды
 # =====================================================================
 
 func _support(main_node: Node) -> void:
@@ -613,9 +613,8 @@ func _support(main_node: Node) -> void:
 	var moving: bool = bool(king.has_target) and bool(king.can_move())
 	var need_food: bool = (low_count > 0 and elapsed > 2.0) or (attached > 0 and carrier_min < 55.0) or avg_mot < 35.0
 	var need_drum: bool = (moving and carrier_min < 90.0) or (not moving and low_count >= 2 and avg_mot < 75.0 and elapsed > 1.0)
-	var need_whip: bool = attached > 0 and carrier_min < 30.0 and low_count >= 1
 
-	# --- 1) Еда / барабан / кнут ---
+	# --- 1) Еда / барабан ---
 	var cd_food: float = float(main_node.stim_cd_left.get(Stimulus.StimulusType.FOOD, 0.0))
 	var active_food: int = _count_active(main_node, Stimulus.StimulusType.FOOD)
 	if need_food and cd_food <= 0.0 and active_food < 2 and gold >= 4:
@@ -651,15 +650,6 @@ func _support(main_node: Node) -> void:
 			_bot_counters["bot_drum"] = int(_bot_counters.get("bot_drum", 0)) + 1
 			gold = int(main_node.gold)
 		active_drum = _count_active(main_node, Stimulus.StimulusType.DRUM)
-
-	var cd_whip: float = float(main_node.stim_cd_left.get(Stimulus.StimulusType.WHIP, 0.0))
-	var active_whip: int = _count_active(main_node, Stimulus.StimulusType.WHIP)
-	if need_whip and cd_whip <= 0.0 and active_whip < 1 and gold >= 8:
-		var before3: int = gold
-		main_node._place_stimulus_at(kpos, Stimulus.StimulusType.WHIP)
-		if int(main_node.gold) < before3:
-			_bot_counters["bot_whip"] = int(_bot_counters.get("bot_whip", 0)) + 1
-			gold = int(main_node.gold)
 
 	# --- 2) Критичная награда за логово (агрессия/баланс) ---
 	var obj_lair: Node = null

@@ -13,10 +13,17 @@ const VIEW := Vector2(1280,720)
 
 var run: Journey
 var world = null
+var folded_panels: Array[String] = []
+var overview := false
 var overlay := CanvasLayer.new()
 var page: Control
 var seed_edit: LineEdit
 var selected := -1
+var atlas: Atlas
+var routes := {}
+var biome_label: Label
+var encounter_label: Label
+var objective_label: Label
 var save_path := Journey.SAVE_PATH
 var pending: Journey
 
@@ -35,6 +42,8 @@ func _resize() -> void:
 	page.position = (viewport - VIEW * factor) / 2
 
 func _clear_page() -> void:
+	atlas = null
+	routes.clear()
 	if page != null:
 		page.hide()
 		page.queue_free()
@@ -77,14 +86,17 @@ func _button(text: String, x: int, y: int, width: int, callback: Callable, prima
 	btn.position = Vector2(x,y)
 	btn.size = Vector2(width,45)
 	btn.text = text
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn.add_theme_font_size_override("font_size",17)
 	for state in ["normal","hover","pressed","focus"]:
 		var style := StyleBoxFlat.new()
 		style.bg_color = Color("efc074") if primary else Color("23443a")
-		if state != "normal":
+		if state == "focus":
+			style.bg_color = Color.TRANSPARENT
+		elif state != "normal":
 			style.bg_color = style.bg_color.lightened(0.17)
 		style.border_color = GOLD if state != "normal" else Color("99845c")
-		style.set_border_width_all(1)
+		style.set_border_width_all(2 if state == "focus" else 1)
 		style.set_corner_radius_all(6)
 		btn.add_theme_stylebox_override(state,style)
 		btn.add_theme_color_override("font_" + ("color" if state == "normal" else state + "_color"),INK if primary else CREAM)
@@ -94,6 +106,8 @@ func _button(text: String, x: int, y: int, width: int, callback: Callable, prima
 
 func _drop_world() -> void:
 	if world != null:
+		folded_panels = world.hud.panels.folded.duplicate()
+		overview = world.hud.panels.overview
 		world.process_mode = Node.PROCESS_MODE_DISABLED
 		remove_child(world)
 		world.queue_free()
@@ -147,32 +161,49 @@ func _continue(saved: Journey) -> void:
 	else:
 		_atlas()
 
-func _atlas(id := -1) -> void:
+func _select_route(id: int) -> void:
+	if not routes.has(id):
+		return
+	selected = id
+	atlas.selected = id
+	atlas.queue_redraw()
+	for option in routes:
+		routes[option].set_pressed_no_signal(option == id)
+	biome_label.text = Journey.BIOMES[run.nodes[id].biome][1]
+	encounter_label.text = run.encounter(id)
+	objective_label.text = run.objective(id)
+
+func _atlas() -> void:
 	_drop_world()
 	if run.current() == 7:
 		_epilogue()
 		return
-	selected = run.choices()[0] if id < 0 else id
 	_page(CAMP,0.86)
 	_label(run.story.title,32,15,840,33,GOLD)
 	_label("Сид %d    /    р. %s    /    Тревога %d из 100" % [run.world_seed,run.river,run.alarm],686,26,566,18)
 	_label(run.story.intro,32,72,1200,18)
-	var atlas := Atlas.new()
+	atlas = Atlas.new()
 	atlas.position = Vector2(24,150)
 	atlas.size = Vector2(920,460)
 	atlas.run = run
-	atlas.selected = selected
-	atlas.chosen.connect(_atlas)
+	atlas.chosen.connect(_select_route)
 	page.add_child(atlas)
 	_plate(Rect2(958,150,302,460),INK)
-	var n: Dictionary = run.nodes[selected]
-	_label("ПЕРЕХОД %d / 4" % n.stage,974,163,266,15,GOLD)
+	_label("ПЕРЕХОД %d / 4" % (run.history.size() + 1),974,163,266,15,GOLD)
 	for i in range(run.choices().size()):
 		var option: int = run.choices()[i]
-		_button(run.nodes[option].title,974,194+50*i,269,_atlas.bind(option),selected == option)
-	_label(Journey.BIOMES[n.biome][1],974,301,269,16,GOLD)
-	_label(run.encounter(selected),974,380,269,16)
-	_label(run.objective(selected),974,466,269,16,GOLD)
+		var button := _button(run.nodes[option].title,974,194+50*i,269,_select_route.bind(option))
+		button.toggle_mode = true
+		var active := button.get_theme_stylebox("pressed").duplicate() as StyleBoxFlat
+		active.bg_color = Color("efc074")
+		for state in ["pressed","hover_pressed"]:
+			button.add_theme_stylebox_override(state, active)
+			button.add_theme_color_override("font_" + state + "_color", INK)
+		routes[option] = button
+	biome_label = _label("",974,301,269,16,GOLD)
+	encounter_label = _label("",974,380,269,16)
+	objective_label = _label("",974,466,269,16,GOLD)
+	_select_route(run.choices()[0])
 	_button("В путь без возврата",974,551,269,_depart,true)
 	var note := "Нажмите на область с дорогой. На следующей карте вас ждёт новый отряд."
 	if not run.history.is_empty():
@@ -199,6 +230,8 @@ func _launch() -> void:
 		world.mission = Mission.new(run)
 		world.mission_finished.connect(_finished,CONNECT_DEFERRED)
 	add_child(world)
+	if overview or not folded_panels.is_empty():
+		world.hud.panels.restore(folded_panels, overview)
 	if pending != null and run == pending:
 		world._show_note("Ошибка сохранения похода. Прогресс только в памяти.")
 
@@ -262,7 +295,11 @@ func _input(event: InputEvent) -> void:
 	if world == null or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if event.physical_keycode == KEY_ESCAPE:
-		if page == null and (run == null or world.is_sim_active()):
+		if page == null and world.is_sim_active() and world.revive_open:
+			world._toggle_revive_panel()
+		elif page == null and world.is_sim_active() and world.upgrades_open:
+			world._toggle_upgrades_panel()
+		elif page == null and (run == null or world.is_sim_active()):
 			_pause()
 		elif page != null and (run == null or world.is_sim_active()):
 			_resume()

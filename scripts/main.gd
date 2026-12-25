@@ -1716,6 +1716,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _toggle_debug_draw() -> void:
 	debug_draw = not debug_draw
+	if not debug_draw and poi_spawn_mode != "":
+		_set_poi_spawn_mode("")
 	map.debug_draw = debug_draw
 	king.debug_draw = debug_draw
 	map.queue_redraw(); king.queue_redraw()
@@ -2064,11 +2066,9 @@ func _regenerate() -> void:
 	if lair_mode_label != null:
 		lair_mode_label.text = "Логова (кнопка + клик по карте):"
 	phase = GamePhase.PLAYING
-	if status_label != null:
-		status_label.text = ""
-		var sp := status_label.get_parent().get_parent() as CanvasItem
-		if sp: sp.visible = false
-	hud_note = ""; hud_note_timer = 0.0
+	if hud != null:
+		hud.clear_status()
+		hud.reset_events()
 	economy.reset(START_GOLD)
 	owned_king_upgrades.clear()
 	upgrades_open = false
@@ -2127,10 +2127,6 @@ func _process(delta: float) -> void:
 		_cleanup_timer = 1.0
 		_cleanup_arrays()
 	_update_stim_cooldowns(delta)
-	if hud_note_timer > 0.0:
-		hud_note_timer -= delta
-		if hud_note_timer <= 0.0:
-			hud_note = ""
 	if phase == GamePhase.PLAYING:
 		if run_source == "manual" and not _live_finalized:
 			_live_elapsed += delta
@@ -2507,8 +2503,8 @@ func _find_pressure_spawn_pos() -> Vector2:
 	return Vector2.ZERO
 
 func _show_note(msg: String) -> void:
-	hud_note = msg
-	hud_note_timer = 1.8
+	if hud != null:
+		hud.add_event(msg)
 	_log("NOTE: " + msg)
 
 func _cleanup_arrays() -> void:
@@ -2824,9 +2820,23 @@ func _refresh_revive_ui() -> void:
 	if hud != null:
 		hud.refresh_revive_ui()
 
+func _toggle_upgrades_panel() -> void:
+	if not is_sim_active():
+		_show_note("Игра окончена (R — рестарт)")
+		return
+	if revive_open:
+		_toggle_revive_panel()
+	upgrades_open = not upgrades_open
+	if hud != null:
+		hud.set_upgrades_open(upgrades_open)
+
 func _toggle_revive_panel() -> void:
 	if phase != GamePhase.PLAYING:
 		return
+	if upgrades_open:
+		upgrades_open = false
+		if hud != null:
+			hud.set_upgrades_open(false)
 	revive_open = not revive_open
 	if hud != null:
 		hud.set_revive_open(revive_open)

@@ -13,7 +13,7 @@ extends SceneTree
 #                  {"type":"hire","goblin":"warrior"}],
 #       "step": 5.0}
 #   3) Скрипт применяет действия, прокручивает step секунд, снова пишет obs.
-#   Действия: set_target, clear_target, place (food/gold/drum/whip/explore/bounty),
+#   Действия: set_target, clear_target, place (food/gold/drum/collection_flag/explore/bounty),
 #   hire (peon/carrier/warrior/gatherer/archer/drummer), rally, wait, quit.
 # В наблюдении только то, что видит игрок: HUD/король/гоблины/враги и логова
 # в радиусе тумана от короля. Внутренние поля карты и дальние враги не выдаются.
@@ -36,12 +36,12 @@ const GOBLIN_TYPES := ["PEON", "CARRIER", "WARRIOR", "GATHERER", "ARCHER", "DRUM
 const GOBLIN_STATES := ["IDLE", "WANDER", "MOVE_TO_TARGET", "CARRYING", "GATHERING", "GUARDING", "ATTACKING", "FLEEING", "HEALING"]
 const ENEMY_TYPES := ["RAT", "ARCHER", "BRUTE", "WILD_BOAR", "FOREST_SPIDER", "ROAD_RAIDER"]
 const ENEMY_STATES := ["HOME_IDLE", "WANDER_HOME", "SLEEP", "PATROL", "GUARD", "ALERT", "CHASE", "RETURN_HOME", "ROAM", "RETREAT"]
-const STIM_NAMES := {"0": "GOLD", "1": "FOOD", "2": "DRUM", "3": "WHIP", "4": "FLAG", "5": "BOUNTY", "6": "STONE", "7": "EXPLORE"}
+const STIM_NAMES := {"0": "GOLD", "1": "FOOD", "2": "DRUM", "3": "COLLECTION_FLAG", "4": "FLAG", "5": "BOUNTY", "6": "STONE", "7": "EXPLORE"}
 const GOBLIN_HIRE := {
 	"peon": 0, "carrier": 1, "warrior": 2, "gatherer": 3, "archer": 4, "drummer": 5,
 }
 const STIM_KIND := {
-	"gold": 0, "food": 1, "drum": 2, "whip": 3,
+	"gold": 0, "food": 1, "drum": 2, "collection_flag": 3, "whip": 3,
 }
 
 func _get_arg(name: String, default_val: String) -> String:

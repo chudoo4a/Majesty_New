@@ -3530,8 +3530,9 @@ func _test_architecture_modules() -> void:
 	_assert(m_hud.lair_mode_label != null and m_hud.lair_mode_label.text.begins_with("Логова"), "hud: GameHud builds lair controls")
 	_assert(m_hud.hud._minimap != null and m_hud.hud._campaign_route != null, "hud B: minimap and campaign route controls built")
 	_assert(m_hud.hud._gold_label != null and m_hud.hud._anger_bar != null and m_hud.hud._insp_hp_bar != null, "hud B: top bar, anger bar and inspector bars built")
-	_assert(m_hud.hud._squad_count_labels.size() == 6 and m_hud.hud._action_cd_labels.size() == 6, "hud B: six squad tiles and six action buttons built")
-	_assert(m_hud.hud._action_icon_atlases.size() == 6, "hud B: action icons use 8-frame animation strips")
+	_assert(m_hud.hud._squad_count_labels.size() == 6 and m_hud.hud._action_cd_labels.size() == 7, "hud B: six squad tiles and seven action buttons built")
+	_assert(m_hud.hud._action_buttons.size() == 7, "hud B: all seven action buttons are registered")
+	_assert(m_hud.hud._action_icon_atlases.size() == 7, "hud B: action icons use 8-frame animation strips")
 	_assert(m_hud.hud._event_labels.size() == 3, "hud B: events parchment has three lines")
 	_assert(m_hud.hud._ru_action("carry") == "Идёт к носилкам", "hud: Russian action labels")
 	_assert(m_hud.hud._ru_reason("villager_interrupt") == "жители помешали", "hud: Russian reason labels")
@@ -4086,15 +4087,15 @@ func _test_ui_assets_layout() -> void:
 	if not (parsed is Dictionary):
 		return
 	var icons: Dictionary = parsed.get("icons", {})
-	_assert(icons.size() == 8, "ui assets: 8 extracted icons in manifest")
-	for id: String in ["action_food", "action_drum", "action_whip", "action_gold_lure", "action_bounty", "action_explore", "crown_emblem", "campfire"]:
+	_assert(icons.size() == 10, "ui assets: 10 icons in manifest")
+	for id: String in ["action_food", "action_drum", "action_whip", "action_gold_lure", "action_bounty", "action_explore", "action_collect_flag", "action_village_raid", "crown_emblem", "campfire"]:
 		var icon: Dictionary = icons.get(id, {})
 		var p: String = "res://assets/ui/" + str(icon.get("path", ""))
 		_assert(icon.get("path", "") != "" and FileAccess.file_exists(p), "ui assets: icon file exists: " + id)
 		_assert(icon.get("game_element", "") != "" and icon.get("source", "") != "", "ui assets: icon mapped to game element: " + id)
 	var anims: Dictionary = parsed.get("animations", {})
-	_assert(anims.size() == 8, "ui assets: 8 animation strips in manifest")
-	for an: String in ["action_food_idle", "action_drum_idle", "action_whip_idle", "action_gold_lure_idle", "action_bounty_idle", "action_explore_idle", "crown_idle", "campfire_loop"]:
+	_assert(anims.size() == 10, "ui assets: 10 animation strips in manifest")
+	for an: String in ["action_food_idle", "action_drum_idle", "action_whip_idle", "action_gold_lure_idle", "action_bounty_idle", "action_explore_idle", "action_collect_flag_idle", "action_village_raid_idle", "crown_idle", "campfire_loop"]:
 		var a: Dictionary = anims.get(an, {})
 		var strip_path: String = "res://assets/ui/" + str(a.get("strip", ""))
 		var cell: Array = a.get("cell", [])

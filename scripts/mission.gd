@@ -64,27 +64,26 @@ func start(world) -> void:
 	_build_panel(world)
 
 func _build_panel(world) -> void:
-	var panel := PanelContainer.new()
-	world.hud.add_child(panel)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	panel.offset_bottom = -100
-	var box := VBoxContainer.new()
-	panel.add_child(box)
-	caption = Label.new()
-	caption.add_theme_font_size_override("font_size", 15)
-	caption.add_theme_color_override("font_color", Color("ffe1a1"))
-	box.add_child(caption)
 	var row := HBoxContainer.new()
-	box.add_child(row)
+	row.name = "MissionControls"
+	row.position = Vector2(330, 5)
+	row.size = Vector2(588, 26)
+	row.add_theme_constant_override("separation", 8)
+	world.hud.add_child(row)
+	caption = Label.new()
+	caption.clip_text = true
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	caption.add_theme_font_size_override("font_size", 14)
+	caption.add_theme_color_override("font_color", Color("ffe1a1"))
+	row.add_child(caption)
 	action = Button.new()
-	action.focus_mode = Control.FOCUS_NONE
-	action.pressed.connect(func(): order(world))
+	world.hud._style_compact_button(action, 13)
+	action.custom_minimum_size.x = 166
+	action.pressed.connect(order.bind(world))
 	row.add_child(action)
 	var center := Button.new()
 	center.text = "К королю"
-	center.focus_mode = Control.FOCUS_NONE
+	world.hud._style_compact_button(center, 13)
 	center.pressed.connect(world._center_camera_on_king)
 	row.add_child(center)
 	_update_panel()
@@ -98,11 +97,13 @@ func order(world) -> void:
 func _update_panel() -> void:
 	caption.text = "  %d/4   %s    •    %s  " % [region.stage, region.title, marker]
 	action.text = "Направить носилки"
+	action.disabled = false
 	if near_finish and goal in [Goal.RING, Goal.HOLD]:
 		if goal == Goal.RING:
 			action.text = "Ударить в колокол"
 		else:
-			action.text = "До хлеба %d с" % ceili(journey.story.hold_seconds - holding)
+			action.disabled = true
+			action.text = "До хлеба %d с" % maxi(0, ceili(journey.story.hold_seconds - holding))
 
 func tick(world, delta: float) -> bool:
 	var pos: Vector2 = world.king.global_position

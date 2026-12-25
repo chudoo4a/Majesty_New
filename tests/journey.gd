@@ -87,7 +87,7 @@ func _play(arc: String) -> void:
 	for stage in range(1,5):
 		var run: Journey = game.run
 		var id: int = run.choices().back() if raid else run.choices().front()
-		game._atlas(id)
+		game._select_route(id)
 		game._depart()
 		check(run.active == id and not run.select(0), "locked route")
 		var restored := Journey.new(1, Journey.BELL)

@@ -3956,7 +3956,8 @@ func _draw() -> void:
 	var is_attacking := _is_attack_strike_anim_active()
 	var move_lean := sin(_bob_t * 10.0) * 2.0 if is_moving else 0.0
 	var step := sin(_bob_t * 12.0) * 2.0 if is_moving else 0.0
-	if _is_debug_draw():
+	var debug := _is_debug_draw()
+	if debug:
 		# attack range
 		draw_arc(Vector2.ZERO, attack_range, 0, TAU, 28, Color(1.0,0.4,0.3,0.35), 1.5)
 		# aggro/vision
@@ -3970,20 +3971,20 @@ func _draw() -> void:
 
 	var col := Color(0.45, 0.62, 0.35)
 	var accent := Color(0.35, 0.45, 0.25)
-	var label := "P"
+	var label := "П"
 	match goblin_type:
 		GoblinType.PEON:
-			col = Color(0.45, 0.62, 0.35); accent = Color(0.35, 0.45, 0.25); label = "P"
+			col = Color(0.45, 0.62, 0.35); accent = Color(0.35, 0.45, 0.25); label = "П"
 		GoblinType.CARRIER:
-			col = Color(0.45, 0.72, 0.32); accent = Color(0.55, 0.4, 0.2); label = "C"
+			col = Color(0.45, 0.72, 0.32); accent = Color(0.55, 0.4, 0.2); label = "Н"
 		GoblinType.WARRIOR:
-			col = Color(0.6, 0.35, 0.3); accent = Color(0.7, 0.2, 0.2); label = "W"
+			col = Color(0.6, 0.35, 0.3); accent = Color(0.7, 0.2, 0.2); label = "В"
 		GoblinType.GATHERER:
-			col = Color(0.35, 0.6, 0.45); accent = Color(0.9, 0.75, 0.2); label = "G"
+			col = Color(0.35, 0.6, 0.45); accent = Color(0.9, 0.75, 0.2); label = "С"
 		GoblinType.ARCHER:
-			col = Color(0.4, 0.55, 0.35); accent = Color(0.7, 0.7, 0.6); label = "A"
+			col = Color(0.4, 0.55, 0.35); accent = Color(0.7, 0.7, 0.6); label = "Л"
 		GoblinType.DRUMMER:
-			col = Color(0.55, 0.45, 0.6); accent = Color(0.9, 0.75, 0.3); label = "D"
+			col = Color(0.55, 0.45, 0.6); accent = Color(0.9, 0.75, 0.3); label = "Б"
 
 	# selection highlight
 	if selected:
@@ -4061,23 +4062,28 @@ func _draw() -> void:
 	if state == State.CARRYING:
 		draw_arc(Vector2(0, -16 + bob), 4, 0, TAU, 12, Color(0.3, 1.0, 0.4, 0.7), 1.0)
 
-	# hp bar (над фигуркой: новые AI-спрайты выше, чем старые пеоны)
-	var hp_ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
-	draw_rect(Rect2(-7, -30 + bob, 14, 2), Color(0.1,0.1,0.1,0.6))
-	draw_rect(Rect2(-7, -30 + bob, 14 * hp_ratio, 2), Color(0.4,0.9,0.3,0.9))
-	# carry motivation bar
-	var mot_ratio := clampf(carry_motivation / 100.0, 0.0, 1.0)
-	draw_rect(Rect2(-7, -33 + bob, 14, 2), Color(0.1,0.1,0.1,0.6))
-	draw_rect(Rect2(-7, -33 + bob, 14 * mot_ratio, 2), Color(0.95,0.75,0.2,0.9))
+	var details := selected or debug
+	if details or hp < max_hp:
+		# hp bar (над фигуркой: новые AI-спрайты выше, чем старые пеоны)
+		var hp_ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
+		draw_rect(Rect2(-7, -30 + bob, 14, 2), Color(0.1,0.1,0.1,0.6))
+		draw_rect(Rect2(-7, -30 + bob, 14 * hp_ratio, 2), Color(0.4,0.9,0.3,0.9))
+	if details or state == State.CARRYING or carry_motivation < 25:
+		# carry motivation bar
+		var mot_ratio := clampf(carry_motivation / 100.0, 0.0, 1.0)
+		draw_rect(Rect2(-7, -33 + bob, 14, 2), Color(0.1,0.1,0.1,0.6))
+		draw_rect(Rect2(-7, -33 + bob, 14 * mot_ratio, 2), Color(0.95,0.75,0.2,0.9))
 	# stones indicator
 	if stones > 0:
 		draw_circle(Vector2(9, -8 + bob), 3, Color(0.6,0.6,0.62))
 		var font2 := ThemeDB.fallback_font
-		if font2 != null:
+		if details and font2 != null:
 			draw_string(font2, Vector2(11, -5 + bob), str(stones), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.9,0.9,0.9,0.9))
-	# level label
-	var font := ThemeDB.fallback_font
-	if font != null:
-		draw_string(font, Vector2(-10, -37 + bob), "%s lv%d" % [label, level], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.95, 0.5, 0.95))
+	if details or is_leader:
+		var font := ThemeDB.fallback_font
+		var text := "%s · ур. %d" % [label, level] if details else ""
 		if is_leader:
-			draw_string(font, Vector2(-5, -48 + bob), "★", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.82, 0.22, 0.98))
+			text = "★ " + text
+		var pos := Vector2(-40, -38 + bob)
+		draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, 80, 11, 3, Color("201904"))
+		draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, 80, 11, Color("ffe691"))

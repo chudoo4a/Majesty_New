@@ -7,6 +7,10 @@ const Stimulus = preload("res://scripts/stimulus.gd")
 const Goblin = preload("res://scripts/goblin.gd")
 const Enemy = preload("res://scripts/enemy.gd")
 
+# Открытое поле между панелями HUD в координатах виртуального экрана.
+const PLAY_AREA := Rect2(322, 78, 648, 548)
+
+var play_area := PLAY_AREA
 var main = null
 var camera: Camera2D = null
 
@@ -14,16 +18,12 @@ func setup(main_ref) -> void:
 	main = main_ref
 	camera = Camera2D.new()
 	camera.name = "Camera"
-	if main.mission != null:
-		camera.limit_left = 0
-		camera.limit_top = 0
-		camera.limit_right = main.map_width * main.tile_size
-		camera.limit_bottom = main.map_height * main.tile_size
 	main.add_child(camera)
 
 func center_on_king() -> void:
 	if main != null and main.king != null and camera != null:
 		camera.global_position = main.king.global_position
+		_clamp_camera(true)
 
 func mouse_world_snapped() -> Vector2:
 	if main == null or main.map == null:
@@ -66,16 +66,51 @@ func handle_camera_pan(delta: float) -> void:
 	if Input.is_key_pressed(KEY_D) or Input.is_action_pressed("ui_right"): dir.x += 1
 	if dir != Vector2.ZERO:
 		camera.global_position += dir.normalized() * speed * delta
-	if main.mission != null:
-		var bounds := Vector2(camera.limit_right, camera.limit_bottom)
-		var viewport := camera.get_viewport_rect().size
-		var minimum := maxf(viewport.x / bounds.x, viewport.y / bounds.y)
-		camera.zoom = Vector2.ONE * maxf(camera.zoom.x, minimum)
-		var half := viewport / (2.0 * camera.zoom.x)
-		camera.global_position = camera.global_position.clamp(half, bounds - half)
+		_clamp_camera()
+
+func layout_changed() -> void:
+	play_area = main.hud.panels.map_area()
+	if camera == null or not camera.is_inside_tree():
+		return
+	var keep_king := false
+	if main.king != null:
+		var point: Vector2 = main.get_canvas_transform() * main.king.global_position
+		keep_king = camera.get_viewport_rect().has_point(point)
+		if keep_king and not main.hud.panels.accepts_point(point):
+			camera.global_position = main.king.global_position
+	_clamp_camera(keep_king)
+	camera.force_update_scroll()
+
+func accepts_map_point(point: Vector2) -> bool:
+	if not main.hud.panels.accepts_point(point):
+		return false
+	var pos: Vector2 = main.get_canvas_transform().affine_inverse() * point
+	return Rect2(Vector2.ZERO, Vector2(main.map_width, main.map_height) * main.tile_size).has_point(pos)
+
+func _clamp_camera(keep_king := false) -> void:
+	if not camera.is_inside_tree():
+		return
+	# Края мира могут уходить под раму, но не внутрь игрового поля.
+	var bounds: Vector2 = Vector2(main.map_width, main.map_height) * main.tile_size
+	var center := camera.get_viewport_rect().size * 0.5
+	var minimum := maxf(play_area.size.x / bounds.x, play_area.size.y / bounds.y)
+	camera.zoom = Vector2.ONE * maxf(camera.zoom.x, minimum)
+	var low := (center - play_area.position) / camera.zoom
+	var high: Vector2 = bounds - (play_area.end - center) / camera.zoom
+	var pos := camera.global_position.clamp(low, high.max(low))
+	if keep_king and main.hud != null:
+		var king_pos: Vector2 = main.king.global_position
+		var screen_y: float = center.y + (king_pos.y - pos.y) * camera.zoom.y
+		var safe: Rect2 = main.hud.panels.map_area(screen_y)
+		var margin := 32.0
+		pos.x = clampf(pos.x, king_pos.x + (center.x - safe.end.x + margin) / camera.zoom.x,
+			king_pos.x + (center.x - safe.position.x - margin) / camera.zoom.x)
+	camera.global_position = pos
 
 func handle_unhandled_input(event: InputEvent) -> void:
 	if main == null or camera == null:
+		return
+	if main.hud != null and event is InputEventMouse and not accepts_map_point(event.position):
 		return
 	if event.is_action_pressed("set_target"):
 		if main.is_sim_active():
@@ -86,8 +121,10 @@ func handle_unhandled_input(event: InputEvent) -> void:
 		if mb.pressed:
 			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 				camera.zoom = (camera.zoom * 1.1).clamp(Vector2(0.4, 0.4), Vector2(3, 3))
+				_clamp_camera()
 			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 				camera.zoom = (camera.zoom / 1.1).clamp(Vector2(0.4, 0.4), Vector2(3, 3))
+				_clamp_camera()
 			elif mb.button_index == MOUSE_BUTTON_LEFT and mb.double_click:
 				var world_pos: Vector2 = main.get_global_mouse_position()
 				if main.is_sim_active() and main.king != null and world_pos.distance_to(main.king.global_position) < 40.0:
@@ -150,15 +187,7 @@ func handle_unhandled_input(event: InputEvent) -> void:
 				if main.is_sim_active() and main.hud != null and main.hud.has_method("trigger_village_raid_at"):
 					main.hud.trigger_village_raid_at(main.get_global_mouse_position())
 			KEY_U:
-				if not main.is_sim_active():
-					main._show_note("Игра окончена (R - рестарт)")
-					return
-				main.upgrades_open = not main.upgrades_open
-				if main.hud != null:
-					main.hud.set_upgrades_open(main.upgrades_open)
-				elif main.upgrades_panel != null:
-					main.upgrades_panel.visible = main.upgrades_open
-				main._refresh_upgrades_ui()
+				main._toggle_upgrades_panel()
 			KEY_Z:
 				main._toggle_revive_panel()
 			KEY_L:

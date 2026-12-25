@@ -12,6 +12,8 @@ const HudBarScript = preload("res://scripts/hud_bar.gd")
 const HudRouteScript = preload("res://scripts/hud_route.gd")
 const HudMinimapScript = preload("res://scripts/hud_minimap.gd")
 
+const Panels = preload("res://scripts/hud_panels.gd")
+var panels := Panels.new()
 const SKIN := "res://assets/ui/skin/"
 const ICONS := "res://assets/ui/icons/"
 const ANIM := "res://assets/ui/anim/"
@@ -100,8 +102,9 @@ var _insp_mot_bar = null
 # События.
 var _event_labels: Array = []
 var _event_history: Array[String] = []
-var _last_note_seen: String = ""
-var _last_events_map_key: String = ""
+var _upgrade_rows := {}
+var _upgrade_gold := -1
+var _debug_controls: Control
 
 # Панель действий.
 var _action_icon_atlases: Dictionary = {}
@@ -168,15 +171,18 @@ class ActionGlyph extends Control:
 func setup(main_ref) -> void:
 	main = main_ref
 	name = "HUD"
-	_reset_event_history()
+	_build_frame()
 	_build_hidden_info()
 	_build_top_bar()
+	add_child(panels)
+	panels.layout_changed.connect(_layout_changed)
 	_build_squad_panel()
 	_build_goals_panel()
 	_build_campaign_panel()
 	_build_minimap_panel()
 	_build_goblin_panel()
 	_build_events_panel()
+	reset_events()
 	_build_action_bar()
 	_build_hint()
 	_build_upgrades_panel()
@@ -186,6 +192,40 @@ func setup(main_ref) -> void:
 # ---------------------------------------------------------------------------
 # Общие помощники
 # ---------------------------------------------------------------------------
+
+func _build_frame() -> void:
+	# Частично свёрнутая колонка может открывать край мира за границей карты.
+	var backdrop := CanvasLayer.new()
+	backdrop.layer = -1
+	add_child(backdrop)
+	var background := ColorRect.new()
+	background.color = Color("191912")
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	background.size = Vector2(1280, 720)
+	backdrop.add_child(background)
+	for rect in [Rect2(0, 0, 1280, Panels.FIELD.position.y), Rect2(0, Panels.FIELD.end.y, 1280, 720 - Panels.FIELD.end.y)]:
+		var strip := ColorRect.new()
+		strip.color = background.color
+		strip.position = rect.position
+		strip.size = rect.size
+		strip.mouse_filter = Control.MOUSE_FILTER_STOP
+		add_child(strip)
+
+func _layout_changed() -> void:
+	if main.input_controller != null:
+		main.input_controller.layout_changed()
+	if not panels.bodies.map.visible and main.poi_spawn_mode != "":
+		main._set_poi_spawn_mode("")
+	_refresh_event_labels()
+	refresh_hud()
+	update_goblin_info()
+
+func _side_panel(id: String, title: String, rect: Rect2) -> NinePatchRect:
+	var bg := _panel_bg(rect.position.x, rect.position.y, rect.size.x, rect.size.y, panels)
+	bg.name = id + "Panel"
+	panels.register(id, title, bg)
+	_label(bg, title, 16, 5, rect.size.x - 60, 22, 15, COL_GOLD_BRIGHT, 2)
+	return bg
 
 func _tex(path: String) -> Texture2D:
 	if _tex_cache.has(path):
@@ -231,7 +271,7 @@ func _panel_bg(x: float, y: float, w: float, h: float, parent: Node = null) -> N
 	bg.patch_margin_bottom = 28
 	bg.position = Vector2(x, y)
 	bg.size = Vector2(w, h)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	if parent != null:
 		parent.add_child(bg)
 	else:
@@ -347,10 +387,10 @@ func _label(parent: Node, text: String, x: float, y: float, w: float, h: float, 
 
 func _icon_rect(parent: Node, tex: Texture2D, x: float, y: float, w: float, h: float) -> TextureRect:
 	var tr := TextureRect.new()
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.texture = tex
 	tr.position = Vector2(x, y)
 	tr.size = Vector2(w, h)
-	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(tr)
@@ -431,8 +471,7 @@ func _build_top_bar() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_squad_panel() -> void:
-	var bg := _panel_bg(8, 86, 314, 198)
-	_label(bg, "Отряд", 16, 5, 140, 22, 15, COL_GOLD_BRIGHT, 2)
+	var bg := _side_panel("squad", "Отряд", Rect2(8, 86, 314, 198))
 	_squad_summary_1 = _label(bg, "", 16, 29, 284, 18, 12, COL_CREAM, 1)
 	_squad_summary_2 = _label(bg, "", 16, 46, 284, 18, 12, COL_CREAM, 1)
 	_squad_summary_3 = _label(bg, "", 16, 63, 284, 17, 11, COL_MUTED, 1)
@@ -447,11 +486,10 @@ func _build_squad_panel() -> void:
 		sb.set_border_width_all(2)
 		sb.set_corner_radius_all(2)
 		tile.add_theme_stylebox_override("panel", sb)
-		tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.mouse_filter = Control.MOUSE_FILTER_STOP
 		tile.tooltip_text = UNIT_NAMES[i]
 		bg.add_child(tile)
 		var icon := _icon_rect(tile, _get_unit_icon(i), 2, 1, 38, 38)
-		icon.size = Vector2(38, 38)
 		_squad_icon_nodes.append(icon)
 		var cnt := _label(tile, "0", 18, 21, 21, 19, 12, COL_GOLD_BRIGHT, 2, HORIZONTAL_ALIGNMENT_RIGHT)
 		_squad_count_labels.append(cnt)
@@ -495,8 +533,7 @@ func _build_squad_panel() -> void:
 		_icon_rect(btn_up, crown_tex, 4, 8, 32, 32)
 
 func _build_goals_panel() -> void:
-	var bg := _panel_bg(8, 290, 314, 196)
-	_label(bg, "Цели", 16, 5, 140, 22, 15, COL_GOLD_BRIGHT, 2)
+	var bg := _side_panel("goals", "Окрестности", Rect2(8, 290, 314, 196))
 	var rows_y: Array[float] = [34.0, 86.0, 138.0]
 	for i in range(3):
 		var y: float = rows_y[i]
@@ -513,31 +550,34 @@ func _build_goals_panel() -> void:
 			_goal_punitive_sub = _label(bg, "—", 38, y + 20, 224, 19, 11, COL_MUTED, 1)
 
 func _build_campaign_panel() -> void:
-	var bg := _panel_bg(8, 492, 314, 66)
-	_label(bg, "Поход", 0, 8, 314, 20, 14, COL_GOLD_BRIGHT, 2, HORIZONTAL_ALIGNMENT_CENTER)
+	var bg := _side_panel("route", "Поход", Rect2(8, 488, 314, 74))
 	_label(bg, "Старт", 14, 25, 52, 20, 12, COL_CREAM, 1)
 	_label(bg, "Финиш", 242, 25, 58, 20, 12, COL_CREAM, 1, HORIZONTAL_ALIGNMENT_RIGHT)
 	_campaign_route = HudRouteScript.new()
 	_campaign_route.position = Vector2(66, 29)
 	_campaign_route.size = Vector2(174, 17)
 	bg.add_child(_campaign_route)
-	_campaign_dist = _label(bg, "до финиша: —", 0, 45, 314, 17, 11, COL_MUTED, 1, HORIZONTAL_ALIGNMENT_CENTER)
+	_campaign_dist = _label(bg, "до финиша: —", 0, 44, 314, 18, 12, COL_MUTED, 1, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _build_minimap_panel() -> void:
-	var bg := _panel_bg(8, 564, 314, 152)
-	_label(bg, "Карта", 16, 7, 100, 21, 14, COL_GOLD_BRIGHT, 2)
+	var bg := _side_panel("map", "Карта", Rect2(8, 564, 314, 152))
+	if main.mission != null:
+		_label(bg, "◎ Цель вылазки", 120, 7, 148, 21, 12, COL_GOLD, 1, HORIZONTAL_ALIGNMENT_RIGHT)
 	_minimap = HudMinimapScript.new()
 	_minimap.main = main
 	_minimap.position = Vector2(14, 30)
 	_minimap.size = Vector2(286, 82)
 	bg.add_child(_minimap)
 
+	_debug_controls = Control.new()
+	_debug_controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.add_child(_debug_controls)
 	# Компактные отладочные кнопки спавна логова (сохранены из старого HUD).
-	lair_mode_label = _label(bg, "Логова (кнопка + клик по карте):", 12, 113, 82, 28, 8, COL_MUTED, 1, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_CENTER)
-	_add_lair_button(bg, "Крысы", "rat_nest", 96, 44)
-	_add_lair_button(bg, "Брут", "brute_den", 143, 38)
-	_add_lair_button(bg, "Лучн.", "bandit_camp", 184, 42)
-	_add_lair_button(bg, "Отм.", "", 229, 42)
+	lair_mode_label = _label(_debug_controls, "Логова (кнопка + клик по карте):", 12, 113, 82, 28, 8, COL_MUTED, 1, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_CENTER)
+	_add_lair_button(_debug_controls, "Крысы", "rat_nest", 96, 44)
+	_add_lair_button(_debug_controls, "Брут", "brute_den", 143, 38)
+	_add_lair_button(_debug_controls, "Лучн.", "bandit_camp", 184, 42)
+	_add_lair_button(_debug_controls, "Отм.", "", 229, 42)
 
 func _add_lair_button(parent: Node, text: String, mode: String, x: float, w: float) -> void:
 	var b := Button.new()
@@ -557,8 +597,7 @@ func _on_lair_button(mode: String) -> void:
 # ---------------------------------------------------------------------------
 
 func _build_goblin_panel() -> void:
-	var bg := _panel_bg(970, 86, 302, 466)
-	_label(bg, "Инспектор", 16, 5, 160, 22, 15, COL_GOLD_BRIGHT, 2)
+	var bg := _side_panel("inspector", "Инспектор", Rect2(970, 86, 302, 466))
 
 	var tile := Panel.new()
 	tile.position = Vector2(16, 34)
@@ -611,20 +650,22 @@ func _build_goblin_panel() -> void:
 	goblin_info_label.text = "Выбери гоблина на карте (ЛКМ), чтобы увидеть действие, причину и варианты.\n\nZ — лазарет, U — улучшения короля, L — назначить лидера."
 
 func _build_events_panel() -> void:
-	var bg := _panel_bg(970, 560, 302, 156)
-	_label(bg, "События", 16, 5, 160, 22, 15, COL_GOLD_BRIGHT, 2)
+	var bg := _side_panel("events", "События", Rect2(970, 560, 302, 156))
 	var paper := TextureRect.new()
+	paper.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	paper.texture = _tex(SKIN + "parchment.png")
 	paper.position = Vector2(16, 35)
 	paper.size = Vector2(270, 108)
-	paper.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	paper.stretch_mode = TextureRect.STRETCH_TILE
 	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(paper)
 	for i in range(3):
-		var y: float = 42.0 + float(i) * 33.0
+		var y: float = 39.0 + float(i) * 33.0
 		_label(bg, "●", 26, y, 16, 22, 11, Color(0.65, 0.25, 0.16), 0, HORIZONTAL_ALIGNMENT_CENTER)
-		var l := _label(bg, "", 44, y, 232, 24, 11, COL_PAPER_TEXT, 0)
+		var l := _label(bg, "", 44, y, 232, 32, 11, COL_PAPER_TEXT, 0)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.max_lines_visible = 2
+		l.mouse_filter = Control.MOUSE_FILTER_STOP
 		_event_labels.append(l)
 
 # ---------------------------------------------------------------------------
@@ -751,9 +792,9 @@ func _build_action_bar() -> void:
 		btn.position = Vector2(start_x + float(i) * (btn_w + gap), y)
 		btn.size = Vector2(btn_w, btn_h)
 		btn.text = ""
-		btn.tooltip_text = _action_tooltip(d)
 		_style_action_button(btn)
-		btn.pressed.connect(func(): _on_action_button(type_id))
+		btn.tooltip_text = _action_tooltip(d)
+		btn.pressed.connect(_on_action_button.bind(type_id))
 		add_child(btn)
 		_action_buttons[type_id] = btn
 		_build_action_icon(btn, d, type_id, btn_w)
@@ -779,7 +820,7 @@ func _build_action_bar() -> void:
 		_action_cd_labels[type_id] = _label(btn, "", 5, 3, 38, 18, 9, COL_GOLD_BRIGHT, 2)
 
 func _build_hint() -> void:
-	_label(self, "ПКМ — цель · ЛКМ — выбрать · H/B/V/G/T/E/F — действия · U/Z — панели · Пробел — отладка", 210, 701, 860, 18, 11, COL_CREAM, 2, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(self, "ПКМ — цель · Tab — панели · H/B/V/G/T/E/F — действия · U/Z — окна", 324, 701, 632, 18, 10, COL_CREAM, 2, HORIZONTAL_ALIGNMENT_CENTER)
 
 # ---------------------------------------------------------------------------
 # Модальные панели (лазарет, улучшения, статус)
@@ -826,7 +867,12 @@ func _build_revive_panel() -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	revive_list = VBoxContainer.new()
 	revive_list.add_theme_constant_override("separation", 4)
-	v.add_child(revive_list)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(scroll)
+	revive_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(revive_list)
 	revive_info.add_theme_font_size_override("font_size", 12)
 	revive_info.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
 	revive_list.add_child(revive_info)
@@ -861,15 +907,11 @@ func refresh_hud() -> void:
 		return
 	var king = main.king
 	var map = main.map
-	if _minimap != null:
-		_minimap.main = main
+	if panels.bodies.map.visible:
+		_debug_controls.visible = main.debug_draw
+		_minimap.size.y = 82 if main.debug_draw else 108
 		_minimap.refresh()
-	_refresh_events()
 
-	var counts: Array = _goblin_counts_all()
-	var alive: int = main.get_goblins().size()
-	var fallen: int = main.fallen_goblins.size()
-	var leaders: int = main._live_leaders_count() if main.has_method("_live_leaders_count") else 0
 	var avg_mot: float = main._avg_carry_motivation()
 	var carrier_max: int = int(king.max_carriers) if "max_carriers" in king else 4
 	var carrier_now: int = int(king.attached_carriers) if "attached_carriers" in king else 0
@@ -885,6 +927,28 @@ func refresh_hud() -> void:
 	_anger_bar.set_values(float(main.human_anger), float(main.HUMAN_ANGER_MAX), "")
 	_update_anger_badge()
 
+	if panels.bodies.squad.visible or revive_panel.visible:
+		var squad: Array = main.get_goblins()
+		var leaders := CampaignScript.live_leaders_count(squad)
+		if panels.bodies.squad.visible:
+			_refresh_squad(squad, leaders)
+		if revive_panel.visible:
+			refresh_revive_ui(squad.size(), leaders)
+	if panels.bodies.goals.visible:
+		_update_goals(king, map)
+	if panels.bodies.route.visible:
+		_update_campaign(king, map)
+	_update_action_cooldowns()
+
+	if info_label != null:
+		info_label.text = "seed=%d hp=%d/%d gold=%d enemies=%d lairs=%d debug=%s" % [int(map.map_seed), int(king.hp), int(king.max_hp), int(main.gold), main.get_enemies().size(), main.lairs.size(), "on" if main.debug_draw else "off"]
+	if upgrades_panel.visible and main.gold != _upgrade_gold:
+		refresh_upgrades_ui()
+
+func _refresh_squad(squad: Array, leaders: int) -> void:
+	var counts := _goblin_counts_all(squad)
+	var alive := squad.size()
+	var fallen: int = main.fallen_goblins.size()
 	_squad_summary_1.text = "Пеоны %d · Носильщики %d · Воины %d" % [counts[0], counts[1], counts[2]]
 	_squad_summary_2.text = "Собиратели %d · Лучники %d · Барабанщики %d" % [counts[3], counts[4], counts[5]]
 	_squad_summary_3.text = "Всего %d/%d · Павшие %d · Лидеры %d/%d" % [alive, main.MAX_GOBLINS, fallen, leaders, main.MAX_LEADERS]
@@ -893,20 +957,11 @@ func refresh_hud() -> void:
 		if i < _squad_icon_nodes.size():
 			(_squad_icon_nodes[i] as TextureRect).modulate = Color(1, 1, 1, 1.0 if int(counts[i]) > 0 else 0.42)
 
-	_update_goals(king, map)
-	_update_campaign(king, map)
-	_update_action_cooldowns()
-
-	if info_label != null:
-		info_label.text = "seed=%d hp=%d/%d gold=%d enemies=%d lairs=%d debug=%s" % [int(map.map_seed), int(king.hp), int(king.max_hp), int(main.gold), main.get_enemies().size(), main.lairs.size(), "on" if main.debug_draw else "off"]
-	if revive_panel != null and revive_panel.visible:
-		refresh_revive_ui()
-
 func _update_anger_badge() -> void:
 	if _anger_badge == null:
 		return
 	var a: int = int(main.human_anger)
-	var txt: String = _human_anger_label()
+	var txt: String
 	var bg: Color = Color(0.22, 0.32, 0.20)
 	var border: Color = Color(0.62, 0.55, 0.30)
 	if a >= main.HUMAN_ANGER_MAX:
@@ -923,6 +978,8 @@ func _update_anger_badge() -> void:
 		border = Color(0.84, 0.68, 0.30)
 	else:
 		txt = "Спокойно"
+	if _anger_badge.text == txt and _anger_badge.has_theme_stylebox_override("normal"):
+		return
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
@@ -1004,12 +1061,16 @@ func _update_campaign(king, map) -> void:
 		var total: float = maxf(1.0, start_c.distance_to(finish_c))
 		progress = clampf(start_c.distance_to(kp) / total, 0.0, 1.0)
 	_campaign_route.set_progress(progress)
-	var finish_w: Vector2 = map.grid_to_world(map.finish_cell)
+	var finish_w: Vector2 = map.grid_to_world(map.finish_cell) + Vector2.ONE * main.tile_size * 0.5
 	var cell_size: float = float(maxi(1, int(main.tile_size))) if "tile_size" in main else 32.0
-	_campaign_dist.text = "до финиша: %d кл. · %d%%" % [int(round(kp.distance_to(finish_w) / cell_size)), int(round(progress * 100.0))]
+	var target_name := "Финиш"
+	if main.mission != null and main.mission.is_inside_tree():
+		finish_w = main.mission.destination
+		target_name = main.mission.marker
+	_campaign_dist.text = "%s · %d кл.   /   Пройдено %d%%" % [target_name, roundi(kp.distance_to(finish_w) / cell_size), roundi(progress * 100.0)]
 
 func _update_action_cooldowns() -> void:
-	for type_id: Variant in _action_cd_labels.keys():
+	for type_id: Variant in _action_cd_labels:
 		var lbl: Label = _action_cd_labels[type_id]
 		var cd: float = float(main.stim_cd_left.get(int(type_id), 0.0))
 		lbl.text = ("%dс" % int(ceil(cd))) if cd > 0.05 else ""
@@ -1018,49 +1079,39 @@ func _update_action_cooldowns() -> void:
 # События
 # ---------------------------------------------------------------------------
 
-func _reset_event_history() -> void:
+func reset_events() -> void:
+	_last_map_mouse = Vector2.ZERO
 	_event_history.clear()
-	_event_history.append("Отряд готов к походу!")
-	_event_history.append("ПКМ — укажи цель для носилок")
-	_event_history.append("H/B/V/G/T/E/F — действия и награды")
-	_last_note_seen = ""
+	add_event("Отряд готов к походу!")
+	add_event("ПКМ — укажите цель носилкам")
+	add_event("H/B/V/G/T/E/F — действия и награды")
 
-func _refresh_events() -> void:
-	if main == null:
+func add_event(message: String) -> void:
+	_event_history.append(message)
+	if _event_history.size() > _event_labels.size():
+		_event_history.pop_front()
+	_refresh_event_labels()
+
+func _refresh_event_labels() -> void:
+	if not panels.bodies.events.visible:
 		return
-	var map_key: String = ""
-	if main.map != null and is_instance_valid(main.map) and "map_seed" in main.map:
-		map_key = str(int(main.map.map_seed)) + ":" + str(int(main.map.get_instance_id()))
-	if map_key != _last_events_map_key:
-		_last_events_map_key = map_key
-		_reset_event_history()
-	var note: String = str(main.hud_note) if "hud_note" in main else ""
-	if note != "":
-		if note != _last_note_seen:
-			_last_note_seen = note
-			_event_history.append(note)
-			while _event_history.size() > 3:
-				_event_history.pop_front()
-	else:
-		_last_note_seen = ""
-	# Если история ещё короткая — дополняем нейтральными строками.
-	for i in range(3):
-		if i < _event_labels.size():
-			var idx: int = _event_history.size() - 3 + i
-			(_event_labels[i] as Label).text = _event_history[idx] if idx >= 0 and idx < _event_history.size() else ""
-
-# ---------------------------------------------------------------------------
-# Действия панели кнопок
-# ---------------------------------------------------------------------------
+	for i in range(_event_history.size()):
+		var line: Label = _event_labels[i]
+		line.text = _event_history[i]
+		line.tooltip_text = line.text
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB:
+		panels.toggle_all()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseMotion and main != null and main.is_inside_tree():
 		# Запоминаем только позицию над открытой центральной областью карты,
 		# чтобы клик по кнопке HUD не ставил стимул под самой панелью.
 		var vp: Viewport = get_viewport()
 		if vp != null:
 			var mp: Vector2 = vp.get_mouse_position()
-			if mp.x >= 330.0 and mp.x <= 960.0 and mp.y >= 85.0 and mp.y <= 625.0:
+			if main.input_controller.accepts_map_point(mp):
 				_last_map_mouse = main.get_global_mouse_position()
 
 func _action_target_pos() -> Vector2:
@@ -1137,22 +1188,13 @@ func _on_revive_button() -> void:
 		main._toggle_revive_panel()
 
 func _on_upgrades_button() -> void:
-	if main == null:
-		return
-	if not main.is_sim_active():
-		if main.has_method("_show_note"):
-			main._show_note("Игра окончена (R - рестарт)")
-		return
-	main.upgrades_open = not bool(main.upgrades_open)
-	set_upgrades_open(bool(main.upgrades_open))
-	if main.has_method("_refresh_upgrades_ui"):
-		main._refresh_upgrades_ui()
+	main._toggle_upgrades_panel()
 
 func _process(delta: float) -> void:
 	if _action_icon_atlases.is_empty():
 		return
 	_anim_time += delta
-	for type_id: Variant in _action_icon_atlases.keys():
+	for type_id: Variant in _action_icon_atlases:
 		var at: AtlasTexture = _action_icon_atlases[type_id]
 		var fps: float = float(_action_anim_fps.get(type_id, 6.0))
 		var frames: int = maxi(1, int(_action_anim_frames.get(type_id, 8)))
@@ -1174,13 +1216,9 @@ func _human_anger_label() -> String:
 	if a >= 40: return "напряжение"
 	return "спокойно"
 
-func _goblin_counts_all() -> Array:
+func _goblin_counts_all(squad: Array) -> Array:
 	var counts: Array = [0, 0, 0, 0, 0, 0]
-	if main == null:
-		return counts
-	for g: Variant in main.get_goblins():
-		if not is_instance_valid(g) or not ("goblin_type" in g):
-			continue
+	for g: Variant in squad:
 		var t: int = int(g.goblin_type)
 		if t >= 0 and t < counts.size():
 			counts[t] = int(counts[t]) + 1
@@ -1194,44 +1232,46 @@ func _get_unit_icon(type_id: int) -> Texture2D:
 	if t == null:
 		# Фолбэк: уменьшенный AI-кадр, если скин-ассеты ещё не импортированы.
 		t = _tex(UNIT_PREVIEW_PATHS[idx])
-		_unit_icons[type_id] = t
+	_unit_icons[type_id] = t
 	return t
+
+func _add_upgrade_row(id: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	upgrades_list.add_child(row)
+	var label := Label.new()
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size = Vector2(0, 30)
+	label.add_theme_font_size_override("font_size", 13)
+	row.add_child(label)
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(98, 32)
+	_style_compact_button(button, 12)
+	button.pressed.connect(main._buy_king_upgrade.bind(id))
+	row.add_child(button)
+	_upgrade_rows[id] = {"label":label, "button":button}
 
 func refresh_upgrades_ui() -> void:
 	if main == null or upgrades_list == null:
 		return
-	for c in upgrades_list.get_children():
-		c.queue_free()
-	if main.get("king_upgrades") == null or main.get("king_upgrades_order") == null:
-		return
+	_upgrade_gold = main.gold
 	for id in main.king_upgrades_order:
+		if not _upgrade_rows.has(id):
+			_add_upgrade_row(id)
 		var up: Dictionary = main.king_upgrades[id]
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		upgrades_list.add_child(row)
-
+		var label: Label = _upgrade_rows[id].label
+		var button: Button = _upgrade_rows[id].button
 		var owned: bool = main.owned_king_upgrades.has(id)
-		var can_buy: bool = main._can_buy_king_upgrade(id)
-		var prereq_ok: bool = main._prereqs_ok(id)
-		var label := Label.new()
-		var status: String = "[КУПЛЕНО]" if owned else ("[%dg]" % int(up["cost"]))
-		label.text = "%s %s — %s" % [status, str(up["name"]), str(up["desc"])]
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		label.custom_minimum_size = Vector2(0, 24)
-		label.add_theme_font_size_override("font_size", 12)
-		label.add_theme_color_override("font_color", COL_CREAM if (prereq_ok or owned) else COL_MUTED)
-		if not prereq_ok and not owned:
-			label.text += " (нужен предыдущий апгрейд)"
-		row.add_child(label)
-
-		var btn := Button.new()
-		btn.text = "Купить"
-		btn.custom_minimum_size = Vector2(84, 30)
-		_style_compact_button(btn, 11)
-		btn.disabled = owned or not can_buy
-		btn.pressed.connect(func(): main._buy_king_upgrade(id))
-		row.add_child(btn)
+		var ready: bool = main._prereqs_ok(id)
+		label.text = "%s — %s" % [up.name, up.desc]
+		label.add_theme_color_override("font_color", COL_CREAM if ready else COL_MUTED)
+		if not ready:
+			for required in up.prereq:
+				if not main.owned_king_upgrades.has(required):
+					label.text += " Требуется «%s»." % main.king_upgrades[required].name
+		button.text = "Куплено" if owned else "Купить · %d" % up.cost
+		button.disabled = not main._can_buy_king_upgrade(id) or not main.is_sim_active()
 
 func _goblin_type_ru(t: int) -> String:
 	match t:
@@ -1243,11 +1283,13 @@ func _goblin_type_ru(t: int) -> String:
 		5: return "Барабанщик"
 	return "Гоблин"
 
-func refresh_revive_ui() -> void:
+func refresh_revive_ui(alive_n := -1, live_leaders := -1) -> void:
 	if main == null or revive_list == null:
 		return
-	var alive_n: int = main.get_goblins().size()
-	var live_leaders: int = main._live_leaders_count()
+	if alive_n < 0:
+		var squad: Array = main.get_goblins()
+		alive_n = squad.size()
+		live_leaders = CampaignScript.live_leaders_count(squad)
 	revive_info.text = "Отряд: %d/%d | Казна: %dg | Лидеры: %d/%d" % [alive_n, main.MAX_GOBLINS, main.gold, live_leaders, main.MAX_LEADERS]
 	var count: int = main.fallen_goblins.size()
 	revive_empty.visible = count == 0
@@ -1342,7 +1384,7 @@ func _stimulus_name_ru(t: int) -> String:
 	return _ru_stim_name(t)
 
 func update_goblin_info() -> void:
-	if main == null or goblin_info_label == null:
+	if main == null or goblin_info_label == null or not panels.bodies.inspector.visible:
 		return
 	if main.selected_goblin == null or not is_instance_valid(main.selected_goblin):
 		_insp_name.text = "—"
