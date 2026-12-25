@@ -149,6 +149,7 @@ docs/wiki/UI-UX-Review.md     — анализ интерфейса и прио�
 docs/prompts/README.md        — индекс промптов по юнитам и типам (UI, гоблины, враги, люди, мир)
 docs/prompts/style.md         — единый стиль, палитра, негатив и правила генерации
 docs/prompts/                 — раздельные промпты: ui/, goblins/, enemies/, humans/, world/
+docs/wiki/MapGeneration.md    — предложение по целостной генерации карт: слои, 5 вариантов, валидация
 docs/wiki/                    — исходники вики проекта
 art/references/<id>/          — входящие референсы персонажей (сырьё, не загружается игрой)
 art/generated/<id>/           — сырые AI-генерации и промежуточная нарезка
