@@ -192,3 +192,27 @@
 - `scripts/map_generator.gd` разбить на этапы: `generate_macro()`, `generate_biomes()`, `generate_roads()`, `reserve_sites()`, `validate()`; сохранить публичные `is_walkable`, `get_path_world`, `get_biome_at_*`, `get_*_mult_*`, `start_cell`, `finish_cell`, `grid`, `biome_grid`.
 - Перенести размещение деревень/логов из `main.gd` в план карты (`MapPlan`: список `reserved_sites` с типами и радиусами), а `main.gd` только инстанцирует объекты по плану.
 - Добавить `MapGenerator.debug_layers` для оверлея и `get_generation_report()` для телеметрии.
+
+## 10. Статус: этап A «Тракт 2.0» внедрён (25.12.2026)
+
+**Что изменено:**
+
+- `scripts/map_generator.gd`:
+  - старт и финиш выбираются в разных квадрантах/сторонах (горизонтальный или вертикальный поход, оба диагональных направления), а не в фиксированных углах;
+  - маршрут — сглаженный Chaikin сплайн из 2–3 опорных точек с боковыми изгибами (вместо L-коридора); клетки маршрута хранятся в `route_cells`/`route_world`;
+  - `route_dist` (8-соседство до тракта) и зоны `core`/`near`/`flank`/`far` (`get_route_distance_cell`, `get_zone_at_cell`, `sample_route`);
+  - рельеф — вытянутые каменные гряды и скальные выходы на флангах (`_generate_ridges`), не перекрывающие коридор и площадки старта/финиша;
+  - биомы — крупные связные пятна с шумной границей (`dark_forest` гарантированно по обе стороны у финишной части тракта, `bog`, `rocky_ridge`, `meadow`), дорога `old_road` вдоль тракта + боковая ветка;
+  - резервы площадок: `reserve_site`, `is_site_reserved`; старт/финиш резервируются автоматически, деревни и логова — при размещении;
+  - `get_generation_report()` и debug-оверлей маршрута/резервов; отчёт пишется в `world_events` как `map_generated`.
+- `scripts/main.gd`:
+  - деревни размещаются до логов и используют сплайн-маршрут; успешная деревня резервирует площадку (радиус 6), логова ищут места в своих биомах (`rat_nest` — луг/дорога, `bandit_camp` — лес/дорога, `brute_den` — кряж) и обходят резервы;
+  - добавлен `_record_map_report()`.
+- `tools/map_preview.gd`: сохраняет превью карты без UI в `art/generated/map_previews/map_<seed>.png`.
+  ```bash
+  godot --headless --path . -s res://tools/map_preview.gd -- --seeds=101,102,103
+  ```
+
+**Проверка:** 15 сидов (101–115) — `route_connected=true`, 4 деревни (2 луга + богатая `old_road` + `dark_forest`), 9 логов, 0 пропусков; `wall_ratio` 13–15%, покрытие биомов: `meadow` ~79–83%, `dark_forest` 5–8%, `bog` 3–5%, `rocky_ridge` 4–6%, `old_road` 4–5%. `mixed` 60 с, `village_raid` 120 с, `punitive_expedition` 300 с — `SIM_ASSERT PASS`. Тесты: 879/879.
+
+**Следующие этапы:** B «Биомные регионы» (Вороной + граф дорог) поверх готового слоя зон/резервов, затем элементы C (гряды/псевдорека/броды) и шаблоны D.

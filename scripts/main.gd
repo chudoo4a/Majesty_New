@@ -581,6 +581,7 @@ func _setup_map() -> void:
 		map.map_seed = start_seed
 	add_child(map)
 	map.generate()
+	_record_map_report()
 	_spawn_stones()
 
 func _setup_king() -> void:
@@ -701,17 +702,22 @@ func _spawn_initial_enemies() -> void:
 	_clear_lairs()
 	_clear_camp()
 	_clear_villages()
-	# Поселения распределены вдоль маршрута; на выросшей карте их становится больше.
-	# Часть логов уводим вбок от прямого коридора, чтобы они были контентом для разведки,
-	# а не обязательным «коридором смерти» на пути носилок.
-	var types: Array[String] = ["rat_nest", "bandit_camp", "brute_den"]
+	# Сначала деревни: они резервируют площадки у тракта, затем логова ищут места в своих биомах.
+	_spawn_villages()
+	var lair_defs: Array = [
+		{"type": "rat_nest", "biomes": ["meadow", "old_road"]},
+		{"type": "bandit_camp", "biomes": ["dark_forest", "old_road"]},
+		{"type": "brute_den", "biomes": ["rocky_ridge"]},
+	]
 	var count: int = mini(10, 5 + int(round((_world_scale() - 1.0) * 5.0)))
 	for i in range(count):
-		var t: float = 0.22 + 0.66 * (float(i) / float(maxi(1, count - 1)))
-		var p: Vector2 = _find_poi_spot(t, i)
+		var t: float = 0.20 + 0.68 * (float(i) / float(maxi(1, count - 1)))
+		var def: Dictionary = lair_defs[i % lair_defs.size()]
+		var p: Vector2 = _find_poi_spot(t, i, def["biomes"])
+		if p == Vector2.ZERO:
+			p = _find_poi_spot(t, i, [])
 		if p != Vector2.ZERO:
-			_place_poi(types[i % types.size()], p)
-	_spawn_villages()
+			_place_poi(str(def["type"]), p)
 	_spawn_biome_inhabitants()
 	_spawn_biome_resources()
 
@@ -727,37 +733,56 @@ func _poi_footprint_clear(pos: Vector2) -> bool:
 				return false
 	return true
 
-func _find_poi_spot(t: float, index: int = 0) -> Vector2:
+func _find_poi_spot(t: float, index: int = 0, preferred_biomes: Array = []) -> Vector2:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = map.map_seed + int(t * 1000) + index * 131
 	var sc := _world_scale()
 	var start_w: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size/2.0,tile_size/2.0)
 	var finish_w: Vector2 = map.grid_to_world(map.finish_cell) + Vector2(tile_size/2.0,tile_size/2.0)
-	var route_dir: Vector2 = (finish_w - start_w).normalized()
-	var perp: Vector2 = Vector2(-route_dir.y, route_dir.x)
+	var route_pts: PackedVector2Array = map.get_route_world() if map != null and map.has_method("get_route_world") else PackedVector2Array()
+	if route_pts.is_empty():
+		route_pts = PackedVector2Array([start_w, finish_w])
 	var side: float = 1.0 if (index % 2 == 0) else -1.0
-	for attempt in range(180):
-		var base: Vector2 = map.grid_to_world(map.start_cell).lerp(map.grid_to_world(map.finish_cell), t)
+	for attempt in range(260):
+		var tt: float = clampf(t + rng.randf_range(-0.06, 0.06), 0.08, 0.92)
+		var sample: Array = _route_sample(tt, route_pts)
+		var base: Vector2 = sample[0]
+		var route_dir: Vector2 = sample[1]
+		var perp: Vector2 = Vector2(-route_dir.y, route_dir.x)
 		var off: Vector2
-		if attempt < 120:
-			# Вбок от маршрута: логова стоят по обе стороны, а не все на линии движения короля.
-			off = perp * side * rng.randf_range(220.0 * sc, 440.0 * sc) + route_dir * rng.randf_range(-140.0 * sc, 140.0 * sc)
+		if attempt < 180:
+			if attempt > 0 and attempt % 45 == 0:
+				side = -side
+			# Вбок от тракта: логова стоят на флангах в своих биомах, а не на линии движения короля.
+			off = perp * side * rng.randf_range(280.0 * sc, 520.0 * sc) + route_dir * rng.randf_range(-140.0 * sc, 140.0 * sc)
 		else:
-			off = Vector2(rng.randf_range(-320.0 * sc, 320.0 * sc), rng.randf_range(-320.0 * sc, 320.0 * sc))
+			off = Vector2(rng.randf_range(-360.0 * sc, 360.0 * sc), rng.randf_range(-360.0 * sc, 360.0 * sc))
 		var pos: Vector2 = _snap_world_pos(base + off)
 		if not _poi_footprint_clear(pos):
 			continue
-		if pos.distance_to(start_w) < 170 * sc:
+		var cell: Vector2i = map.world_to_grid(pos)
+		if map.has_method("get_route_distance_cell") and map.get_route_distance_cell(cell) < 8:
 			continue
-		if pos.distance_to(finish_w) < 170 * sc:
+		if map.has_method("is_site_reserved") and map.is_site_reserved(cell, 2):
 			continue
-		# Не ставим логова слишком близко друг к другу (смягчаем радиус к концу попыток).
-		var min_sep: float = (230.0 if attempt < 120 else 140.0) * sc
-		var too_close := false
+		if not preferred_biomes.is_empty():
+			var b_here: String = map.get_biome_at_cell(cell)
+			if not preferred_biomes.has(b_here):
+				continue
+		if pos.distance_to(start_w) < 170 * sc or pos.distance_to(finish_w) < 170 * sc:
+			continue
+		# Не ставим логова слишком близко друг к другу и к деревням.
+		var min_sep: float = (230.0 if attempt < 180 else 150.0) * sc
+		var too_close: bool = false
 		for l: Variant in lairs:
 			if is_instance_valid(l) and pos.distance_to(l.global_position) < min_sep:
 				too_close = true
 				break
+		if not too_close:
+			for vv: Variant in villages:
+				if is_instance_valid(vv) and pos.distance_to(vv.global_position) < 200.0 * sc:
+					too_close = true
+					break
 		if too_close:
 			continue
 		return pos
@@ -862,7 +887,9 @@ func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_
 	var sc: float = _world_scale()
 	var start_w: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
 	var finish_w: Vector2 = map.grid_to_world(map.finish_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
-	var route_pts: PackedVector2Array = map.get_path_world(start_w, finish_w)
+	var route_pts: PackedVector2Array = map.get_route_world() if map.has_method("get_route_world") else PackedVector2Array()
+	if route_pts.is_empty():
+		route_pts = PackedVector2Array([start_w, finish_w])
 	var side_base: float = 1.0 if index % 2 == 0 else -1.0
 	for attempt in range(360):
 		var t: float = clampf(t_base + rng.randf_range(-0.07, 0.07), 0.08, 0.92)
@@ -881,7 +908,9 @@ func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_
 		if center_cell.x < 7 or center_cell.y < 6 or center_cell.x > map.map_width - 8 or center_cell.y > map.map_height - 7:
 			continue
 		var center_world: Vector2 = map.grid_to_world(center_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
-		if center_world.distance_to(start_w) < 260.0 * sc or center_world.distance_to(finish_w) < 170.0 * sc:
+		if center_world.distance_to(start_w) < 240.0 * sc or center_world.distance_to(finish_w) < 170.0 * sc:
+			continue
+		if map.has_method("is_site_reserved") and map.is_site_reserved(center_cell, 2):
 			continue
 		var biome_here: String = map.get_biome_at_cell(center_cell)
 		if vtype == "old_road":
@@ -918,6 +947,8 @@ func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_
 		v.global_position = center_world
 		v.setup_villagers(peasants, true)
 		villages.append(v)
+		if map.has_method("reserve_site"):
+			map.reserve_site("village", center_cell, 6)
 		inc_stat("villages_spawned")
 		record_world_event("village_spawned", {
 			"village_id": v.village_id, "name": v.display_name_ru, "type": vtype, "rich": rich,
@@ -1822,6 +1853,7 @@ func _regenerate() -> void:
 	_home_sample_timer = 0.0
 	map.map_seed = start_seed if start_seed != 0 else randi()
 	map.generate()
+	_record_map_report()
 	_spawn_stones()
 	var start_world: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
 	king.global_position = start_world
@@ -1989,6 +2021,14 @@ func _spawn_biome_inhabitants() -> void:
 	var pbr := map.get_random_walkable_in_biome(rng, "rocky_ridge")
 	if pbr != Vector2.ZERO and pbr.distance_to(king.global_position) > 220.0:
 		_spawn_enemy_home(Enemy.EnemyType.BRUTE, pbr, pbr, [])
+
+func _record_map_report() -> void:
+	if map == null or not map.has_method("get_generation_report"):
+		return
+	var rep: Dictionary = map.get_generation_report()
+	record_world_event("map_generated", rep)
+	_log("MAP seed=%d mode=%s route=%d wall=%.2f repairs=%d val=%s" % [int(map.map_seed), str(rep.get("mode", "")), int(rep.get("route_cells", 0)), float(rep.get("wall_ratio", 0.0)), int(rep.get("repairs", 0)), str(rep.get("validation", {}))])
+
 
 func _world_scale() -> float:
 	if map == null:
@@ -2759,6 +2799,8 @@ func _place_poi(poi_type: String, center: Vector2) -> void:
 	add_child(lair)
 	lair.setup(map, king, self, safe_center, lair.lair_id, map.map_seed + lair.lair_id * 97)
 	lairs.append(lair)
+	if map != null and map.has_method("reserve_site"):
+		map.reserve_site("lair:" + poi_type, map.world_to_grid(safe_center), 4)
 	var cfg: Dictionary = Lair.get_config(poi_type)
 	var et: int = int(cfg.get("enemy_type", Enemy.EnemyType.RAT))
 	for _i in range(int(lair.effective_bound_cap())):

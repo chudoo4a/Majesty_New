@@ -21,6 +21,13 @@ var astar: AStarGrid2D
 var start_cell: Vector2i = Vector2i(2, 2)
 var finish_cell: Vector2i = Vector2i(109, 81)
 var debug_draw: bool = false
+# --- «Тракт 2.0»: сплайн-маршрут, зоны и резервы площадок ---
+var route_cells: Array[Vector2i] = []
+var route_world: PackedVector2Array = PackedVector2Array()
+var route_dist: Array = [] # 2D int: расстояние в клетках до маршрута (8-соседство)
+var reserved_sites: Array[Dictionary] = [] # {kind, cell, radius}
+var generation_report: Dictionary = {}
+var _ridge_anchors: Array[Vector2i] = []
 var _map_tex: ImageTexture = null # заранее отрисованная текстура всей карты (1 draw call вместо ~1000)
 
 const FLOOR_COLOR := Color(0.36, 0.45, 0.28)
@@ -199,25 +206,500 @@ func generate() -> void:
 	if map_seed == 0:
 		map_seed = randi()
 	_map_tex = null
+	route_cells.clear()
+	route_world = PackedVector2Array()
+	reserved_sites.clear()
+	_ridge_anchors.clear()
+	generation_report = {"seed": map_seed, "repairs": 0, "mode": "small" if _is_small_map() else "route_v2"}
 	_init_grid()
-	_random_fill()
-	for i in range(smooth_steps):
-		_smooth()
 	_apply_borders()
-	_pick_start_finish()
-	_carve_corridor(start_cell, finish_cell, 2)
-	_clear_around(start_cell, 3)
-	_clear_around(finish_cell, 3)
+	if _is_small_map():
+		_generate_small_map()
+	else:
+		_generate_main_map()
 	_build_astar()
-	# Ensure connectivity; if not, carve a wider corridor.
 	var path := astar.get_id_path(start_cell, finish_cell)
 	if path.is_empty():
-		_carve_corridor(start_cell, finish_cell, 4)
+		# Ремонт связности: прорубаем сам маршрут и пересобираем AStar.
+		for c: Vector2i in route_cells:
+			_clear_around(c, 3)
+		_clear_around(start_cell, 4)
+		_clear_around(finish_cell, 4)
 		_build_astar()
-	_generate_biomes()
+		path = astar.get_id_path(start_cell, finish_cell)
+		generation_report["repairs"] = int(generation_report.get("repairs", 0)) + 1
+	_finalize_generation_report(not path.is_empty())
 	_pick_biome_texture_set()
 	queue_redraw()
 	map_generated.emit()
+
+func _is_small_map() -> bool:
+	return map_width < 32 or map_height < 24
+
+func _generate_small_map() -> void:
+	# Компактные тестовые карты: прежний простой контур, без тяжёлых слоёв.
+	_pick_start_finish()
+	_carve_corridor(start_cell, finish_cell, 2)
+	_clear_around(start_cell, 2)
+	_clear_around(finish_cell, 2)
+	_build_astar()
+	var path := astar.get_id_path(start_cell, finish_cell)
+	if path.is_empty():
+		_carve_corridor(start_cell, finish_cell, 4)
+		_clear_around(start_cell, 3)
+		_clear_around(finish_cell, 3)
+		_build_astar()
+		path = astar.get_id_path(start_cell, finish_cell)
+		generation_report["repairs"] = int(generation_report.get("repairs", 0)) + 1
+	route_cells.clear()
+	for c: Vector2i in path:
+		route_cells.append(c)
+	_rebuild_route_world()
+	_compute_route_dist()
+	_paint_road_cells(route_cells, 1)
+	_paint_circle_biome(start_cell, 2, "meadow")
+	_paint_circle_biome(finish_cell, 2, "old_road")
+	_reserve_initial_sites()
+
+func _generate_main_map() -> void:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = map_seed + 101
+	_pick_start_finish_v2(rng)
+	_plan_route(rng)
+	_compute_route_dist()
+	_clear_route_corridor(2)
+	_generate_ridges(rng)
+	_clear_around(start_cell, 5)
+	_clear_around(finish_cell, 4)
+	_generate_coherent_biomes(rng)
+	_reserve_initial_sites()
+
+func _pick_start_finish_v2(rng: RandomNumberGenerator) -> void:
+	var m: int = border_thickness + 2
+	var ix0: int = m + 1
+	var iy0: int = m + 1
+	var ix1: int = map_width - m - 2
+	var iy1: int = map_height - m - 2
+	var band_x: int = maxi(2, int(float(map_width) * 0.16))
+	var band_y: int = maxi(2, int(float(map_height) * 0.18))
+	var vertical: bool = rng.randf() < 0.35
+	if vertical:
+		# Верх → низ; x в центральной части, чтобы маршрут был действительно вертикальным.
+		var mid_x0: int = maxi(ix0, int(float(map_width) * 0.26))
+		var mid_x1: int = mini(ix1, int(float(map_width) * 0.74))
+		var x_band: int = maxi(2, int(float(map_width) * 0.10))
+		var top_left: bool = rng.randf() < 0.5
+		var sx: int = rng.randi_range(mid_x0, mini(mid_x1, mid_x0 + x_band)) if top_left else rng.randi_range(maxi(mid_x0, mid_x1 - x_band), mid_x1)
+		var fx: int = rng.randi_range(maxi(mid_x0, mid_x1 - x_band), mid_x1) if top_left else rng.randi_range(mid_x0, mini(mid_x1, mid_x0 + x_band))
+		start_cell = Vector2i(sx, rng.randi_range(iy0, iy0 + band_y))
+		finish_cell = Vector2i(fx, rng.randi_range(iy1 - band_y, iy1))
+	else:
+		# Лево → право; старт сверху/снизу, финиш — на противоположной стороне.
+		var left_top: bool = rng.randf() < 0.5
+		var sx2: int = rng.randi_range(ix0, ix0 + band_x)
+		var fx2: int = rng.randi_range(ix1 - band_x, ix1)
+		var sy2: int = rng.randi_range(iy0, iy0 + band_y) if left_top else rng.randi_range(iy1 - band_y, iy1)
+		var fy2: int = rng.randi_range(iy1 - band_y, iy1) if left_top else rng.randi_range(iy0, iy0 + band_y)
+		start_cell = Vector2i(sx2, sy2)
+		finish_cell = Vector2i(fx2, fy2)
+	start_cell = Vector2i(clampi(start_cell.x, ix0, ix1), clampi(start_cell.y, iy0, iy1))
+	finish_cell = Vector2i(clampi(finish_cell.x, ix0, ix1), clampi(finish_cell.y, iy0, iy1))
+	if start_cell == finish_cell:
+		finish_cell = Vector2i(mini(ix1, start_cell.x + maxi(4, map_width / 2)), mini(iy1, start_cell.y + maxi(4, map_height / 2)))
+
+func _plan_route(rng: RandomNumberGenerator) -> void:
+	# Сплайн через 2–3 опорные точки, сглаженный Chaikin: тракт с изгибами, а не L-коридор.
+	var start_f: Vector2 = Vector2(start_cell)
+	var finish_f: Vector2 = Vector2(finish_cell)
+	var main_dir: Vector2 = finish_f - start_f
+	var main_len: float = main_dir.length()
+	if main_len < 1.0:
+		main_dir = Vector2(1, 0)
+		main_len = 1.0
+	var dir_n: Vector2 = main_dir / main_len
+	var perp: Vector2 = Vector2(-dir_n.y, dir_n.x)
+	var mid_count: int = 3 if main_len > 70.0 else 2
+	var points: Array[Vector2] = [start_f]
+	var side: float = 1.0 if rng.randf() < 0.5 else -1.0
+	for i in range(mid_count):
+		var t: float = float(i + 1) / float(mid_count + 1)
+		var base: Vector2 = start_f.lerp(finish_f, t)
+		var amp: float = minf(float(map_height), float(map_width)) * rng.randf_range(0.10, 0.17)
+		var wobble: float = sin(t * PI)
+		var along: float = rng.randf_range(-0.06, 0.06) * main_len
+		var pt: Vector2 = base + perp * side * amp * wobble + dir_n * along
+		side = -side
+		pt.x = clampf(pt.x, float(border_thickness + 4), float(map_width - border_thickness - 5))
+		pt.y = clampf(pt.y, float(border_thickness + 4), float(map_height - border_thickness - 5))
+		points.append(pt)
+	points.append(finish_f)
+	var smooth: Array[Vector2] = points.duplicate()
+	for _it in range(2):
+		var nxt: Array[Vector2] = []
+		nxt.append(smooth[0])
+		for i in range(smooth.size() - 1):
+			var a: Vector2 = smooth[i]
+			var b: Vector2 = smooth[i + 1]
+			nxt.append(a.lerp(b, 0.25))
+			nxt.append(a.lerp(b, 0.75))
+		nxt.append(smooth[smooth.size() - 1])
+		smooth = nxt
+	route_cells.clear()
+	var prev_cell: Vector2i = Vector2i(roundi(smooth[0].x), roundi(smooth[0].y))
+	for i in range(1, smooth.size()):
+		var next_cell: Vector2i = Vector2i(roundi(smooth[i].x), roundi(smooth[i].y))
+		_append_line_cells(prev_cell, next_cell)
+		prev_cell = next_cell
+	if route_cells.is_empty():
+		_append_line_cells(start_cell, finish_cell)
+	_rebuild_route_world()
+
+func _append_line_cells(a: Vector2i, b: Vector2i) -> void:
+	var x0: int = a.x; var y0: int = a.y
+	var x1: int = b.x; var y1: int = b.y
+	var dx: int = absi(x1 - x0); var sx: int = 1 if x0 < x1 else -1
+	var dy: int = -absi(y1 - y0); var sy: int = 1 if y0 < y1 else -1
+	var err: int = dx + dy
+	while true:
+		var c := Vector2i(x0, y0)
+		if route_cells.is_empty() or route_cells[route_cells.size() - 1] != c:
+			route_cells.append(c)
+		if x0 == x1 and y0 == y1:
+			break
+		var e2: int = 2 * err
+		if e2 >= dy:
+			err += dy
+			x0 += sx
+		if e2 <= dx:
+			err += dx
+			y0 += sy
+
+func _rebuild_route_world() -> void:
+	route_world = PackedVector2Array()
+	for c: Vector2i in route_cells:
+		route_world.append(grid_to_world(c) + Vector2(tile_size / 2.0, tile_size / 2.0))
+
+func _compute_route_dist() -> void:
+	route_dist.clear()
+	for y in range(map_height):
+		var row: Array = []
+		row.resize(map_width)
+		for x in range(map_width):
+			row[x] = 9999
+		route_dist.append(row)
+	var queue: Array[Vector2i] = []
+	for c: Vector2i in route_cells:
+		if c.x >= 0 and c.y >= 0 and c.x < map_width and c.y < map_height:
+			route_dist[c.y][c.x] = 0
+			queue.append(c)
+	var head: int = 0
+	while head < queue.size():
+		var cur: Vector2i = queue[head]
+		head += 1
+		var d: int = int(route_dist[cur.y][cur.x])
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				if dx == 0 and dy == 0:
+					continue
+				var nx: int = cur.x + dx
+				var ny: int = cur.y + dy
+				if nx < 0 or ny < 0 or nx >= map_width or ny >= map_height:
+					continue
+				if int(route_dist[ny][nx]) > d + 1:
+					route_dist[ny][nx] = d + 1
+					queue.append(Vector2i(nx, ny))
+
+func _clear_route_corridor(radius: int) -> void:
+	for c: Vector2i in route_cells:
+		_clear_around(c, radius)
+
+func _generate_ridges(rng: RandomNumberGenerator) -> void:
+	# Вытянутые каменные гряды в стороне от тракта + редкие скальные выходы.
+	var ridge_count: int = clampi(4 + int(round(float(map_width) * float(map_height) / 18000.0)), 4, 7)
+	var attempts: int = 0
+	var made: int = 0
+	while made < ridge_count and attempts < ridge_count * 30:
+		attempts += 1
+		var angle: float = rng.randf() * TAU
+		var cx: int = rng.randi_range(border_thickness + 3, map_width - border_thickness - 4)
+		var cy: int = rng.randi_range(border_thickness + 3, map_height - border_thickness - 4)
+		if int(route_dist[cy][cx]) < 11:
+			continue
+		if Vector2i(cx, cy).distance_to(start_cell) < 12 or Vector2i(cx, cy).distance_to(finish_cell) < 12:
+			continue
+		var too_close_ridge: bool = false
+		for ra: Vector2i in _ridge_anchors:
+			if Vector2i(cx, cy).distance_to(ra) < 18:
+				too_close_ridge = true
+				break
+		if too_close_ridge:
+			continue
+		var length: int = rng.randi_range(12, 26)
+		var dir: Vector2 = Vector2(cos(angle), sin(angle))
+		var steps: int = maxi(6, int(round(float(length) / 1.5)))
+		for s in range(steps + 1):
+			var f: float = float(s - steps / 2) / float(maxi(1, steps))
+			var p: Vector2 = Vector2(cx, cy) + dir * (float(length) * f)
+			var w: float = 1.6 + 1.6 * (1.0 - absf(f) * 2.0)
+			_paint_wall_disc(roundi(p.x), roundi(p.y), w, 8)
+		_ridge_anchors.append(Vector2i(cx, cy))
+		made += 1
+	# Мелкие скальные выходы «оживляют» фланги, но не трогают коридор.
+	var cluster_count: int = clampi(10 + int(round(float(map_width) * float(map_height) / 5000.0)), 10, 26)
+	for _i in range(cluster_count):
+		for _try in range(12):
+			var cx2: int = rng.randi_range(border_thickness + 3, map_width - border_thickness - 4)
+			var cy2: int = rng.randi_range(border_thickness + 3, map_height - border_thickness - 4)
+			var d: int = int(route_dist[cy2][cx2])
+			if d < 5 or d > 30:
+				continue
+			if Vector2i(cx2, cy2).distance_to(start_cell) < 9 or Vector2i(cx2, cy2).distance_to(finish_cell) < 9:
+				continue
+			_paint_wall_disc(cx2, cy2, rng.randf_range(1.0, 2.2), 4)
+			break
+
+func _paint_wall_disc(cx: int, cy: int, radius: float, min_route_dist: int) -> void:
+	var r: int = int(ceil(radius)) + 1
+	for y in range(cy - r, cy + r + 1):
+		if y < border_thickness or y >= map_height - border_thickness:
+			continue
+		for x in range(cx - r, cx + r + 1):
+			if x < border_thickness or x >= map_width - border_thickness:
+				continue
+			var dx: float = float(x - cx)
+			var dy: float = float(y - cy)
+			if dx * dx + dy * dy > radius * radius:
+				continue
+			if int(route_dist[y][x]) < min_route_dist:
+				continue
+			if Vector2i(x, y).distance_to(start_cell) < 8 or Vector2i(x, y).distance_to(finish_cell) < 7:
+				continue
+			grid[y][x] = 1
+
+func _generate_coherent_biomes(rng: RandomNumberGenerator) -> void:
+	# Крупные связные области: лес/топь/кряж пятнами с шумной границей; дорога — вдоль тракта.
+	_paint_road_cells(route_cells, 1)
+	# Гарантированные лесные массивы у второй половины тракта (для лесной заимки).
+	for sgn: float in [-1.0, 1.0]:
+		var ft: float = rng.randf_range(0.72, 0.84)
+		var anchor: Vector2 = _route_point_at(ft)
+		var tangent: Vector2 = _route_tangent_at(ft)
+		var perp: Vector2 = Vector2(-tangent.y, tangent.x) * sgn
+		var c: Vector2i = world_to_grid(anchor + perp * rng.randf_range(300.0, 420.0))
+		if _in_interior(c):
+			_paint_biome_blob(c, rng.randf_range(6.0, 8.5), "dark_forest", rng.randi())
+	# Дополнительные лесные/болотные/каменистые области в стороне от тракта.
+	_paint_remote_biome(rng, "dark_forest", 2, 5.0, 8.5)
+	_paint_remote_biome(rng, "bog", 3, 5.0, 8.0)
+	_paint_remote_biome(rng, "rocky_ridge", 2, 4.5, 7.5)
+	for ra: Vector2i in _ridge_anchors:
+		if _in_interior(ra):
+			_paint_biome_blob(ra, rng.randf_range(4.0, 6.5), "rocky_ridge", rng.randi())
+	# Боковая ветка тракта.
+	var bt: float = rng.randf_range(0.48, 0.66)
+	var bbase: Vector2 = _route_point_at(bt)
+	var btan: Vector2 = _route_tangent_at(bt)
+	var bperp: Vector2 = Vector2(-btan.y, btan.x) * (1.0 if rng.randf() < 0.5 else -1.0)
+	var bdest_cell: Vector2i = world_to_grid(bbase + bperp * rng.randf_range(320.0, 500.0) + btan * rng.randf_range(-160.0, 160.0))
+	if _in_interior(bdest_cell):
+		var bcells: Array[Vector2i] = []
+		var from_cell: Vector2i = world_to_grid(bbase)
+		var tmp: Array[Vector2i] = []
+		_tmp_line_cells(from_cell, bdest_cell, tmp)
+		for c2: Vector2i in tmp:
+			if c2.x >= border_thickness + 2 and c2.y >= border_thickness + 2 and c2.x < map_width - border_thickness - 2 and c2.y < map_height - border_thickness - 2:
+				_clear_around(c2, 1)
+				bcells.append(c2)
+		_paint_road_cells(bcells, 1)
+	# Чистые площадки старта/финиша и узнаваемые биомы.
+	_paint_circle_biome(start_cell, 3, "meadow")
+	_paint_circle_biome(finish_cell, 3, "old_road")
+	# Страховка: если какого-то биома слишком мало — добавляем ещё пятно.
+	_ensure_biome_share("dark_forest", 0.025, rng)
+	_ensure_biome_share("bog", 0.025, rng)
+	_ensure_biome_share("rocky_ridge", 0.025, rng)
+
+func _paint_road_cells(cells: Array[Vector2i], radius: int) -> void:
+	for c: Vector2i in cells:
+		for y in range(c.y - radius, c.y + radius + 1):
+			for x in range(c.x - radius, c.x + radius + 1):
+				if x < 0 or y < 0 or x >= map_width or y >= map_height:
+					continue
+				if grid[y][x] == 1:
+					continue
+				if dx2(c.x, c.y, x, y) <= radius * radius:
+					biome_grid[y][x] = "old_road"
+
+func dx2(a: int, b: int, c: int, d: int) -> int:
+	return (a - c) * (a - c) + (b - d) * (b - d)
+
+func _in_interior(c: Vector2i) -> bool:
+	return c.x >= border_thickness + 3 and c.y >= border_thickness + 3 and c.x < map_width - border_thickness - 3 and c.y < map_height - border_thickness - 3
+
+func _paint_remote_biome(rng: RandomNumberGenerator, biome: String, count: int, rmin: float, rmax: float) -> void:
+	for _i in range(count):
+		for _try in range(40):
+			var c := Vector2i(rng.randi_range(border_thickness + 4, map_width - border_thickness - 5), rng.randi_range(border_thickness + 4, map_height - border_thickness - 5))
+			if not is_walkable(c) or int(route_dist[c.y][c.x]) < 7 or not _in_interior(c):
+				continue
+			if c.distance_to(start_cell) < 8 or c.distance_to(finish_cell) < 7:
+				continue
+			_paint_biome_blob(c, rng.randf_range(rmin, rmax), biome, rng.randi())
+			break
+
+func _paint_biome_blob(center: Vector2i, radius: float, biome: String, noise_seed: int) -> void:
+	var r: int = int(ceil(radius + 2.5))
+	for y in range(center.y - r, center.y + r + 1):
+		if y < 0 or y >= map_height:
+			continue
+		for x in range(center.x - r, center.x + r + 1):
+			if x < 0 or x >= map_width:
+				continue
+			if grid[y][x] == 1:
+				continue
+			var dx: float = float(x - center.x)
+			var dy: float = float(y - center.y)
+			var dist: float = sqrt(dx * dx + dy * dy)
+			var ang: float = atan2(dy, dx)
+			var n: float = sin(ang * 3.0 + float(noise_seed % 97)) * 1.3 + sin(ang * 5.0 + float(noise_seed % 53)) * 0.8
+			if dist <= radius + n:
+				biome_grid[y][x] = biome
+
+func _ensure_biome_share(biome: String, min_share: float, rng: RandomNumberGenerator) -> void:
+	var total: int = 0
+	var own: int = 0
+	for y in range(map_height):
+		for x in range(map_width):
+			if grid[y][x] == 1:
+				continue
+			total += 1
+			if str(biome_grid[y][x]) == biome:
+				own += 1
+	if total <= 0 or float(own) / float(total) >= min_share:
+		return
+	for _try in range(24):
+		var c := Vector2i(rng.randi_range(border_thickness + 4, map_width - border_thickness - 5), rng.randi_range(border_thickness + 4, map_height - border_thickness - 5))
+		if not is_walkable(c) or not _in_interior(c):
+			continue
+		if int(route_dist[c.y][c.x]) < 7 or c.distance_to(start_cell) < 8 or c.distance_to(finish_cell) < 7:
+			continue
+		_paint_biome_blob(c, 6.5, biome, rng.randi())
+		return
+
+func _tmp_line_cells(a: Vector2i, b: Vector2i, out: Array[Vector2i]) -> void:
+	var x0: int = a.x; var y0: int = a.y
+	var x1: int = b.x; var y1: int = b.y
+	var dx: int = absi(x1 - x0); var sx: int = 1 if x0 < x1 else -1
+	var dy: int = -absi(y1 - y0); var sy: int = 1 if y0 < y1 else -1
+	var err: int = dx + dy
+	while true:
+		var c := Vector2i(x0, y0)
+		if out.is_empty() or out[out.size() - 1] != c:
+			out.append(c)
+		if x0 == x1 and y0 == y1:
+			break
+		var e2: int = 2 * err
+		if e2 >= dy:
+			err += dy; x0 += sx
+		if e2 <= dx:
+			err += dx; y0 += sy
+
+func _route_point_at(t: float) -> Vector2:
+	if route_world.is_empty():
+		return grid_to_world(start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+	var total: float = 0.0
+	for i in range(1, route_world.size()):
+		total += route_world[i - 1].distance_to(route_world[i])
+	if total <= 0.001:
+		return route_world[0]
+	var want: float = total * clampf(t, 0.0, 1.0)
+	var acc: float = 0.0
+	for i in range(1, route_world.size()):
+		var seg: float = route_world[i - 1].distance_to(route_world[i])
+		if acc + seg >= want:
+			return route_world[i - 1].lerp(route_world[i], (want - acc) / maxf(seg, 0.001))
+		acc += seg
+	return route_world[route_world.size() - 1]
+
+func _route_tangent_at(t: float) -> Vector2:
+	if route_world.size() < 2:
+		return Vector2(1, 0)
+	var total: float = 0.0
+	for i in range(1, route_world.size()):
+		total += route_world[i - 1].distance_to(route_world[i])
+	if total <= 0.001:
+		return Vector2(1, 0)
+	var want: float = total * clampf(t, 0.0, 1.0)
+	var acc: float = 0.0
+	for i in range(1, route_world.size()):
+		var seg: float = route_world[i - 1].distance_to(route_world[i])
+		if acc + seg >= want:
+			return (route_world[i] - route_world[i - 1]).normalized()
+		acc += seg
+	return (route_world[route_world.size() - 1] - route_world[route_world.size() - 2]).normalized()
+
+func sample_route(t: float) -> Array:
+	return [_route_point_at(t), _route_tangent_at(t)]
+
+func get_route_world() -> PackedVector2Array:
+	return route_world
+
+func get_route_distance_cell(cell: Vector2i) -> int:
+	if cell.x < 0 or cell.y < 0 or cell.x >= map_width or cell.y >= map_height:
+		return 999
+	if route_dist.size() <= cell.y or route_dist[cell.y].size() <= cell.x:
+		return 999
+	return int(route_dist[cell.y][cell.x])
+
+func get_zone_at_cell(cell: Vector2i) -> String:
+	var d: int = get_route_distance_cell(cell)
+	if d <= 3: return "core"
+	if d <= 8: return "near"
+	if d <= 16: return "flank"
+	return "far"
+
+func reserve_site(kind: String, cell: Vector2i, radius: int = 4) -> void:
+	reserved_sites.append({"kind": kind, "cell": cell, "radius": maxi(0, radius)})
+
+func is_site_reserved(cell: Vector2i, extra: int = 0) -> bool:
+	for site: Variant in reserved_sites:
+		var sd: Dictionary = site
+		var sc: Vector2i = sd.get("cell", Vector2i(-999, -999))
+		var sr: int = int(sd.get("radius", 0)) + extra
+		if cell.x >= sc.x - sr and cell.x <= sc.x + sr and cell.y >= sc.y - sr and cell.y <= sc.y + sr:
+			return true
+	return false
+
+func _reserve_initial_sites() -> void:
+	reserved_sites.clear()
+	reserve_site("start", start_cell, 6)
+	reserve_site("finish", finish_cell, 5)
+
+func _finalize_generation_report(route_connected: bool) -> void:
+	var footprints: int = 0
+	var biome_counts: Dictionary = {}
+	var walkable: int = 0
+	for y in range(map_height):
+		for x in range(map_width):
+			footprints += 1
+			if grid[y][x] == 0:
+				walkable += 1
+				var b: String = str(biome_grid[y][x]) if biome_grid.size() > y else "meadow"
+				biome_counts[b] = int(biome_counts.get(b, 0)) + 1
+	var biome_cov: Dictionary = {}
+	for k: Variant in biome_counts.keys():
+		biome_cov[str(k)] = snappedf(float(int(biome_counts[k])) / float(maxi(1, walkable)), 0.001)
+	generation_report["start"] = [start_cell.x, start_cell.y]
+	generation_report["finish"] = [finish_cell.x, finish_cell.y]
+	generation_report["route_cells"] = route_cells.size()
+	generation_report["wall_ratio"] = snappedf(float(footprints - walkable) / float(maxi(1, footprints)), 0.001)
+	generation_report["biome_coverage"] = biome_cov
+	generation_report["reserved_sites"] = reserved_sites.size()
+	generation_report["validation"] = {"route_connected": route_connected}
+	generation_report["village_min_biomes_ok"] = bool(float(biome_cov.get("dark_forest", 0.0)) >= 0.02 and float(biome_cov.get("meadow", 0.0)) >= 0.05)
+
+func get_generation_report() -> Dictionary:
+	return generation_report.duplicate(true)
 
 func _init_grid() -> void:
 	grid.clear()
@@ -607,6 +1089,14 @@ func _draw() -> void:
 		for y in range(0, map_height + 1):
 			var py := float(y * tile_size)
 			draw_line(Vector2(0.0, py), Vector2(float(map_width * tile_size), py), GRID_LINE_COLOR, 1.0)
+		if route_world.size() >= 2:
+			draw_polyline(route_world, Color(0.95, 0.82, 0.35, 0.75), 3.0)
+		for site: Variant in reserved_sites:
+			var sd: Dictionary = site
+			var sc: Vector2i = sd.get("cell", Vector2i.ZERO)
+			var sr: float = float(int(sd.get("radius", 0)) + 1) * float(tile_size)
+			var center := grid_to_world(sc) + Vector2(tile_size / 2.0, tile_size / 2.0)
+			draw_arc(center, sr, 0.0, TAU, 24, Color(0.45, 0.85, 1.0, 0.55), 1.5)
 	# Start / Finish markers
 	_draw_marker(start_cell, START_COLOR, "СТАРТ")
 	_draw_marker(finish_cell, FINISH_COLOR, "ФИНИШ")

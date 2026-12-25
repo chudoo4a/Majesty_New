@@ -143,6 +143,7 @@ func _init() -> void:
 	_test_enemy_king_textures()
 	_test_surface_tile_blending()
 	_test_map_and_blind_tools()
+	_test_map_generation_route_v2()
 	_test_p0_balance_and_talents()
 	_test_policy_tree()
 	_test_policy_hysteresis_p0()
@@ -593,6 +594,47 @@ func _test_map_and_blind_tools() -> void:
 	var batch = load("res://tests/blind_batch.gd")
 	_assert(batch != null, "blind batch script loads")
 	_assert(FileAccess.file_exists("res://tests/blind_batch.gd"), "blind batch script exists")
+
+
+func _test_map_generation_route_v2() -> void:
+	var M = load("res://scripts/map_generator.gd")
+	var m = M.new()
+	m.map_width = 112
+	m.map_height = 84
+	m.map_seed = 101
+	m.generate()
+	var rep: Dictionary = m.get_generation_report()
+	_assert(str(rep.get("mode", "")) == "route_v2", "map v2: large map uses route_v2 mode")
+	_assert(bool(rep.get("validation", {}).get("route_connected", false)) == true, "map v2: start-finish route connected")
+	_assert(m.route_cells.size() >= 60 and m.route_world.size() == m.route_cells.size(), "map v2: curved route built")
+	_assert(m.start_cell != m.finish_cell and m.start_cell != Vector2i(2, 2), "map v2: start not fixed corner")
+	var all_route_walkable: bool = true
+	for c: Vector2i in m.route_cells:
+		if not m.is_walkable(c):
+			all_route_walkable = false
+			break
+	_assert(all_route_walkable, "map v2: all route cells walkable")
+	_assert(not m.get_path_world(m.grid_to_world(m.start_cell) + Vector2(16, 16), m.grid_to_world(m.finish_cell) + Vector2(16, 16)).is_empty(), "map v2: AStar path exists")
+	_assert(m.get_zone_at_cell(m.route_cells[m.route_cells.size() / 2]) == "core", "map v2: route cell is core zone")
+	var cov: Dictionary = rep.get("biome_coverage", {})
+	_assert(float(cov.get("dark_forest", 0.0)) >= 0.02 and float(cov.get("bog", 0.0)) >= 0.02 and float(cov.get("rocky_ridge", 0.0)) >= 0.02, "map v2: coherent biome coverage")
+	_assert(float(cov.get("old_road", 0.0)) >= 0.01 and float(cov.get("meadow", 0.0)) >= 0.2, "map v2: road and meadow present")
+	_assert(m.is_site_reserved(m.start_cell, 0) and m.is_site_reserved(m.finish_cell, 0), "map v2: start/finish reserved")
+	var probe: Vector2i = m.route_cells[m.route_cells.size() / 2]
+	m.reserve_site("village", probe, 6)
+	_assert(m.is_site_reserved(probe, 2) == true, "map v2: reserved site blocks nearby placement")
+	var resp: Array = m.sample_route(0.5)
+	_assert((resp[0] as Vector2).distance_to(m.grid_to_world(m.start_cell)) > 0.0 and (resp[1] as Vector2).length() > 0.9, "map v2: route sampling gives point and tangent")
+	m.free()
+	# Малые карты (тесты/превью) остаются в простом режиме.
+	var sm = M.new()
+	sm.map_width = 14
+	sm.map_height = 12
+	sm.map_seed = 123
+	sm.generate()
+	_assert(str(sm.get_generation_report().get("mode", "")) == "small", "map v2: small map keeps compact mode")
+	_assert(bool(sm.get_generation_report().get("validation", {}).get("route_connected", false)) == true, "map v2: small map connected")
+	sm.free()
 
 
 func _test_p0_balance_and_talents() -> void:
