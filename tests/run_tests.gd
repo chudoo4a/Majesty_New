@@ -2500,6 +2500,30 @@ func _test_architecture_modules() -> void:
 	_assert(gb.needs_commit_cd > 0.0 and gb.needs_commit_action == "carry", "brain: tick counts down commit window")
 	gb.tick(1.0)
 	_assert(gb.needs_commit_cd == 0.0 and gb.needs_commit_action == "", "brain: tick expires commit window")
+	# Оценка кандидатов в GoblinBrain (потребности/социум)
+	var gb_g = G.new()
+	gb_g.alive = true
+	gb_g.goblin_type = G.GoblinType.PEON
+	gb_g._apply_type_base_stats()
+	gb_g._recalc_stats()
+	gb_g.world = StubWorld.new()
+	gb_g.king = StubKing.new()
+	gb_g.king.has_target = true
+	gb_g.global_position = Vector2.ZERO
+	gb_g.carry_motivation = 80.0
+	gb_g.drives["loyalty"] = 0.6
+	var need_res_b: Dictionary = gb.evaluate_needs(gb_g, "")
+	var need_list_b: Array = need_res_b.get("candidates", [])
+	var has_carry_cand: bool = false
+	for nc: Variant in need_list_b:
+		if (nc as Dictionary).get("action", "") == "carry":
+			has_carry_cand = true
+	_assert(has_carry_cand, "brain: evaluate_needs produces carry candidate")
+	_assert(str(need_res_b.get("raid_reason", "")) == "", "brain: evaluate_needs returns raid reason field")
+	_assert(gb.evaluate_social(gb_g) is Array, "brain: evaluate_social returns candidate array")
+	gb_g.world.free()
+	gb_g.king.free()
+	gb_g.free()
 
 	# --- GoblinProgression: чистые расчёты склонностей и веток ---
 	var ProgScript = load("res://scripts/goblin_progression.gd")

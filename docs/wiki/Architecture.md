@@ -84,7 +84,7 @@ flowchart TD
 | `Navigation` (`scripts/navigation.gd`) | Шаг по пути, стартовый индекс, прибытие; используется гоблинами, врагами, королём и карателями | Внедрено (шаг 4) |
 | `GameHud` (`scripts/game_hud.gd`) | HUD, панели улучшений/лазарета, инспектор, русские подписи; `main` сохраняет свойства-делегаты | Внедрено (шаг 5) |
 | `GameInput` (`scripts/game_input.gd`) | `_unhandled_input`, камера, колесо зума, полноэкранный режим; `main.camera` — свойство-делегат | Внедрено (шаг 6) |
-| `GoblinBrain` (`scripts/goblin_brain.gd`) | Гистерезис выбора, commit-окно needs-действий, policy-бонус; состояние выбора в `brain`, свойства `_current_choice`/`_needs_commit_*` совместимы | Внедрено (шаг 7) |
+| `GoblinBrain` (`scripts/goblin_brain.gd`) | Гистерезис выбора, commit-окно needs-действий, policy-бонус; оценка кандидатов потребностей/ресурсов (`evaluate_needs`) и социальных действий (`evaluate_social`); свойства `_current_choice`/`_needs_commit_*` совместимы | Внедрено (шаг 7, расширено на шаге 10) |
 | `GoblinProgression` (`scripts/goblin_progression.gd`) | Чистые расчёты склонностей, потенциалов классов, кандидата становления, ветки специализации и ауры барабанщика; `goblin.gd` сохраняет методы-обёртки | Внедрено (шаг 8) |
 | `GoblinCombatPlanner` (`scripts/goblin_combat_planner.gd`) | Оценка силы, пороги атаки, бонусы наград, выбор цели атаки и штурма логова; `goblin.gd` сохраняет статические и экземплярные обёртки | Внедрено (шаг 9) |
 
