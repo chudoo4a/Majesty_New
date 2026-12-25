@@ -3154,6 +3154,11 @@ func _test_kartinochki_assets() -> void:
 	vv.village_type = "dark_forest"; vv.is_rich = false
 	_assert(vv._village_art_tex(false) == load("res://assets/textures/villages/village_forest.png"), "kartinochki: forest village art selected")
 	_assert(vv._village_art_tex(true) == load("res://assets/textures/villages/village_forest_destroyed.png"), "kartinochki: destroyed forest village art selected")
+	var tpl: Dictionary = vv._art_anchor_template()
+	_assert((tpl["barn"] as Vector2).x > 30.0 and (tpl["barn"] as Vector2).y < -20.0, "kartinochki: barn anchor is on the NE barn of the art")
+	_assert((tpl["houses"] as Array).size() == 6 and (tpl["gardens"] as Array).size() == 4, "kartinochki: anchor template has 6 house and 4 garden points")
+	_assert((tpl["well"] as Vector2).distance_to(Vector2.ZERO) < 40.0, "kartinochki: well anchor is near the art center")
+	_assert((tpl["gardens"] as Array)[0] is Vector2 and ((tpl["gardens"] as Array)[0] as Vector2).x < 0.0, "kartinochki: garden anchors are on the west/center beds")
 	vv.free()
 	var S = load("res://scripts/stimulus.gd")
 	var st = S.new()

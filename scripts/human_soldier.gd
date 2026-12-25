@@ -37,7 +37,11 @@ var _facing: Vector2 = Vector2(0, 1)
 var _art_tex: Texture2D = null
 var _anim_t: float = 0.0
 var _moving: bool = false
+var _squad_moving: bool = false
 var _attack_anim_t: float = 0.0
+
+func set_squad_moving(moving: bool) -> void:
+	_squad_moving = moving
 
 func setup(squad_ref: Node, role_name: String, unit_level: int, offset: Vector2) -> void:
 	squad = squad_ref
@@ -45,6 +49,7 @@ func setup(squad_ref: Node, role_name: String, unit_level: int, offset: Vector2)
 	_art_tex = ART_SHEETS.get(role_name, ART_SHEETS["spearman"]) as Texture2D
 	_anim_t = 0.0
 	_moving = false
+	_squad_moving = false
 	_attack_anim_t = 0.0
 	level = maxi(1, unit_level)
 	formation_offset = offset
@@ -199,15 +204,19 @@ func _draw_art() -> bool:
 		return false
 	var row: int = 0
 	var col: int = 0
+	var bob_y: float = 0.0
+	var phase: float = float(get_index()) * 0.21
 	if _attack_anim_t > 0.0:
 		row = 2
 		col = clampi(int((0.28 - _attack_anim_t) / 0.28 * 4.0), 0, 3)
-	elif _moving:
+	elif _moving or _squad_moving:
 		row = 1
-		col = int(_anim_t * 8.0) % 4
+		col = int(_anim_t * 9.0 + phase) % 4
 	else:
+		# В покое — один кадр + лёгкое дыхание (без медленного перелистывания поз).
 		row = 0
-		col = int(_anim_t * 2.5) % 4
+		col = 0
+		bob_y = sin(_anim_t * 2.8 + phase) * 0.7
 	var sz: float = 66.0 if role_key == "standard" else 58.0
 	var top_y: float = 7.0 - sz
 	# Тень под ногами.
@@ -220,7 +229,7 @@ func _draw_art() -> bool:
 	var flip: bool = _facing.x < -0.15
 	if flip:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1.0, 1.0))
-	draw_texture_rect_region(_art_tex, Rect2(-sz * 0.5, top_y, sz, sz), src)
+	draw_texture_rect_region(_art_tex, Rect2(-sz * 0.5, top_y + bob_y, sz, sz), src)
 	if flip:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if hp < max_hp:

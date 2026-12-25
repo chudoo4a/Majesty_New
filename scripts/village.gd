@@ -175,7 +175,7 @@ func plan_layout(center_cell: Vector2i, map_ref: Node, rng: RandomNumberGenerato
 		return false
 	var well_off: Vector2 = Vector2(float(int(free_cells[0]["dx"])) * ts, float(int(free_cells[0]["dy"])) * ts)
 	var fire_off: Vector2 = Vector2(float(int(free_cells[1]["dx"])) * ts, float(int(free_cells[1]["dy"])) * ts)
-	# Успех — применяем планировку.
+	# Успех — применяем планировку, но якоря берём из композиции арта (320×320).
 	barn_offset = new_barn_off
 	house_offsets = new_houses
 	garden_offsets = new_gardens
@@ -186,12 +186,66 @@ func plan_layout(center_cell: Vector2i, map_ref: Node, rng: RandomNumberGenerato
 	well_offset = well_off
 	campfire_offset = fire_off
 	muster_offset = fire_off
+	_apply_art_anchors(center_cell, map_ref, ts, req_houses, req_gardens)
 	barn_portions_total = BARN_PORTIONS
 	barn_loot_left = BARN_PORTIONS
-	if rng != null:
-		# Лёгкий разброс вариантов планировки в будущем; пока не влияет на проходимость.
-		pass
 	return true
+
+func _art_local_from_texture(px: float, py: float) -> Vector2:
+	# Текстура 384×384 рисуется в квадрате 320×320 с top_y = -152,
+	# поэтому пиксель текстуры переводится в локальные координаты деревни.
+	var k: float = VILLAGE_ART_SIZE / 384.0
+	return Vector2(-VILLAGE_ART_SIZE * 0.5 + px * k, (-VILLAGE_ART_SIZE * 0.5 + 8.0) + py * k)
+
+func _art_anchor_template() -> Dictionary:
+	# Пиксели измерены по сетке 384×384 у текстур из assets/textures/villages/:
+	# амбар — северо-восток, грядки — запад/центр, колодец — центр, дома — вокруг двора.
+	return {
+		"barn": _art_local_from_texture(268.0, 125.0),
+		"gardens": [
+			_art_local_from_texture(105.0, 175.0),
+			_art_local_from_texture(145.0, 150.0),
+			_art_local_from_texture(158.0, 183.0),
+			_art_local_from_texture(110.0, 202.0),
+		],
+		"houses": [
+			_art_local_from_texture(108.0, 135.0),
+			_art_local_from_texture(150.0, 118.0),
+			_art_local_from_texture(285.0, 232.0),
+			_art_local_from_texture(206.0, 283.0),
+			_art_local_from_texture(86.0, 225.0),
+			_art_local_from_texture(65.0, 285.0),
+		],
+		"well": _art_local_from_texture(220.0, 196.0),
+		"campfire": _art_local_from_texture(200.0, 235.0),
+	}
+
+func _snap_art_offset(center_cell: Vector2i, map_ref: Node, offset: Vector2, ts: float) -> Vector2:
+	# Если якорь попал в стену/воду, сдвигаем его на ближайшую проходимую клетку.
+	var center_world: Vector2 = map_ref.grid_to_world(center_cell) + Vector2(ts * 0.5, ts * 0.5)
+	var target_world: Vector2 = center_world + offset
+	if not map_ref.has_method("world_to_grid") or not map_ref.has_method("find_nearest_walkable"):
+		return offset
+	var cell: Vector2i = map_ref.world_to_grid(target_world)
+	var near: Vector2i = map_ref.find_nearest_walkable(cell, 2)
+	if near.x < 0 or near.y < 0:
+		return offset
+	return map_ref.grid_to_world(near) + Vector2(ts * 0.5, ts * 0.5) - center_world
+
+func _apply_art_anchors(center_cell: Vector2i, map_ref: Node, ts: float, req_houses: int, req_gardens: int) -> void:
+	var tpl: Dictionary = _art_anchor_template()
+	barn_offset = _snap_art_offset(center_cell, map_ref, tpl["barn"], ts)
+	var th: Array = tpl["houses"]
+	house_offsets.clear()
+	for i in range(req_houses):
+		house_offsets.append(_snap_art_offset(center_cell, map_ref, th[i % th.size()], ts))
+	var tg: Array = tpl["gardens"]
+	garden_offsets.clear()
+	for i in range(req_gardens):
+		garden_offsets.append(_snap_art_offset(center_cell, map_ref, tg[i % tg.size()], ts))
+	well_offset = _snap_art_offset(center_cell, map_ref, tpl["well"], ts)
+	campfire_offset = _snap_art_offset(center_cell, map_ref, tpl["campfire"], ts)
+	muster_offset = campfire_offset
 
 func _mark_2x2(occ: Dictionary, p: Dictionary) -> void:
 	var dx: int = int(p["dx"]); var dy: int = int(p["dy"])

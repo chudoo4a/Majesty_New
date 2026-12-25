@@ -58,6 +58,7 @@ var _art_tex: Texture2D = null
 var _art_key: String = "farmer"
 var _anim_t: float = 0.0
 var _moving: bool = false
+var _attack_anim_t: float = 0.0
 var _last_pos: Vector2 = Vector2.ZERO
 
 func setup(village_ref: Node, role_key: String, home_world: Vector2, points: Array[Vector2], index: int = 0) -> void:
@@ -179,6 +180,7 @@ func tick(delta: float) -> void:
 		return
 	_bob_t += delta
 	_anim_t += delta
+	_attack_anim_t = maxf(0.0, _attack_anim_t - delta)
 	var pos_before: Vector2 = global_position
 	_attack_cd = maxf(0.0, _attack_cd - delta)
 	_repath_timer = maxf(0.0, _repath_timer - delta)
@@ -240,6 +242,7 @@ func _tick_fight(delta: float) -> void:
 	if d <= attack_range + 2.0:
 		if _attack_cd <= 0.0:
 			_attack_cd = attack_cooldown
+			_attack_anim_t = 0.26
 			if _attack_target.has_method("take_damage"):
 				_attack_target.take_damage(attack_damage, self)
 		return
@@ -327,27 +330,27 @@ func _draw_art() -> bool:
 		return false
 	var row: int = 0
 	var col: int = 0
-	match state:
-		VillagerState.FIGHT:
-			row = 2
-			col = int(_anim_t * 7.0) % 2
-		VillagerState.FLEE:
-			row = 1
-			col = int(_anim_t * 11.0) % 4
-		_:
-			if _moving:
-				row = 1
-				col = int(_anim_t * 8.0) % 4
-			elif state == VillagerState.WORK and _wait_timer > 0.0 and _art_key != "elder":
-				row = 2
-				if _art_key == "woman":
-					var seq: Array[int] = [0, 1, 3, 1]
-					col = seq[int(_anim_t * 4.0) % 4]
-				else:
-					col = int(_anim_t * 4.0) % 4
-			else:
-				row = 0
-				col = 0
+	var bob_y: float = 0.0
+	var phase: float = float(_index) * 0.37
+	if _attack_anim_t > 0.0:
+		# Удар по цели: 2 быстрых кадра замаха/удара, синхронно с уроном.
+		row = 2
+		col = 0 if _attack_anim_t > 0.13 else 1
+	elif _moving:
+		row = 1
+		var speed_fps: float = 11.0 if state == VillagerState.FLEE else 9.0
+		col = int(_anim_t * speed_fps + phase) % 4
+	elif state == VillagerState.WORK and _wait_timer > 0.0 and _art_key != "elder":
+		row = 2
+		if _art_key == "woman":
+			var seq: Array[int] = [0, 1, 3, 1]
+			col = seq[int(_anim_t * 4.0 + phase) % 4]
+		else:
+			col = int(_anim_t * 4.0 + phase) % 4
+	else:
+		row = 0
+		col = 0
+		bob_y = sin(_anim_t * 2.8 + phase) * 0.6
 	var sz: float = 52.0 if _art_key == "elder" else 46.0
 	var top_y: float = 6.0 - sz
 	draw_ellipse_shadow(Vector2(0, 4), 11.0, 4.5)
@@ -355,7 +358,7 @@ func _draw_art() -> bool:
 	var flip: bool = _facing.x < -0.15
 	if flip:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1.0, 1.0))
-	draw_texture_rect_region(_art_tex, Rect2(-sz * 0.5, top_y, sz, sz), src)
+	draw_texture_rect_region(_art_tex, Rect2(-sz * 0.5, top_y + bob_y, sz, sz), src)
 	if flip:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# Тревожный маркер.
