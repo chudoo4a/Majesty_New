@@ -4,6 +4,8 @@ extends Control
 ## Preload-only модуль (без class_name).
 
 var main = null
+var _route := PackedVector2Array()
+var _route_size := Vector2.ZERO
 var _map_tex: ImageTexture = null
 var _cached_map_id: int = 0
 var _cached_seed: int = -1
@@ -57,6 +59,18 @@ func _build_map_texture(m) -> void:
 	_cached_seed = int(m.map_seed) if "map_seed" in m else 0
 	_cached_w = w
 	_cached_h = h
+	_cache_route(m)
+
+func _cache_route(m) -> void:
+	_route_size = size
+	_route.clear()
+	if m.route_world.size() >= 2:
+		for point: Vector2 in m.route_world:
+			_route.append(_to_mini(point, m))
+	else:
+		var offset: Vector2 = Vector2.ONE * m.tile_size * 0.5
+		_route.append(_to_mini(m.grid_to_world(m.start_cell) + offset, m))
+		_route.append(_to_mini(m.grid_to_world(m.finish_cell) + offset, m))
 
 func _to_mini(world_pos: Vector2, m) -> Vector2:
 	var ww: float = float(maxi(1, int(m.map_width) * int(m.tile_size)))
@@ -75,19 +89,11 @@ func _draw() -> void:
 	# Лёгкое затемнение по краям для читаемости маркеров.
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.09, 0.07, 0.12))
 
-	# Маршрут похода.
-	var route_pts: PackedVector2Array = PackedVector2Array()
-	if "route_world" in m and (m.route_world as PackedVector2Array).size() >= 2:
-		for p: Vector2 in m.route_world:
-			route_pts.append(_to_mini(p, m))
-	else:
-		var s_world: Vector2 = m.grid_to_world(m.start_cell) + Vector2(m.tile_size * 0.5, m.tile_size * 0.5)
-		var f_world: Vector2 = m.grid_to_world(m.finish_cell) + Vector2(m.tile_size * 0.5, m.tile_size * 0.5)
-		route_pts.append(_to_mini(s_world, m))
-		route_pts.append(_to_mini(f_world, m))
-	if route_pts.size() >= 2:
-		draw_polyline(route_pts, Color(0.16, 0.11, 0.06, 0.8), 4.0, true)
-		draw_polyline(route_pts, Color(0.72, 0.61, 0.41, 0.95), 2.2, true)
+	if _route_size != size:
+		_cache_route(m)
+	if _route.size() >= 2:
+		draw_polyline(_route, Color(0.16, 0.11, 0.06, 0.8), 4.0, true)
+		draw_polyline(_route, Color(0.72, 0.61, 0.41, 0.95), 2.2, true)
 
 	# Деревни — красные треугольники (разграбленные — серые).
 	for v: Variant in main.get_villages():
@@ -117,6 +123,17 @@ func _draw() -> void:
 		else:
 			draw_circle(gp, 2.6, Color(0.10, 0.08, 0.04, 0.8))
 			draw_circle(gp, 1.8, Color(0.55, 0.81, 0.34))
+	if main.camera != null:
+		var area: Rect2 = main.input_controller.PLAY_AREA
+		var transform_to_world: Transform2D = main.get_canvas_transform().affine_inverse()
+		var corner := _to_mini(transform_to_world * area.position, m)
+		var opposite := _to_mini(transform_to_world * area.end, m)
+		draw_rect(Rect2(corner, opposite - corner), Color("fff4caad"), false, 1.0)
+	if main.mission != null and main.mission.is_inside_tree():
+		var target := _to_mini(main.mission.destination, m)
+		draw_circle(target, 6, Color("241607"))
+		draw_arc(target, 5, 0, TAU, 16, Color("ffcf55"), 2.0)
+		draw_circle(target, 2, Color("fff3ce"))
 	# Король — тёмный круг с золотой окантовкой и короной-треугольником.
 	if main.king != null and is_instance_valid(main.king):
 		var kp: Vector2 = _to_mini(main.king.global_position, m)
