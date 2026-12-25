@@ -1727,8 +1727,9 @@ func _decide() -> void:
 			best_action = str(ncd.get("action", "wander"))
 
 	# --- Fight nearby enemy (group-aware) ---
+	var plan: Dictionary = {}
 	if _engage_lock_cd <= 0.0:
-		var plan: Dictionary = _best_attack_plan(false)
+		plan = _best_attack_plan(false)
 		if plan.has("target") and plan["target"] != null and not plan.get("rejected", false):
 			var es: float = float(plan["score"])
 			# If this enemy has an open bounty, make it more tempting; bravado boosts showoff kills
@@ -1758,17 +1759,16 @@ func _decide() -> void:
 				if ne != null and global_position.distance_to(ne.global_position) < 260.0:
 					_no_attack_log_cd = 3.0
 					# compute diagnostic reason
-					var plan_dbg: Dictionary = _best_attack_plan(false)
 					var reason := "plan_rejected"
 					var ratio_v := 0.0
 					var req_v := 0.0
 					var allies_v := 0
 					var enemy_power_v := 0.0
-					if plan_dbg.has("ratio"):
-						ratio_v = float(plan_dbg.get("ratio", 0.0))
-						req_v = float(plan_dbg.get("required", 0.0))
-						allies_v = int(plan_dbg.get("allies", 0))
-						enemy_power_v = float(plan_dbg.get("enemy_power", 0.0))
+					if plan.has("ratio"):
+						ratio_v = float(plan.get("ratio", 0.0))
+						req_v = float(plan.get("required", 0.0))
+						allies_v = int(plan.get("allies", 0))
+						enemy_power_v = float(plan.get("enemy_power", 0.0))
 						if ratio_v < req_v:
 							reason = "too_risky_ratio"
 					_log("NO_ATTACK nearby=%s d=%.0f hp=%d/%d motiv=%.0f ratio=%.2f req=%.2f allies=%d" % [str(ne.name), global_position.distance_to(ne.global_position), hp, max_hp, carry_motivation, ratio_v, req_v, allies_v])
@@ -1890,6 +1890,7 @@ func _decide() -> void:
 			if alts.size() >= 2:
 				break
 		_log("DECIDE action=%s score=%.2f hp=%d/%d motiv=%.0f carry_need=%.2f roam=%s alt1=%s/%.2f alt2=%s/%.2f" % [best_action, best_score, hp, max_hp, carry_motivation, _carry_need_factor(), str(_roam_timer > 0.0), str(alts[0].get("action","")) if alts.size()>0 else "-", float(alts[0].get("score",0.0)) if alts.size()>0 else 0.0, str(alts[1].get("action","")) if alts.size()>1 else "-", float(alts[1].get("score",0.0)) if alts.size()>1 else 0.0])
+		var nearest := _find_nearest_enemy()
 		var extra := {
 			"prev": prev,
 			"hysteresis_kept": hysteresis_kept,
@@ -1900,7 +1901,7 @@ func _decide() -> void:
 			"hp_pct": float(hp) / float(maxi(1,max_hp)),
 			"dist_king": global_position.distance_to(king.global_position) if king != null and is_instance_valid(king) else 0.0,
 			"leash": _personal_leash(),
-			"danger_now": clampf(1.0 - (global_position.distance_to(_find_nearest_enemy().global_position) / 250.0), 0.0, 1.0) if _find_nearest_enemy() != null else 0.0,
+			"danger_now": clampf(1.0 - (global_position.distance_to(nearest.global_position) / 250.0), 0.0, 1.0) if nearest != null else 0.0,
 		}
 		if policy_pref != "":
 			extra["policy_action"] = policy_pref
@@ -1917,11 +1918,10 @@ func _decide() -> void:
 				break
 		extra["all_candidates"] = all_slim
 		if best_action == "attack" and _attack_target != null and is_instance_valid(_attack_target):
-			var p2: Dictionary = _best_attack_plan(false)
-			extra["ratio"] = float(p2.get("ratio", 0.0))
-			extra["required"] = float(p2.get("required", 0.0))
-			extra["allies"] = int(p2.get("allies", 0))
-			extra["enemy_power"] = float(p2.get("enemy_power", 0.0))
+			extra["ratio"] = float(plan.get("ratio", 0.0))
+			extra["required"] = float(plan.get("required", 0.0))
+			extra["allies"] = int(plan.get("allies", 0))
+			extra["enemy_power"] = float(plan.get("enemy_power", 0.0))
 		elif best_action == "attack_lair" and _attack_target != null and is_instance_valid(_attack_target):
 			extra["ratio"] = float(best_lair_plan.get("ratio", 0.0))
 			extra["required"] = float(best_lair_plan.get("required", 0.0))
@@ -1981,9 +1981,8 @@ func _decide() -> void:
 			state = State.ATTACKING
 			_attack_commit_cd = ATTACK_COMMIT_TIME
 			if _attack_target != null and is_instance_valid(_attack_target):
-				var p: Dictionary = _best_attack_plan(false)
-				var ratio_v: float = float(p.get("ratio", 0.0))
-				var req_v: float = float(p.get("required", 0.0))
+				var ratio_v: float = float(plan.get("ratio", 0.0))
+				var req_v: float = float(plan.get("required", 0.0))
 				_log("ATTACK target=%s ratio=%.2f req=%.2f hp=%d/%d motiv=%.0f" % [str(_attack_target.name), ratio_v, req_v, hp, max_hp, carry_motivation])
 				_stat("attack_started")
 		"attack_lair":
@@ -1992,8 +1991,7 @@ func _decide() -> void:
 			state = State.ATTACKING
 			_attack_commit_cd = ATTACK_COMMIT_TIME
 			if _attack_target != null and is_instance_valid(_attack_target):
-				var pl: Dictionary = _best_lair_attack_plan()
-				_log("ATTACK_LAIR target=%s ratio=%.2f req=%.2f hp=%d/%d" % [str(_attack_target.name), float(pl.get("ratio", 0.0)), float(pl.get("required", 0.0)), hp, max_hp])
+				_log("ATTACK_LAIR target=%s ratio=%.2f req=%.2f hp=%d/%d" % [str(_attack_target.name), float(best_lair_plan.get("ratio", 0.0)), float(best_lair_plan.get("required", 0.0)), hp, max_hp])
 				_stat("attack_lair_started")
 		_:
 			_clear_intents()

@@ -24,6 +24,10 @@ const CampaignScript = preload("res://scripts/campaign.gd")
 const GameHudScript = preload("res://scripts/game_hud.gd")
 const GameInputScript = preload("res://scripts/game_input.gd")
 const MeatDropsScript = preload("res://scripts/meat_drops.gd")
+const Mission = preload("res://scripts/mission.gd")
+const Result = preload("res://scripts/mission_result.gd")
+var mission: Mission
+signal mission_finished(result: Result)
 
 @export var map_width: int = 112
 @export var map_height: int = 84
@@ -98,7 +102,7 @@ const START_GOLD: int = 30
 # П2: стартовый отряд — только 9 пеонов; профессии они осваивают сами через склонности и становление.
 const INITIAL_PARTY_TYPES: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
 const MAX_GOBLINS: int = 20
-const MAX_LEADERS: int = 2
+const MAX_LEADERS: int = CampaignScript.MAX_LEADERS
 const REVIVE_BASE_COST: int = 8
 const REVIVE_LEVEL_COST: int = 6
 const REVIVE_TALENT_COST: int = 8
@@ -568,12 +572,18 @@ func get_ai_config() -> Dictionary:
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless":
 		run_source = "sim"
+	if mission != null:
+		mission.configure(self)
 	_setup_camera()
 	_setup_map()
 	_setup_king()
 	_spawn_initial_goblins()
 	_spawn_initial_enemies()
 	_setup_hud()
+	if mission != null:
+		add_child(mission)
+		mission.start(self)
+		_refresh_hud()
 	_center_camera_on_king()
 	if run_source == "manual":
 		_init_live_session()
@@ -588,6 +598,8 @@ func _setup_map() -> void:
 	map.map_width = map_width
 	map.map_height = map_height
 	map.tile_size = tile_size
+	if mission != null:
+		map.profile = mission.profile
 	if start_seed != 0:
 		map.map_seed = start_seed
 	add_child(map)
@@ -617,6 +629,10 @@ func _spawn_initial_goblins() -> void:
 	var start: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
 	# П2: стартовый отряд — только пеоны; воины, лучники, носильщики, собиратели и барабанщики
 	# появляются по ходу игры через развитие и становление (лидеры прошлых уровней переносятся как есть).
+	for snapshot in campaign_leaders:
+		var reserved := str(snapshot.get("name", ""))
+		if not reserved.is_empty() and not used_goblin_names.has(reserved):
+			used_goblin_names.append(reserved)
 	for t: int in INITIAL_PARTY_TYPES:
 		_spawn_goblin(t as Goblin.GoblinType, start + Vector2(randf_range(-40, 40), randf_range(-40, 40)))
 	_spawn_campaign_leaders(start)
@@ -1002,6 +1018,8 @@ func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_
 	return false
 
 func _village_name_ru(index: int, vtype: String) -> String:
+	if index == 0 and mission != null:
+		return "Поселение «%s»" % mission.region.title
 	var names: Array[String] = ["Зелёные Холмы", "Тихий Брод", "Старый Тракт", "Тёмная Чаща", "Светлый Лог", "Медвежий Угол"]
 	var base: String = str(Village.VILLAGE_TYPE_NAMES.get(vtype, "Деревня"))
 	return "%s «%s»" % [base, names[index % names.size()]]
@@ -1097,6 +1115,8 @@ func notify_village_state(v: Node, old_state: int, new_state: int) -> void:
 func notify_village_loot(v: Node, goblin: Node, result: Dictionary) -> void:
 	if v == null or not is_instance_valid(v):
 		return
+	if mission != null:
+		mission.result.looted_buildings += 1
 	inc_stat("village_building_looted")
 	record_world_event("village_raid", {
 		"village_id": int(v.village_id), "name": v.display_name_ru, "by": str(result.get("goblin", "")),
@@ -1111,6 +1131,8 @@ func notify_village_loot(v: Node, goblin: Node, result: Dictionary) -> void:
 func notify_village_looted(v: Node) -> void:
 	if v == null or not is_instance_valid(v):
 		return
+	if mission != null:
+		mission.result.raided_villages.append(v.village_id)
 	inc_stat("village_looted")
 	_last_looted_village_pos = v.global_position
 	record_world_event("village_looted", {"village_id": int(v.village_id), "name": v.display_name_ru, "x": v.global_position.x, "y": v.global_position.y, "anger": human_anger})
@@ -1970,6 +1992,8 @@ func _poke_goblins() -> void:
 			g._think_timer = min(g._think_timer, 0.15)
 
 func _regenerate() -> void:
+	if mission != null:
+		return
 	if run_source == "manual" and not _live_finalized:
 		_finalize_live_run("restart")
 	_capture_campaign_leaders()
@@ -2069,7 +2093,7 @@ func _process(delta: float) -> void:
 		_update_human_anger(delta)
 		_update_punitive(delta)
 		_update_world_automation(delta)
-		_check_win_lose()
+		_check_win_lose(delta)
 	# Debug-оверлеи перерисовываются только по явному переключению/изменению состояния,
 	# а не каждый кадр: постоянный queue_redraw всех юнитов был главным источником лагов.
 	# HUD/инспектор обновляем 5 раз в секунду, а не каждый кадр (важно для часа+).
@@ -2434,8 +2458,22 @@ func _cleanup_arrays() -> void:
 	lairs = lairs.filter(func(l): return is_instance_valid(l) and not l.is_queued_for_deletion())
 	villages = villages.filter(func(v): return is_instance_valid(v) and not v.is_queued_for_deletion())
 
-func _check_win_lose() -> void:
+func _check_win_lose(delta: float = 0.0) -> void:
 	if phase != GamePhase.PLAYING:
+		return
+	if mission != null:
+		var won := king.hp > 0 and mission.tick(self, delta)
+		if not won and king.hp > 0:
+			return
+		phase = GamePhase.WON if won else GamePhase.LOST
+		_finalize_live_run("win" if won else "loss")
+		process_mode = Node.PROCESS_MODE_DISABLED
+		mission.result.won = won
+		if won:
+			_capture_campaign_leaders()
+			mission.result.gold = gold
+			mission.result.leaders = campaign_leaders
+		mission_finished.emit(mission.result)
 		return
 	var finish_world: Vector2 = map.grid_to_world(map.finish_cell) + Vector2(tile_size/2.0, tile_size/2.0)
 	if king.global_position.distance_to(finish_world) < tile_size * 1.2:
