@@ -143,6 +143,7 @@ func _init() -> void:
 	_test_policy_hysteresis_p0()
 	_test_run_metrics_helper()
 	_test_economy_p0_fixes()
+	_test_telemetry_review_fixes()
 	_test_archer_drummer_ai_and_range()
 	_test_flee_escort_and_party()
 	_test_monster_life_and_passive_xp()
@@ -900,6 +901,34 @@ func _test_economy_p0_fixes() -> void:
 	g2.free()
 	stub2.free()
 	sk.free()
+
+
+func _test_telemetry_review_fixes() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var K = load("res://scripts/king_stretcher.gd")
+	var RM = load("res://scripts/run_metrics.gd")
+	# №11: одно успешное прикрепление к носилкам увеличивает carry_attached ровно на 1.
+	var stub = StubWorld.new()
+	var k = K.new()
+	k.global_position = Vector2.ZERO
+	var g = G.new()
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	g.world = stub
+	g.king = k
+	g.global_position = Vector2(10, 0)
+	g.set_meta("want_carry", true)
+	g._on_arrived()
+	_assert(g.state == G.State.CARRYING, "telemetry: goblin attaches to king on arrival")
+	_assert(int(stub.stats.get("carry_attached", 0)) == 1, "telemetry: one attach increments carry_attached exactly once")
+	g.free()
+	k.free()
+	stub.free()
+	# Метаданные телеметрии: схема, версия Godot, git SHA доступны.
+	_assert(int(RM.TELEMETRY_SCHEMA_VERSION) >= 2, "telemetry: schema version is set")
+	_assert(str(RM.godot_version_string()).length() > 0, "telemetry: godot version string available")
+	_assert(str(RM.read_git_short_sha()).length() > 0, "telemetry: git sha helper returns a value")
 
 
 func _test_archer_drummer_ai_and_range() -> void:

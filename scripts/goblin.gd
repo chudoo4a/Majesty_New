@@ -2620,7 +2620,6 @@ func _on_arrived() -> void:
 				_record_decision("carry_attach", "at_stretcher", carry_motivation, king, {"slot": slot, "king_target": str(king.target_position) if king != null else "", "chain":"carry_start"})
 				if world != null and world.has_method("record_world_event"):
 					world.record_world_event("carry_attach", {"by": goblin_name, "by_id": str(get_instance_id()), "slot": slot, "king_target": str(king.target_position) if king != null else ""})
-				_stat("carry_attached")
 				return
 		set_meta("want_carry", false)
 

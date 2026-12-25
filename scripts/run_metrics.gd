@@ -1,5 +1,37 @@
 extends RefCounted
-## Общие метрики осцилляций решений для SIM_JSON и живых (ручных) прогонов.
+## Общие метрики осцилляций решений и метаданные прогонов для SIM_JSON и живых прогонов.
+
+const TELEMETRY_SCHEMA_VERSION := 2
+
+static func read_git_short_sha() -> String:
+	var env_sha: String = OS.get_environment("GOBLIN_GIT_SHA")
+	if env_sha != "":
+		return env_sha.substr(0, 12)
+	var rev_abs: String = ProjectSettings.globalize_path("res://.git_revision")
+	if FileAccess.file_exists(rev_abs):
+		var rev_txt: String = FileAccess.get_file_as_string(rev_abs).strip_edges()
+		if rev_txt.length() >= 7:
+			return rev_txt.substr(0, 12)
+	var head_abs: String = ProjectSettings.globalize_path("res://.git/HEAD")
+	if FileAccess.file_exists(head_abs):
+		var txt: String = FileAccess.get_file_as_string(head_abs).strip_edges()
+		if txt.begins_with("ref:"):
+			var ref: String = txt.substr(4).strip_edges()
+			var ref_abs: String = ProjectSettings.globalize_path("res://.git/" + ref)
+			if FileAccess.file_exists(ref_abs):
+				var sha: String = FileAccess.get_file_as_string(ref_abs).strip_edges()
+				if sha.length() >= 7:
+					return sha.substr(0, 12)
+		elif txt.length() >= 7:
+			return txt.substr(0, 12)
+	return "unknown"
+
+static func godot_version_string() -> String:
+	var info: Dictionary = Engine.get_version_info()
+	var s: String = str(info.get("string", ""))
+	if s != "":
+		return s
+	return "%d.%d.%d" % [int(info.get("major", 0)), int(info.get("minor", 0)), int(info.get("patch", 0))]
 
 static func compute_osc_metrics(decisions_in: Array) -> Dictionary:
 	var event_actions := ["damage_taken", "attack_hit", "throw_hit", "carry_attach", "detach", "pickup_gold", "claim_explore", "dead", "path_fail", "stuck", "no_attack", "loot", "loot_abort"]

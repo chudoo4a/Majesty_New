@@ -26,6 +26,8 @@
 
 Полный снимок прогона: конфигурация (`config`: сборка, сид, сценарий, цены/перезарядки/лимиты стимулов, параметры ИИ, купленные улучшения), счётчики (`counters`), распределение состояний, снимки гоблинов, `decisions`, `osc_metrics`, `world_events`.
 
+Метаданные воспроизводимости в `config`: `git_sha` (из `GOBLIN_GIT_SHA`, `.git_revision` или `.git/HEAD`; `unknown`, если недоступно), `godot_version`, `telemetry_schema` (сейчас 2), `seed`, `scenario`, `sim_hz`, `fixed_fps`, `policy_tree`, `seconds_requested`, `seconds_active`, `ended_reason` (`time_limit` / `won` / `lost`), а также `decisions_total`, `decisions_exported`, `decisions_truncated`, `world_events_total`, `world_events_exported`, `world_events_truncated`. Для ручных живых прогонов те же метаданные пишутся в `config` файла `live_runs/*.json` (плюс `session_id`, `started_at`, `saved_at`, `is_final`).
+
 `osc_metrics` (policy tree, антиосцилляционный слой): `goblin_decisions`, `choice_decisions` (без событийных записей), `action_switches`, `aba_10s` (паттерны A→B→A в окне 10 с), `osc_index = 100 × aba_10s / choice_decisions`, `close_gap` (разрыв с alt1 < 0.1), `policy_decisions`, `policy_mismatch`, `carry_escort_switches`. Дополнительно в `[SIM]` печатается строка `[SIM] osc: {...}`.
 
 ### Живые (ручные) прогоны

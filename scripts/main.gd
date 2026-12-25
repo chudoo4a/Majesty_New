@@ -276,10 +276,13 @@ var sim_stats := {
 # Decision/event log for AI debugging (capped)
 var decision_log: Array = []
 const DECISION_LOG_MAX := 2000
+var total_decisions_recorded: int = 0
+var total_world_events_recorded: int = 0
 
 func record_decision(d: Dictionary) -> void:
 	d["t"] = _world_time
 	decision_log.append(d)
+	total_decisions_recorded += 1
 	# Обрезаем пачкой, а не копируем массив на каждую запись (важно для часового прогона).
 	if decision_log.size() > DECISION_LOG_MAX + 200:
 		decision_log = decision_log.slice(decision_log.size() - DECISION_LOG_MAX, decision_log.size())
@@ -309,6 +312,7 @@ var _live_reason: String = ""
 
 func record_world_event(event: String, meta: Dictionary = {}) -> void:
 	world_event_log.append({"t": _world_time, "event": event, "meta": meta})
+	total_world_events_recorded += 1
 	if world_event_log.size() > WORLD_EVENT_LOG_MAX + 200:
 		world_event_log = world_event_log.slice(world_event_log.size() - WORLD_EVENT_LOG_MAX, world_event_log.size())
 
@@ -395,6 +399,9 @@ func _build_live_payload(is_final: bool, reason: String) -> Dictionary:
 		"scenario": "live_play",
 		"seed": seed_val,
 		"engine": "godot4",
+		"godot_version": RunMetrics.godot_version_string(),
+		"git_sha": RunMetrics.read_git_short_sha(),
+		"telemetry_schema": RunMetrics.TELEMETRY_SCHEMA_VERSION,
 		"build": "live_gameplay",
 		"run_source": "manual",
 		"is_live": true,
@@ -404,6 +411,12 @@ func _build_live_payload(is_final: bool, reason: String) -> Dictionary:
 		"saved_at": Time.get_datetime_string_from_system(true),
 		"map_width": int(map.map_width) if map_ok else 0,
 		"map_height": int(map.map_height) if map_ok else 0,
+		"decisions_total": total_decisions_recorded,
+		"decisions_exported": decision_log.size(),
+		"decisions_truncated": total_decisions_recorded > decision_log.size(),
+		"world_events_total": total_world_events_recorded,
+		"world_events_exported": world_event_log.size(),
+		"world_events_truncated": total_world_events_recorded > world_event_log.size(),
 	}
 	if has_method("get_ai_config"):
 		config["world"] = get_ai_config()
@@ -1978,6 +1991,8 @@ func _regenerate() -> void:
 	_init_stim_cooldowns()
 	decision_log.clear()
 	world_event_log.clear()
+	total_decisions_recorded = 0
+	total_world_events_recorded = 0
 	for k in sim_stats.keys():
 		sim_stats[k] = 0
 	world_pressure_level = 0

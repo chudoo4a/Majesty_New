@@ -38,7 +38,7 @@ Godot_v4.8-stable_win64_console.exe --headless --fixed-fps 60 --path C:\Goblin-k
 }
 ```
 
-3. Раннер применяет действия, прокручивает `step` секунд, перезаписывает `obs.json`/`obs.txt`.
+3. Раннер применяет действия, прокручивает `step` секунд (останавливает шаг при завершении партии), перезаписывает `obs.json`/`obs.txt`. **На время ожидания `cmd.json` дерево сцены стоит на паузе** (`SceneTree.paused = true`), поэтому скорость ответа агента не влияет на мир: ожидание команды не двигает гоблинов, короля, врагов и таймеры.
 4. При `phase != PLAYING` или `"quit": true` пишется `result.json` и процесс завершается.
 
 Доступные действия:
@@ -65,7 +65,7 @@ Godot_v4.8-stable_win64_console.exe --headless --fixed-fps 60 --path C:\Goblin-k
 ## Метрики результата
 
 `result.json`:
-- `phase` (`WON`/`LOST`/`PLAYING`), `time`, `turns`, `gold`;
+- `phase` (`WON`/`LOST`/`PLAYING`), `ended_reason`, `time`, `turns`, `gold`;
 - `king_hp`, `goblins_alive`, `goblins_total_spawned`, `survival_ratio`;
 - `lairs_destroyed`, `lairs_initial`, `lair_ratio`;
 - `pressure_level`;

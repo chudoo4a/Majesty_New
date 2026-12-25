@@ -22,6 +22,10 @@ var _next_combat_at: float = 15.0
 var _next_peace_stim_at: float = 5.0
 var assert_metrics: bool = false
 var sim_hz: float = 60.0
+var requested_seconds: float = 0.0
+var active_seconds: float = 0.0
+var ended_reason: String = "time_limit"
+var fixed_fps_mode: bool = false
 
 func _get_arg(name: String, default_val: String) -> String:
 	var env := OS.get_environment(name.to_upper())
@@ -66,6 +70,7 @@ func _init() -> void:
 			if a == "--fixed-fps" or a.begins_with("--fixed-fps="):
 				fixed_fps = true
 				break
+	fixed_fps_mode = fixed_fps
 	if fixed_fps:
 		# Быстрый режим: при --sim-hz=30 движковый шаг 1/60 масштабируется в 1/30,
 		# а sim elapsed идёт тем же шагом 1/30 — кадров в 2 раза меньше.
@@ -85,12 +90,20 @@ func _init() -> void:
 	if main.has_method("record_world_event"):
 		main.record_world_event("sim_start", {"scenario": scenario, "seed": sim_seed, "seconds": sim_seconds})
 
+	requested_seconds = sim_seconds
 	var elapsed := 0.0
 	var sample_acc := 0.0
 	var next_event := 5.0
 	var dt: float = 1.0 / sim_hz
-	while elapsed < sim_seconds:
+	while elapsed < requested_seconds:
+		# Не собираем состояния после завершения партии (победа/поражение).
+		if not _sim_playing(main):
+			ended_reason = "won" if int(main.phase) == 1 else "lost"
+			break
 		await process_frame
+		if not _sim_playing(main):
+			ended_reason = "won" if int(main.phase) == 1 else "lost"
+			break
 		elapsed += dt
 		sample_acc += dt
 		if elapsed >= next_event:
@@ -99,10 +112,19 @@ func _init() -> void:
 		if sample_acc >= 1.0:
 			sample_acc = 0.0
 			_sample(main, elapsed)
+	active_seconds = elapsed
 
 	_print_report(main, elapsed)
 	var metrics_ok: bool = _assert_metrics(main, elapsed)
 	quit(0 if metrics_ok else 1)
+
+
+func _sim_playing(main: Node) -> bool:
+	if main == null or not is_instance_valid(main):
+		return false
+	if main.has_method("is_sim_active"):
+		return bool(main.is_sim_active())
+	return int(main.phase) == 0
 
 
 func _assert_metrics(main: Node, _elapsed: float) -> bool:
@@ -324,7 +346,7 @@ func _compute_osc_metrics(decisions_in: Array) -> Dictionary:
 	return RunMetrics.compute_osc_metrics(decisions_in)
 
 func _print_report(main: Node, elapsed: float) -> void:
-	print("[SIM] done elapsed=%.1f samples=%d" % [elapsed, _samples])
+	print("[SIM] done elapsed=%.1f active=%.1f requested=%.1f reason=%s samples=%d" % [elapsed, active_seconds, requested_seconds, ended_reason, _samples])
 	print("[SIM] goblins_alive=%d enemies_alive=%d gold=%d phase=%s" % [
 		main.get_goblins().size(), main.get_enemies().size(), main.gold, str(main.phase)
 	])
@@ -386,19 +408,40 @@ func _print_report(main: Node, elapsed: float) -> void:
 	if "world_event_log" in main:
 		for we in main.world_event_log:
 			world_events.append(we)
+	var dec_total: int = int(main.total_decisions_recorded) if "total_decisions_recorded" in main else all_decisions.size()
+	var we_total: int = int(main.total_world_events_recorded) if "total_world_events_recorded" in main else world_events.size()
 	var config := {
 		"sim_seconds": sim_seconds,
+		"seconds_requested": requested_seconds,
+		"seconds_active": active_seconds,
+		"ended_reason": ended_reason,
 		"scenario": scenario,
 		"seed": sim_seed,
+		"sim_hz": sim_hz,
+		"fixed_fps": fixed_fps_mode,
+		"policy_tree": bool(main.policy_tree_enabled) if "policy_tree_enabled" in main else false,
 		"engine": "godot4",
+		"godot_version": RunMetrics.godot_version_string(),
+		"git_sha": RunMetrics.read_git_short_sha(),
+		"telemetry_schema": RunMetrics.TELEMETRY_SCHEMA_VERSION,
 		"build": "mvp",
+		"decisions_total": dec_total,
+		"decisions_exported": decisions.size(),
+		"decisions_truncated": dec_total > decisions.size(),
+		"world_events_total": we_total,
+		"world_events_exported": world_events.size(),
+		"world_events_truncated": we_total > world_events.size(),
 	}
 	if main.has_method("get_ai_config"):
 		config["world"] = main.get_ai_config()
 	var payload := {
 		"scenario": scenario,
+		"source": "sim",
+		"tags": ["sim", scenario],
 		"seed": sim_seed,
 		"seconds": elapsed,
+		"seconds_requested": requested_seconds,
+		"ended_reason": ended_reason,
 		"goblins_alive": main.get_goblins().size(),
 		"enemies_alive": main.get_enemies().size(),
 		"gold": int(main.gold),

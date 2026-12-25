@@ -103,6 +103,8 @@ func _init() -> void:
 
 	goblins_spawned_total = main.get_goblins().size()
 	lairs_initial = main.get_lairs().size()
+	# Мир замирает между командами: наблюдение и ожидание cmd.json не меняют игру.
+	paused = true
 	_write_obs()
 	await _loop()
 
@@ -284,6 +286,8 @@ func _apply_actions(actions: Array) -> void:
 func _advance(seconds: float) -> void:
 	var frames: int = int(round(seconds * 60.0))
 	for _i in range(maxi(1, frames)):
+		if int(main.phase) != 0:
+			break
 		await process_frame
 		elapsed += 1.0 / 60.0
 
@@ -299,6 +303,7 @@ func _write_result() -> void:
 	var result := {
 		"seed": seed_val,
 		"phase": phase_name,
+		"ended_reason": "won" if phase_name == "WON" else ("lost" if phase_name == "LOST" else "quit_or_limit"),
 		"turns": turn,
 		"time": elapsed,
 		"gold": int(main.gold),
@@ -317,6 +322,7 @@ func _write_result() -> void:
 
 func _loop() -> void:
 	while true:
+		paused = true
 		while not FileAccess.file_exists(cmd_path):
 			await create_timer(0.1, true, false, true).timeout
 		var text: String = FileAccess.get_file_as_string(cmd_path)
@@ -329,7 +335,9 @@ func _loop() -> void:
 		var actions: Array = cmd.get("actions", [])
 		_apply_actions(actions)
 		var step: float = float(cmd.get("step", default_step))
+		paused = false
 		await _advance(step)
+		paused = true
 		turn += 1
 		_write_obs()
 		if bool(cmd.get("quit", false)) or int(main.phase) != 0:
