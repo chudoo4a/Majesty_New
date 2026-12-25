@@ -93,7 +93,7 @@ const SURFACE_EDGE_RIGHT := 1
 const SURFACE_EDGE_TOP := 2
 const SURFACE_EDGE_BOTTOM := 3
 const TILE_BLEND_FADE_RATIO := 0.45
-const TILE_BLEND_STRENGTH := 0.80
+const TILE_BLEND_STRENGTH := 0.5
 static var _masked_edge_cache: Dictionary = {}
 var _biome_tex_set: Dictionary = {}
 var _rock_tex: Texture2D = null
@@ -151,53 +151,31 @@ func _masked_edges_for(cache_key: String, src_img: Image, ts: int, fade: int) ->
 	var data_tr: PackedByteArray = base.duplicate()
 	var data_bl: PackedByteArray = base.duplicate()
 	var data_br: PackedByteArray = base.duplicate()
-	var lut_l: PackedInt32Array = PackedInt32Array()
-	var lut_r: PackedInt32Array = PackedInt32Array()
-	var lut_t: PackedInt32Array = PackedInt32Array()
-	var lut_b: PackedInt32Array = PackedInt32Array()
-	var fall_l: PackedFloat32Array = PackedFloat32Array()
-	var fall_r: PackedFloat32Array = PackedFloat32Array()
-	var fall_t: PackedFloat32Array = PackedFloat32Array()
-	var fall_b: PackedFloat32Array = PackedFloat32Array()
-	lut_l.resize(ts)
-	lut_r.resize(ts)
-	lut_t.resize(ts)
-	lut_b.resize(ts)
-	fall_l.resize(ts)
-	fall_r.resize(ts)
-	fall_t.resize(ts)
-	fall_b.resize(ts)
+	var fall := PackedFloat32Array()
+	fall.resize(ts)
 	for d in range(ts):
-		var fall: float = _tile_edge_alpha(d, fade, 1.0)
-		var a: int = int(round(255.0 * _tile_edge_alpha(d, fade, TILE_BLEND_STRENGTH)))
-		fall_l[d] = fall
-		fall_r[ts - 1 - d] = fall
-		fall_t[d] = fall
-		fall_b[ts - 1 - d] = fall
-		lut_l[d] = a
-		lut_r[ts - 1 - d] = a
-		lut_t[d] = a
-		lut_b[ts - 1 - d] = a
+		fall[d] = _tile_edge_alpha(d, fade, TILE_BLEND_STRENGTH)
+	# Сначала накладываем горизонтального соседа, затем вертикального и диагональ.
+	# Для весов x и y диагональ получает xy, вертикаль — (1-x)y.
+	# Последний слой ослабит предыдущий в (1-xy) раз, учитываем это заранее.
 	for y in range(h):
-		var dy: int = y % ts
-		var row_base: int = y * w * 4
-		var at: int = lut_t[dy]
-		var ab: int = lut_b[dy]
-		var ft: float = fall_t[dy]
-		var fb: float = fall_b[dy]
+		var dy := y % ts
+		var top := fall[dy]
+		var bottom := fall[ts - 1 - dy]
 		for x in range(w):
-			var dx: int = x % ts
-			var idx: int = row_base + x * 4 + 3
-			data_l[idx] = lut_l[dx]
-			data_r[idx] = lut_r[dx]
-			data_t[idx] = at
-			data_b[idx] = ab
-			var fl: float = fall_l[dx]
-			var fr: float = fall_r[dx]
-			data_tl[idx] = int(round(255.0 * TILE_BLEND_STRENGTH * fl * ft))
-			data_tr[idx] = int(round(255.0 * TILE_BLEND_STRENGTH * fr * ft))
-			data_bl[idx] = int(round(255.0 * TILE_BLEND_STRENGTH * fl * fb))
-			data_br[idx] = int(round(255.0 * TILE_BLEND_STRENGTH * fr * fb))
+			var dx := x % ts
+			var left := fall[dx]
+			var right := fall[ts - 1 - dx]
+			var horizontal := left + right
+			var idx := (y * w + x) * 4 + 3
+			data_l[idx] = roundi(255 * left)
+			data_r[idx] = roundi(255 * right)
+			data_t[idx] = roundi(255 * top * (1 - horizontal) / (1 - horizontal * top))
+			data_b[idx] = roundi(255 * bottom * (1 - horizontal) / (1 - horizontal * bottom))
+			data_tl[idx] = roundi(255 * left * top)
+			data_tr[idx] = roundi(255 * right * top)
+			data_bl[idx] = roundi(255 * left * bottom)
+			data_br[idx] = roundi(255 * right * bottom)
 	var out: Array = [
 		Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data_l),
 		Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data_r),
@@ -1848,56 +1826,41 @@ func _build_chunk_texture(cc: Vector2i) -> ImageTexture:
 					img.fill_rect(Rect2i(lx, ly, ts, ts), c)
 	# 2) Альфа-смешивание с соседями (в том числе из соседних чанков — швы бесшовны).
 	if fade > 0:
-		var nbr_dx: Array[int] = [-1, 1, 0, 0]
-		var nbr_dy: Array[int] = [0, 0, -1, 1]
-		var corner_dx: Array[int] = [-1, 1, -1, 1]
-		var corner_dy: Array[int] = [-1, -1, 1, 1]
 		for y in range(y0, y1):
-			var gy: int = y * ts
-			var ly: int = (y - y0) * ts
 			for x in range(x0, x1):
-				var ci: int = y * map_width + x
-				var own_key: String = _surf_keys[ci]
-				if _surf_imgs[ci] == null or own_key.begins_with("rock") or own_key.begins_with("flat"):
+				var ci := y * map_width + x
+				if _surf_imgs[ci] == null:
 					continue
-				var gx: int = x * ts
-				var lx: int = (x - x0) * ts
-				var dst := Vector2i(lx, ly)
-				for d in range(4):
-					var nx: int = x + nbr_dx[d]
-					var ny: int = y + nbr_dy[d]
-					if nx < 0 or ny < 0 or nx >= map_width or ny >= map_height:
+				var left := maxi(0, x - 1) - x
+				var right := mini(map_width - 1, x + 1) - x
+				var world := Vector2i(x, y) * ts
+				var dst := Vector2i(x - x0, y - y0) * ts
+				if _surf_keys[ci + left] != _surf_keys[ci]:
+					_blend_surface(img, ci + left, SURFACE_EDGE_LEFT, world, dst, ts, fade)
+				if _surf_keys[ci + right] != _surf_keys[ci]:
+					_blend_surface(img, ci + right, SURFACE_EDGE_RIGHT, world, dst, ts, fade)
+				for side in range(2):
+					var ny := y - 1 if side == 0 else y + 1
+					if ny < 0 or ny >= map_height:
 						continue
-					var ni: int = ny * map_width + nx
-					var nkey: String = _surf_keys[ni]
-					if nkey == own_key or nkey.begins_with("rock") or nkey.begins_with("flat"):
+					var ni := ny * map_width + x
+					# Если строки одинаковы, горизонтальная смесь уже готова.
+					# Иначе нужны все три слоя, даже если один совпадает с центром.
+					if _surf_keys[ni] == _surf_keys[ci] and _surf_keys[ni + left] == _surf_keys[ci + left] and _surf_keys[ni + right] == _surf_keys[ci + right]:
 						continue
-					var nimg: Image = _surf_imgs[ni] as Image
-					if nimg == null:
-						continue
-					var masked_all: Array = _masked_edges_for(nkey, nimg, ts, fade)
-					var masked: Image = masked_all[d] as Image
-					var ntw: int = nimg.get_width()
-					var nth: int = nimg.get_height()
-					img.blend_rect(masked, Rect2i(gx % ntw, gy % nth, ts, ts), dst)
-				for d in range(4):
-					var nx: int = x + corner_dx[d]
-					var ny: int = y + corner_dy[d]
-					if nx < 0 or ny < 0 or nx >= map_width or ny >= map_height:
-						continue
-					var ni: int = ny * map_width + nx
-					var nkey: String = _surf_keys[ni]
-					if nkey == own_key or nkey.begins_with("rock") or nkey.begins_with("flat"):
-						continue
-					var nimg: Image = _surf_imgs[ni] as Image
-					if nimg == null:
-						continue
-					var masked_all: Array = _masked_edges_for(nkey, nimg, ts, fade)
-					var masked: Image = masked_all[4 + d] as Image
-					var ntw: int = nimg.get_width()
-					var nth: int = nimg.get_height()
-					img.blend_rect(masked, Rect2i(gx % ntw, gy % nth, ts, ts), dst)
+					var edge := SURFACE_EDGE_TOP if side == 0 else SURFACE_EDGE_BOTTOM
+					_blend_surface(img, ni, edge, world, dst, ts, fade)
+					_blend_surface(img, ni + left, 4 + side * 2, world, dst, ts, fade)
+					_blend_surface(img, ni + right, 5 + side * 2, world, dst, ts, fade)
 	return ImageTexture.create_from_image(img)
+
+func _blend_surface(img: Image, index: int, mask: int, world: Vector2i, dst: Vector2i, ts: int, fade: int) -> void:
+	var source: Image = _surf_imgs[index]
+	if source == null:
+		return
+	var masks := _masked_edges_for(_surf_keys[index], source, ts, fade)
+	var origin := Vector2i(world.x % source.get_width(), world.y % source.get_height())
+	img.blend_rect(masks[mask], Rect2i(origin, Vector2i(ts, ts)), dst)
 
 func _evict_chunks_if_needed(visible_rect: Rect2i = Rect2i()) -> void:
 	while _chunks.size() > chunk_cache_limit and not _chunk_order.is_empty():

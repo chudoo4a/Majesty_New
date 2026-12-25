@@ -5,7 +5,7 @@ signal layout_changed
 
 const FIELD := Rect2(0, 78, 1280, 548)
 const TAB_WIDTH := 36
-const GOLD := Color("ffdb87")
+const UI = preload("res://scripts/ui_style.gd")
 var bodies := {}
 var tabs := {}
 var folded: Array[String] = []
@@ -21,17 +21,18 @@ func register(id: String, title: String, body: Control) -> void:
 	var left := body.position.x < FIELD.get_center().x
 	var header := Button.new()
 	header.name = "Collapse"
-	header.flat = true
+	header.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	header.add_theme_stylebox_override("pressed", UI.box(UI.INK))
 	header.focus_mode = Control.FOCUS_NONE
 	header.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	header.tooltip_text = "Свернуть · " + title
 	header.text = "‹" if left else "›"
 	header.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	header.position = Vector2(10, 2)
-	header.size = Vector2(body.size.x - 24, 25)
-	header.add_theme_font_size_override("font_size", 18)
-	header.add_theme_color_override("font_color", GOLD)
-	header.add_theme_stylebox_override("hover", _style(Color("edc26b25"), Color.TRANSPARENT))
+	header.position = Vector2(6, 3)
+	header.size = Vector2(body.size.x - 18, 25)
+	header.add_theme_font_size_override("font_size", 20)
+	header.add_theme_color_override("font_color", UI.MINT)
+	header.add_theme_stylebox_override("hover", UI.box(UI.RAISED))
 	header.pressed.connect(toggle.bind(id))
 	body.add_child(header)
 
@@ -42,13 +43,13 @@ func register(id: String, title: String, body: Control) -> void:
 	tab.focus_mode = Control.FOCUS_NONE
 	tab.tooltip_text = "Развернуть · " + title
 	tab.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	tab.add_theme_stylebox_override("normal", _style(Color("302419"), Color("a58040")))
-	tab.add_theme_stylebox_override("hover", _style(Color("513821"), GOLD))
-	tab.add_theme_stylebox_override("pressed", _style(Color("201810"), GOLD))
+	tab.add_theme_stylebox_override("normal", UI.panel())
+	tab.add_theme_stylebox_override("hover", UI.box(UI.RAISED, UI.MINT))
+	tab.add_theme_stylebox_override("pressed", UI.box(UI.INK, UI.GOLD))
 	var label := Label.new()
 	label.text = title
 	label.add_theme_font_size_override("font_size", 14)
-	label.add_theme_color_override("font_color", GOLD)
+	label.add_theme_color_override("font_color", UI.TEXT)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -60,14 +61,6 @@ func register(id: String, title: String, body: Control) -> void:
 	tab.hide()
 	add_child(tab)
 	tabs[id] = tab
-
-func _style(fill: Color, border: Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = border
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(5)
-	return style
 
 func toggle(id: String) -> void:
 	if overview:

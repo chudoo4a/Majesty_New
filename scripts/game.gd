@@ -6,9 +6,10 @@ const Mission = preload("res://scripts/mission.gd")
 const Atlas = preload("res://scripts/atlas_map.gd")
 const ROAD = preload("res://assets/ui/backgrounds/menu_road_art.png")
 const CAMP = preload("res://assets/ui/backgrounds/menu_camp_art.png")
-const GOLD := Color("f7cf82")
-const CREAM := Color("fff3d4")
-const INK := Color("142823")
+const UI = preload("res://scripts/ui_style.gd")
+const GOLD := UI.GOLD
+const CREAM := UI.TEXT
+const INK := UI.INK
 const VIEW := Vector2(1280,720)
 
 var run: Journey
@@ -61,11 +62,14 @@ func _page(image: Texture2D, dim: float) -> void:
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	art.size = VIEW
 	page.add_child(art)
-	_plate(Rect2(0,0,1280,720), Color(0.03,0.09,0.08,dim))
+	var shade := ColorRect.new()
+	shade.color = Color(UI.INK, dim)
+	shade.size = VIEW
+	page.add_child(shade)
 
-func _plate(rect: Rect2, color: Color) -> void:
-	var plate := ColorRect.new()
-	plate.color = color
+func _plate(rect: Rect2) -> void:
+	var plate := Panel.new()
+	plate.add_theme_stylebox_override("panel", UI.panel())
 	plate.position = rect.position
 	plate.size = rect.size
 	page.add_child(plate)
@@ -86,20 +90,7 @@ func _button(text: String, x: int, y: int, width: int, callback: Callable, prima
 	btn.position = Vector2(x,y)
 	btn.size = Vector2(width,45)
 	btn.text = text
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.add_theme_font_size_override("font_size",17)
-	for state in ["normal","hover","pressed","focus"]:
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color("efc074") if primary else Color("23443a")
-		if state == "focus":
-			style.bg_color = Color.TRANSPARENT
-		elif state != "normal":
-			style.bg_color = style.bg_color.lightened(0.17)
-		style.border_color = GOLD if state != "normal" else Color("99845c")
-		style.set_border_width_all(2 if state == "focus" else 1)
-		style.set_corner_radius_all(6)
-		btn.add_theme_stylebox_override(state,style)
-		btn.add_theme_color_override("font_" + ("color" if state == "normal" else state + "_color"),INK if primary else CREAM)
+	UI.button(btn, 17, primary)
 	btn.pressed.connect(callback)
 	page.add_child(btn)
 	return btn
@@ -117,9 +108,10 @@ func _menu() -> void:
 	_drop_world()
 	run = null
 	_page(ROAD,0.18)
-	_plate(Rect2(48,42,500,636),Color("10241ff5"))
-	_label("Король гоблинов",83,78,445,36,GOLD)
-	_label("Выберите поход или сыграйте одну карту.",84,146,435,18)
+	_plate(Rect2(48,42,500,636))
+	_label("КОРОЛЬ ГОБЛИНОВ",84,73,426,14,UI.MINT)
+	_label("Выбор похода",82,94,440,37)
+
 	var saved := Journey.new(101, Journey.BELL)
 	if pending != null:
 		_label("Поход только в памяти. При выходе из игры прогресс пропадёт.",84,196,426,16)
@@ -130,14 +122,19 @@ func _menu() -> void:
 		return
 	if saved.restore(save_path):
 		var text := "Продолжить" if saved.current() != 7 else "Эпилог"
-		_button(text + "   /   " + saved.story.title,84,204,426,_continue.bind(saved),true)
-		_label("Новый поход заменит сохранение при выходе на первую карту.",84,265,430,15)
+		_button(text + "   /   " + saved.story.title,84,185,426,_continue.bind(saved),true)
+		_label("Новый поход заменит сохранение при выходе на первую карту.",84,259,430,15,UI.MUTED)
 	else:
-		_label("Начните новый поход. Между вылазками путь сохраняется автоматически.",84,210,423,18)
+		_label("Начните новый поход. Между вылазками путь сохраняется автоматически.",84,197,423,18,UI.MUTED)
 	_label("Сид мира",84,342,148,18,GOLD)
 	seed_edit = LineEdit.new()
 	seed_edit.text = "101"
 	seed_edit.max_length = 10
+	seed_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	seed_edit.add_theme_stylebox_override("normal", UI.box(INK, UI.EDGE))
+	seed_edit.add_theme_stylebox_override("focus", UI.box(Color.TRANSPARENT, UI.MINT))
+	seed_edit.add_theme_color_override("font_color", CREAM)
+	seed_edit.add_theme_color_override("caret_color", UI.MINT)
 	seed_edit.position = Vector2(210,331)
 	seed_edit.size = Vector2(175,44)
 	page.add_child(seed_edit)
@@ -145,7 +142,7 @@ func _menu() -> void:
 	_button(Journey.STORIES[Journey.BELL].title,84,398,426,_new.bind(Journey.BELL),true)
 	_button(Journey.STORIES[Journey.FEAST].title,84,456,426,_new.bind(Journey.FEAST))
 	_button("Одиночная карта",84,552,426,_launch)
-	_label("Esc   Привал и выход в меню",84,621,427,16,GOLD)
+	_label("Esc во время игры открывает привал",84,621,427,15,UI.MUTED)
 
 func _new(arc: String) -> void:
 	if not seed_edit.text.is_valid_int() or int(seed_edit.text) < 1 or int(seed_edit.text) > 2147483647:
@@ -188,14 +185,14 @@ func _atlas() -> void:
 	atlas.run = run
 	atlas.chosen.connect(_select_route)
 	page.add_child(atlas)
-	_plate(Rect2(958,150,302,460),INK)
+	_plate(Rect2(958,150,302,460))
 	_label("ПЕРЕХОД %d / 4" % (run.history.size() + 1),974,163,266,15,GOLD)
 	for i in range(run.choices().size()):
 		var option: int = run.choices()[i]
 		var button := _button(run.nodes[option].title,974,194+50*i,269,_select_route.bind(option))
 		button.toggle_mode = true
 		var active := button.get_theme_stylebox("pressed").duplicate() as StyleBoxFlat
-		active.bg_color = Color("efc074")
+		active.bg_color = GOLD
 		for state in ["pressed","hover_pressed"]:
 			button.add_theme_stylebox_override(state, active)
 			button.add_theme_color_override("font_" + state + "_color", INK)
@@ -257,7 +254,7 @@ func _retry_save() -> void:
 
 func _epilogue() -> void:
 	_page(CAMP,0.35)
-	_plate(Rect2(220,85,840,550),Color("10241ff5"))
+	_plate(Rect2(220,85,840,550))
 	_label("ЭПИЛОГ    /    " + run.story.title,262,127,760,28,GOLD)
 	_label(run.ending(),262,198,740,22)
 	for i in range(run.history.size()):
@@ -274,7 +271,7 @@ func _warn_save() -> void:
 func _pause(lost := false) -> void:
 	world.process_mode = Node.PROCESS_MODE_DISABLED
 	_page(CAMP,0.47)
-	_plate(Rect2(340,128,600,464),Color("10241ff5"))
+	_plate(Rect2(340,128,600,464))
 	_label("Король погиб" if lost else "Привал",380,165,520,34,GOLD)
 	if run != null:
 		_label("При повторе или загрузке вы вернётесь к началу этой вылазки. Дорога уже выбрана.",380,238,510,18)
