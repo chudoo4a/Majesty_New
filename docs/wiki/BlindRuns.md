@@ -44,7 +44,7 @@ Godot_v4.8-stable_win64_console.exe --headless --fixed-fps 60 --path C:\Goblin-k
 Доступные действия:
 - `set_target` — ПКМ-цель носилкам (абсолютные мировые координаты);
 - `clear_target` — снять цель;
-- `place` — `food`, `gold`, `drum`, `whip`, `explore`, `bounty` (по координатам);
+- `place` — `food`, `gold`, `drum`, `collection_flag` (алиас `whip`), `explore`, `bounty` (по координатам);
 - `hire` — `peon`, `carrier`, `warrior`, `gatherer`, `archer`, `drummer` (у короля или в `x,y`);
 - `rally` — двойной клик по королю (ускорение носильщиков);
 - `wait` — пропустить ход;
