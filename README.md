@@ -130,8 +130,12 @@ tests/sim_stats.gd            — headless-симуляция, вывод [SIM_J
 tests/blind_playthrough.gd    — интерактивный слепой прогон через файлы obs.json/cmd.json
 tests/blind_batch.gd          — серия слепых прогонов по N сидам, [BLIND_BATCH_JSON]
 tools/sim_dashboard/          — локальный веб-дашборд (Python stdlib + SQLite + vanilla JS)
-docs/wiki/BlindRuns.md        — протокол слепых прогонов и метрики
-docs/wiki/DesignProposals.md  — разбор аналитика: баланс, таланты, policy tree, монстры
+docs/wiki/BlindRuns.md        — протокол слепых прогонов, гарантии воспроизводимости и метрики
+docs/wiki/DesignProposals.md  — исторический журнал предложений аналитика и внедрённого
+docs/wiki/Decisions.md        — журнал принятых решений и причин
+docs/wiki/Experiments.md      — сопоставимые A/B и серии прогонов
+docs/wiki/Roadmap.md          — актуальное состояние и следующий этап (архитектура)
+docs/wiki/Architecture.md     — файлы, поток данных и границы модулей
 docs/wiki/                    — исходники вики проекта
 art/references/<id>/          — входящие референсы персонажей (сырьё, не загружается игрой)
 art/generated/<id>/           — сырые AI-генерации и промежуточная нарезка
