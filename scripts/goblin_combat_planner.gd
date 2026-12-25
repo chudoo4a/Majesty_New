@@ -159,6 +159,16 @@ static func best_attack_plan(g: Variant, defend_king: bool) -> Dictionary:
 			if g._is_enemy_returning(e):
 				continue
 		candidates.append(e)
+	if candidates.is_empty():
+		return best
+	var allies: Array = []
+	if g.world.has_method("get_goblins"):
+		for ally: Variant in g.world.get_goblins():
+			if allies.size() >= g.MAX_ALLY_COUNT:
+				break
+			if g._ally_ready(ally) and ally.global_position.distance_to(g_pos) <= g.ALLY_JOIN_RADIUS:
+				allies.append(ally)
+	var ally_count := allies.size()
 	for e: Variant in candidates:
 		if not is_instance_valid(e): continue
 		if g._unreachable_stimuli.has(int(e.get_instance_id())): continue
@@ -176,15 +186,8 @@ static func best_attack_plan(g: Variant, defend_king: bool) -> Dictionary:
 				enemy_power += power(g, other, g)
 		# allies
 		var ally_power: float = power(g, g, e)
-		var ally_count: int = 0
-		if g.world.has_method("get_goblins"):
-			for ally: Variant in g.world.get_goblins():
-				if ally_count >= g.MAX_ALLY_COUNT: break
-				if not g._ally_ready(ally): continue
-				if ally.global_position.distance_to(g_pos) > g.ALLY_JOIN_RADIUS:
-					continue
-				ally_power += power(g, ally, e)
-				ally_count += 1
+		for ally: Variant in allies:
+			ally_power += power(g, ally, e)
 		var ratio: float = ally_power / maxf(enemy_power, 1.0)
 		if ratio < required and not defend_king:
 			# remember closest rejected candidate for diagnostics

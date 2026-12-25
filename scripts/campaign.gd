@@ -3,6 +3,7 @@ extends RefCounted
 ## Чистые функции без зависимости от сцены — main.gd только оркестрирует.
 
 
+const MAX_LEADERS := 2
 const LEADER_NONE := ""
 const LEADER_ACTIVE := "leader"
 const LEADER_DEMOTED := "demoted"

@@ -14,6 +14,9 @@ signal map_generated
 @export var smooth_steps: int = 4
 @export var border_thickness: int = 2
 @export var map_seed: int = 0
+const Profile = preload("res://scripts/map_profile.gd")
+var profile: Profile
+var crossing := Vector2i(-1, -1)
 
 var grid: Array = [] # 2D: 0 = floor, 1 = wall
 var biome_grid: Array = [] # 2D: String biome id
@@ -220,6 +223,7 @@ const BIOME_CARRY_MULT := {
 func generate() -> void:
 	if map_seed == 0:
 		map_seed = randi()
+	crossing = Vector2i(-1,-1)
 	_map_tex = null
 	route_cells.clear()
 	route_world = PackedVector2Array()
@@ -244,6 +248,11 @@ func generate() -> void:
 		path = astar.get_id_path(start_cell, finish_cell)
 		generation_report["repairs"] = int(generation_report.get("repairs", 0)) + 1
 	_finalize_generation_report(not path.is_empty())
+	if profile != null:
+		var valid := profile.accepts(start_cell, finish_cell, map_width, route_regions, crossing)
+		if profile.require_crossing:
+			valid = valid and crossing in ford_cells and not astar.get_id_path(start_cell, crossing).is_empty()
+		generation_report["profile_valid"] = valid and not path.is_empty()
 	_pick_biome_texture_set()
 	queue_redraw()
 	map_generated.emit()
@@ -293,10 +302,32 @@ func _generate_main_map() -> void:
 	_clear_around(start_cell, 5)
 	_clear_around(finish_cell, 4)
 	_generate_ridges(rng)
+
 	_clear_around(start_cell, 5)
 	_clear_around(finish_cell, 4)
 	_apply_region_biomes()
 	_reserve_initial_sites()
+	if crossing.x >= 0:
+		reserve_site("crossing", crossing, 3)
+
+func _choose_campaign_route(rng: RandomNumberGenerator, margin: int) -> void:
+	# Порталы у противоположных краёв. Оцениваем клетки, а не центры Вороного.
+	var left_y := rng.randi_range(margin, map_height - margin - 1)
+	var right_y := rng.randi_range(margin, map_height - margin - 1)
+	start_cell = Vector2i(margin, left_y)
+	var origin := get_region_at_cell(start_cell)
+	var best := -INF
+	for x in range(map_width - margin - 1, margin + ceili(map_width * 0.5) - 1, -1):
+		for y in range(margin, map_height - margin):
+			if get_region_at_cell(Vector2i(x,y)) == origin:
+				continue
+			var score := -float(absi(y - right_y))
+			if score > best:
+				best = score
+				finish_cell = Vector2i(x,y)
+		if best > -INF:
+			break
+	route_regions = _region_path(origin, get_region_at_cell(finish_cell))
 
 func _build_biome_regions(rng: RandomNumberGenerator) -> void:
 	var area: int = map_width * map_height
@@ -410,6 +441,9 @@ func _choose_route_regions(rng: RandomNumberGenerator) -> void:
 	var band_y: int = maxi(2, int(float(map_height) * 0.18))
 	var p_start: Vector2 = Vector2(ix0, iy0)
 	var p_finish: Vector2 = Vector2(ix1, iy1)
+	if profile != null:
+		_choose_campaign_route(rng, ix0)
+		return
 	if rng.randf() < 0.35:
 		# Верх → низ, x в центральной части.
 		var mid_x0: int = maxi(ix0, int(float(map_width) * 0.26))
@@ -511,6 +545,18 @@ func _pick_region_cell_near(region_id: int, target: Vector2, ix0: int, iy0: int,
 
 func _assign_region_biomes(rng: RandomNumberGenerator) -> void:
 	var n_reg: int = regions.size()
+	if profile != null:
+		# Сохраняем по одному региону остальных биомов для ресурсов и поселений.
+		var spare: Array[int] = []
+		for i in range(n_reg):
+			regions[i]["biome"] = profile.biome
+			if not route_regions.has(i):
+				spare.append(i)
+		spare.append_array(route_regions)
+		for other in ["meadow", "dark_forest", "rocky_ridge", "bog"]:
+			if other != profile.biome and not spare.is_empty():
+				regions[spare.pop_front()]["biome"] = other
+		return
 	var assigned: Array = []
 	assigned.resize(n_reg)
 	for i in range(n_reg):
@@ -592,20 +638,27 @@ func _generate_river(rng: RandomNumberGenerator) -> void:
 		return
 	# Река пересекает тракт в одной точке (будущий брод) и уходит к двум краям карты.
 	var t: float = rng.randf_range(0.35, 0.65)
-	var crossing: Vector2 = _route_point_at(t)
+	var river_center: Vector2 = _route_point_at(t)
+	if profile != null and profile.require_crossing:
+		var mid_x := (start_cell.x + finish_cell.x) / 2
+		for cell in route_cells:
+			if cell.x == mid_x:
+				crossing = cell
+				river_center = grid_to_world(cell) + Vector2.ONE * tile_size * 0.5
+				break
 	var tangent: Vector2 = _route_tangent_at(t)
 	var across: Vector2 = Vector2(-tangent.y, tangent.x)
-	var edge_a_cell: Vector2i = _ray_to_border_cell(crossing, across)
-	var edge_b_cell: Vector2i = _ray_to_border_cell(crossing, -across)
+	var edge_a_cell: Vector2i = _ray_to_border_cell(river_center, across)
+	var edge_b_cell: Vector2i = _ray_to_border_cell(river_center, -across)
 	if edge_a_cell == edge_b_cell:
 		return
 	var wa: Vector2 = grid_to_world(edge_a_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
 	var wb: Vector2 = grid_to_world(edge_b_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
-	var mid1: Vector2 = wa.lerp(crossing, 0.5) + tangent * rng.randf_range(-110.0, 110.0)
-	var mid2: Vector2 = crossing.lerp(wb, 0.5) + tangent * rng.randf_range(-110.0, 110.0)
+	var mid1: Vector2 = wa.lerp(river_center, 0.5) + tangent * rng.randf_range(-110.0, 110.0)
+	var mid2: Vector2 = river_center.lerp(wb, 0.5) + tangent * rng.randf_range(-110.0, 110.0)
 	var mid1_c: Vector2i = _clamp_map_cell(world_to_grid(mid1), 4)
 	var mid2_c: Vector2i = _clamp_map_cell(world_to_grid(mid2), 4)
-	var pts: Array[Vector2] = [Vector2(edge_a_cell), Vector2(mid1_c), Vector2(world_to_grid(crossing)), Vector2(mid2_c), Vector2(edge_b_cell)]
+	var pts: Array[Vector2] = [Vector2(edge_a_cell), Vector2(mid1_c), Vector2(world_to_grid(river_center)), Vector2(mid2_c), Vector2(edge_b_cell)]
 	var smooth: Array[Vector2] = pts.duplicate()
 	for _it in range(2):
 		var nxt: Array[Vector2] = []
@@ -617,6 +670,9 @@ func _generate_river(rng: RandomNumberGenerator) -> void:
 			nxt.append(a.lerp(b, 0.75))
 		nxt.append(smooth[smooth.size() - 1])
 		smooth = nxt
+	if crossing.x >= 0:
+		# Сглаживание русла не должно сдвинуть его с обязательного брода.
+		smooth[smooth.size() / 2] = Vector2(crossing)
 	var line_cells: Array[Vector2i] = []
 	var prev_c: Vector2i = Vector2i(roundi(smooth[0].x), roundi(smooth[0].y))
 	for i in range(1, smooth.size()):

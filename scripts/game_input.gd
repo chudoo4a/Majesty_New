@@ -14,6 +14,11 @@ func setup(main_ref) -> void:
 	main = main_ref
 	camera = Camera2D.new()
 	camera.name = "Camera"
+	if main.mission != null:
+		camera.limit_left = 0
+		camera.limit_top = 0
+		camera.limit_right = main.map_width * main.tile_size
+		camera.limit_bottom = main.map_height * main.tile_size
 	main.add_child(camera)
 
 func center_on_king() -> void:
@@ -40,11 +45,11 @@ func set_fullscreen(enabled: bool) -> void:
 	if enabled:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 		if main != null:
-			main._show_note("Полноэкранный режим (Esc — выйти)")
+			main._show_note("Полноэкранный режим (F11 — выйти)")
 	else:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 		if main != null:
-			main._show_note("Оконный режим (Esc)")
+			main._show_note("Оконный режим")
 
 func exit_fullscreen() -> void:
 	if is_fullscreen():
@@ -61,6 +66,13 @@ func handle_camera_pan(delta: float) -> void:
 	if Input.is_key_pressed(KEY_D) or Input.is_action_pressed("ui_right"): dir.x += 1
 	if dir != Vector2.ZERO:
 		camera.global_position += dir.normalized() * speed * delta
+	if main.mission != null:
+		var bounds := Vector2(camera.limit_right, camera.limit_bottom)
+		var viewport := camera.get_viewport_rect().size
+		var minimum := maxf(viewport.x / bounds.x, viewport.y / bounds.y)
+		camera.zoom = Vector2.ONE * maxf(camera.zoom.x, minimum)
+		var half := viewport / (2.0 * camera.zoom.x)
+		camera.global_position = camera.global_position.clamp(half, bounds - half)
 
 func handle_unhandled_input(event: InputEvent) -> void:
 	if main == null or camera == null:

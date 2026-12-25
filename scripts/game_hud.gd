@@ -43,6 +43,8 @@ var goblin_info_label: Label = null
 var status_label: Label = null
 var lair_mode_label: Label = null
 var revive_panel: PanelContainer = null
+var revive_info := Label.new()
+var revive_empty := Label.new()
 var revive_list: VBoxContainer = null
 var upgrades_panel: PanelContainer = null
 var upgrades_list: VBoxContainer = null
@@ -633,6 +635,13 @@ func _build_revive_panel() -> void:
 	revive_list = VBoxContainer.new()
 	revive_list.add_theme_constant_override("separation", 4)
 	v.add_child(revive_list)
+	revive_info.add_theme_font_size_override("font_size", 12)
+	revive_info.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
+	revive_list.add_child(revive_info)
+	revive_empty.add_theme_font_size_override("font_size", 12)
+	revive_empty.add_theme_color_override("font_color", COL_MUTED)
+	revive_empty.text = "Пока никто не погиб."
+	revive_list.add_child(revive_empty)
 	refresh_revive_ui()
 
 func _build_status_panel() -> void:
@@ -1004,28 +1013,23 @@ func _goblin_type_ru(t: int) -> String:
 func refresh_revive_ui() -> void:
 	if main == null or revive_list == null:
 		return
-	for c in revive_list.get_children():
-		c.queue_free()
 	var alive_n: int = main.get_goblins().size()
 	var live_leaders: int = main._live_leaders_count()
-	var info := Label.new()
-	info.text = "Отряд: %d/%d | Казна: %dg | Лидеры: %d/%d" % [alive_n, main.MAX_GOBLINS, main.gold, live_leaders, main.MAX_LEADERS]
-	info.add_theme_font_size_override("font_size", 12)
-	info.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
-	revive_list.add_child(info)
-	if main.fallen_goblins.is_empty():
-		var empty := Label.new()
-		empty.text = "Пока никто не погиб."
-		empty.add_theme_font_size_override("font_size", 12)
-		empty.add_theme_color_override("font_color", COL_MUTED)
-		revive_list.add_child(empty)
-		return
-	for i in range(main.fallen_goblins.size()):
-		var idx: int = i
+	revive_info.text = "Отряд: %d/%d | Казна: %dg | Лидеры: %d/%d" % [alive_n, main.MAX_GOBLINS, main.gold, live_leaders, main.MAX_LEADERS]
+	var count: int = main.fallen_goblins.size()
+	revive_empty.visible = count == 0
+	# Первые два элемента — сведения об отряде и сообщение о пустом списке.
+	while revive_list.get_child_count() > count + 2:
+		var removed := revive_list.get_child(-1)
+		revive_list.remove_child(removed)
+		removed.queue_free()
+	for i in range(count):
+		if revive_list.get_child_count() == i + 2:
+			_add_revive_row(i)
+		var row := revive_list.get_child(i + 2)
+		var label := row.get_child(0) as Label
+		var btn := row.get_child(1) as Button
 		var snap: Dictionary = main.fallen_goblins[i]
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		revive_list.add_child(row)
 		var lvl: int = int(snap.get("level", 1))
 		var tal_src: Variant = snap.get("talents", [])
 		var tal_n: int = (tal_src as Array).size() if tal_src is Array else 0
@@ -1036,24 +1040,29 @@ func refresh_revive_ui() -> void:
 			leader_tag = " ★лидер (оживёт без статуса: лимит лидеров %d/%d)" % [live_leaders, main.MAX_LEADERS]
 		elif leader_status == CampaignScript.LEADER_ACTIVE:
 			leader_tag = " ★лидер"
-		var label := Label.new()
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		label.custom_minimum_size = Vector2(0, 26)
-		label.add_theme_font_size_override("font_size", 11)
-		label.add_theme_color_override("font_color", COL_CREAM)
 		label.text = "%s — %s, ур.%d, талантов: %d, кошелёк: %dg%s | Оживить: %dg" % [
 			str(snap.get("name", "?")), _goblin_type_ru(int(snap.get("type", 0))), lvl, tal_n,
 			int(snap.get("personal_gold", 0)), leader_tag, cost
 		]
-		row.add_child(label)
-		var btn := Button.new()
-		btn.text = "Оживить"
-		btn.custom_minimum_size = Vector2(84, 30)
-		_style_compact_button(btn, 11)
 		btn.disabled = main.gold < cost or alive_n >= main.MAX_GOBLINS or not main.is_sim_active()
-		btn.pressed.connect(func(): main.revive_goblin(idx))
-		row.add_child(btn)
+
+func _add_revive_row(index: int) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	revive_list.add_child(row)
+	var label := Label.new()
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size = Vector2(0, 26)
+	label.add_theme_font_size_override("font_size", 11)
+	label.add_theme_color_override("font_color", COL_CREAM)
+	row.add_child(label)
+	var btn := Button.new()
+	btn.text = "Оживить"
+	btn.custom_minimum_size = Vector2(84, 30)
+	_style_compact_button(btn, 11)
+	btn.pressed.connect(main.revive_goblin.bind(index))
+	row.add_child(btn)
 
 func _ru_action(a: String) -> String:
 	return {
