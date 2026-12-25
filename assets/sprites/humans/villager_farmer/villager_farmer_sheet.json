@@ -1,0 +1,32 @@
+{
+  "id": "villager_farmer",
+  "role_group": "villager",
+  "source": "art/concepts/Картиночки/38e321fb-ae60-4249-bb2d-3f7273a59b18.png",
+  "grid": [
+    4,
+    4
+  ],
+  "cell": [
+    128,
+    128
+  ],
+  "columns": [
+    "frame_0",
+    "frame_1",
+    "frame_2",
+    "frame_3"
+  ],
+  "rows": [
+    "idle",
+    "move",
+    "work",
+    "hurt_rest"
+  ],
+  "fps": {
+    "idle": 4.0,
+    "move": 8.0,
+    "action": 8.0,
+    "hurt": 6.0
+  },
+  "pivot": "bottom-center"
+}

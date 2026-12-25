@@ -1,0 +1,192 @@
+{
+  "schema": 1,
+  "source_dir": "art/concepts/Картиночки",
+  "generated_by": "tools/art/extract_kartinochki_art.py",
+  "characters": {
+    "royal_guard_swordsman": {
+      "source": "art/concepts/Картиночки/cde4ca0a-9cf7-4043-b685-8ca9d38eb66d.png",
+      "sheet": "assets/sprites/humans/royal_guard_swordsman/royal_guard_swordsman_sheet.png",
+      "meta": "assets/sprites/humans/royal_guard_swordsman/royal_guard_swordsman_sheet.json",
+      "preview": "assets/sprites/humans/royal_guard_swordsman/royal_guard_swordsman_preview.png",
+      "role_group": "royal_guard",
+      "rows": [
+        "idle",
+        "move",
+        "attack",
+        "hurt_death"
+      ]
+    },
+    "royal_guard_captain": {
+      "source": "art/concepts/Картиночки/78fa448c-f0c7-45ce-bfe4-9b2602cecaa2.png",
+      "sheet": "assets/sprites/humans/royal_guard_captain/royal_guard_captain_sheet.png",
+      "meta": "assets/sprites/humans/royal_guard_captain/royal_guard_captain_sheet.json",
+      "preview": "assets/sprites/humans/royal_guard_captain/royal_guard_captain_preview.png",
+      "role_group": "royal_guard",
+      "rows": [
+        "idle",
+        "move",
+        "attack",
+        "hurt_death"
+      ]
+    },
+    "royal_guard_crossbowman": {
+      "source": "art/concepts/Картиночки/a348fb71-2b1d-4709-919a-0692e126c886.png",
+      "sheet": "assets/sprites/humans/royal_guard_crossbowman/royal_guard_crossbowman_sheet.png",
+      "meta": "assets/sprites/humans/royal_guard_crossbowman/royal_guard_crossbowman_sheet.json",
+      "preview": "assets/sprites/humans/royal_guard_crossbowman/royal_guard_crossbowman_preview.png",
+      "role_group": "royal_guard",
+      "rows": [
+        "idle",
+        "move",
+        "shoot",
+        "hurt_death"
+      ]
+    },
+    "royal_guard_standard_bearer": {
+      "source": "art/concepts/Картиночки/1860876e-3c0f-4fac-a51a-b06d755db79c.png",
+      "sheet": "assets/sprites/humans/royal_guard_standard_bearer/royal_guard_standard_bearer_sheet.png",
+      "meta": "assets/sprites/humans/royal_guard_standard_bearer/royal_guard_standard_bearer_sheet.json",
+      "preview": "assets/sprites/humans/royal_guard_standard_bearer/royal_guard_standard_bearer_preview.png",
+      "role_group": "royal_guard",
+      "rows": [
+        "idle",
+        "move",
+        "attack",
+        "hurt_death"
+      ]
+    },
+    "villager_farmer": {
+      "source": "art/concepts/Картиночки/38e321fb-ae60-4249-bb2d-3f7273a59b18.png",
+      "sheet": "assets/sprites/humans/villager_farmer/villager_farmer_sheet.png",
+      "meta": "assets/sprites/humans/villager_farmer/villager_farmer_sheet.json",
+      "preview": "assets/sprites/humans/villager_farmer/villager_farmer_preview.png",
+      "role_group": "villager",
+      "rows": [
+        "idle",
+        "move",
+        "work",
+        "hurt_rest"
+      ]
+    },
+    "villager_woman": {
+      "source": "art/concepts/Картиночки/0b09975d-2f55-4032-ad7a-0ac8cb379488.png",
+      "sheet": "assets/sprites/humans/villager_woman/villager_woman_sheet.png",
+      "meta": "assets/sprites/humans/villager_woman/villager_woman_sheet.json",
+      "preview": "assets/sprites/humans/villager_woman/villager_woman_preview.png",
+      "role_group": "villager",
+      "rows": [
+        "idle",
+        "move",
+        "work",
+        "hurt_down"
+      ]
+    },
+    "villager_elder": {
+      "source": "art/concepts/Картиночки/ea5707fb-c31e-4aab-bc44-426af53cc7c3.png",
+      "sheet": "assets/sprites/humans/villager_elder/villager_elder_sheet.png",
+      "meta": "assets/sprites/humans/villager_elder/villager_elder_sheet.json",
+      "preview": "assets/sprites/humans/villager_elder/villager_elder_preview.png",
+      "role_group": "villager",
+      "rows": [
+        "idle",
+        "move",
+        "staff_run",
+        "hurt_down"
+      ]
+    }
+  },
+  "villages": {
+    "village_simple": {
+      "source": "art/concepts/Картиночки/4572bf10-d7a0-4b1f-b5f6-e4fd2af1b5af.png",
+      "file": "assets/textures/villages/village_simple.png",
+      "description": "Простая деревня (целая)"
+    },
+    "village_rich": {
+      "source": "art/concepts/Картиночки/d72628f0-b250-419e-8266-42d821697a47.png",
+      "file": "assets/textures/villages/village_rich.png",
+      "description": "Богатая придорожная деревня (целая)"
+    },
+    "village_forest": {
+      "source": "art/concepts/Картиночки/f8f3a498-6c82-4cb0-bf08-9d7a077b216f.png",
+      "file": "assets/textures/villages/village_forest.png",
+      "description": "Лесная заимка (целая)"
+    },
+    "village_simple_destroyed": {
+      "source": "art/concepts/Картиночки/b0648e73-a103-4d79-8e6d-e47f294d23db.png",
+      "file": "assets/textures/villages/village_simple_destroyed.png",
+      "description": "Разрушенная простая деревня"
+    },
+    "village_rich_destroyed": {
+      "source": "art/concepts/Картиночки/88762011-2a05-46be-bb7b-71960327b4b8.png",
+      "file": "assets/textures/villages/village_rich_destroyed.png",
+      "description": "Разрушенная богатая деревня"
+    },
+    "village_forest_destroyed": {
+      "source": "art/concepts/Картиночки/ca8bcef0-567a-4e54-a57a-fd3710d99804.png",
+      "file": "assets/textures/villages/village_forest_destroyed.png",
+      "description": "Разрушенная лесная заимка"
+    }
+  },
+  "items": {
+    "gold_pile": {
+      "source": "art/concepts/Картиночки/1252599c-b64f-434a-8340-1111524af0fe.png",
+      "file": "assets/textures/items/gold_pile.png",
+      "description": "Горка золота с мешком"
+    },
+    "gold_coin": {
+      "source": "art/concepts/Картиночки/7a1c1f2a-9428-4dce-abb1-98cb981fbb2a.png",
+      "file": "assets/textures/items/gold_coin.png",
+      "description": "Золотая монета с короной (приманка G)"
+    },
+    "drum": {
+      "source": "art/concepts/Картиночки/1cf74188-d66e-453e-ba8b-d5ab73ab158b.png",
+      "file": "assets/textures/items/drum.png",
+      "description": "Боевой барабан (DRUM)"
+    },
+    "meat": {
+      "source": "art/concepts/Картиночки/3cbc40bf-321d-4ad7-99cd-a25fe24c556a.png",
+      "file": "assets/textures/items/meat.png",
+      "description": "Мясо на косточке"
+    },
+    "ration": {
+      "source": "art/concepts/Картиночки/c035d1f4-c5fd-4924-b157-84303f5654c0.png",
+      "file": "assets/textures/items/ration.png",
+      "description": "Походный паёк (H)"
+    },
+    "wild_herb": {
+      "source": "art/concepts/Картиночки/66b0db4b-3e31-4289-b8d3-cbd7e683d2be.png",
+      "file": "assets/textures/items/wild_herb.png",
+      "description": "Болотные травы"
+    },
+    "wild_mushroom": {
+      "source": "art/concepts/Картиночки/8f03dab4-995b-4ad7-8258-f58f4800386b.png",
+      "file": "assets/textures/items/wild_mushroom.png",
+      "description": "Лесные грибы"
+    },
+    "stone": {
+      "source": "art/concepts/Картиночки/760df994-d99f-44a5-98bf-b918b5f82ff4.png",
+      "file": "assets/textures/items/stone.png",
+      "description": "Камни (STONE)"
+    },
+    "bounty": {
+      "source": "art/concepts/Картиночки/440bb87a-d415-42ef-8a8b-b94bfbf76f75.png",
+      "file": "assets/textures/items/bounty.png",
+      "description": "Награда-звезда с печатью (враг)"
+    },
+    "bounty_lair": {
+      "source": "art/concepts/Картиночки/bef66fa9-5cc3-4125-8704-aa84cb640292.png",
+      "file": "assets/textures/items/bounty_lair.png",
+      "description": "Награда-звезда в кольце (логово)"
+    },
+    "explore_flag": {
+      "source": "art/concepts/Картиночки/9858d55a-8fb3-4789-9984-ace57df66c88.png",
+      "file": "assets/textures/items/explore_flag.png",
+      "description": "Синий флаг разведки (E)"
+    },
+    "village_raid": {
+      "source": "art/concepts/Картиночки/5d836ee3-ff19-469a-a6ec-b9f75aca0265.png",
+      "file": "assets/textures/items/village_raid.png",
+      "description": "Красный мешок — метка грабежа"
+    }
+  }
+}

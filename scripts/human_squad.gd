@@ -120,6 +120,7 @@ func tick(delta: float) -> void:
 	# После победы/поражения мир замирает: отряд не двигается, не бьёт и не получает урон.
 	if world != null and world.has_method("is_sim_active") and not bool(world.is_sim_active()):
 		return
+	var pos_before: Vector2 = global_position
 	_cleanup_units()
 	if state == SquadState.WITHDRAWING:
 		withdraw_timeout -= delta
@@ -127,7 +128,7 @@ func tick(delta: float) -> void:
 		if arrived or _path_unreachable or withdraw_timeout <= 0.0:
 			_finish_and_free()
 			return
-		_tick_units(delta, null)
+		_tick_units(delta, null, global_position.distance_to(pos_before) > 0.05)
 		return
 	_update_combat_target()
 	if state == SquadState.SEARCHING:
@@ -147,7 +148,7 @@ func tick(delta: float) -> void:
 		if camp_time_left <= 0.0:
 			_end_expedition("withdrew")
 			return
-	_tick_units(delta, combat_target)
+	_tick_units(delta, combat_target, global_position.distance_to(pos_before) > 0.05)
 
 func _handle_unreachable_goal() -> void:
 	# Цель недостижима: не засчитываем прибытие, помечаем сигналом и идём к следующей.
@@ -176,10 +177,12 @@ func _alive_count() -> int:
 			n += 1
 	return n
 
-func _tick_units(delta: float, target) -> void:
+func _tick_units(delta: float, target, squad_moving: bool = false) -> void:
 	var valid_target: Variant = target if (target != null and is_instance_valid(target)) else null
 	for u: Variant in units:
 		if is_instance_valid(u) and bool(u.alive):
+			if u.has_method("set_squad_moving"):
+				u.set_squad_moving(squad_moving)
 			u.tick(delta, valid_target)
 
 func _set_goal(pos: Vector2) -> void:

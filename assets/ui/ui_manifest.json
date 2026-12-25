@@ -270,13 +270,13 @@
     }
   },
   "source_sha256_16": {
-    "ingame_variant_a.png": "7cc5ba36c2593676",
-    "ingame_variant_b.png": "7359610aaf4c5f74",
+    "ingame_variant_a.png": "db8a0bab595217d8",
+    "ingame_variant_b.png": "bcbe8ec535e95b8f",
     "ingame_variant_c.png": "50a8d1d3cb828869",
-    "ingame_variant_d.png": "59291088c5a6910a",
+    "ingame_variant_d.png": "88e5ee6a3d0b1011",
     "menu_variant_a.png": "8c88b9f543c89d95",
     "menu_variant_b.png": "19765eadd5740793",
-    "menu_variant_c.png": "3860c6bbd4d23504",
+    "menu_variant_c.png": "1a7a52db324530c9",
     "menu_variant_d.png": "c74cf6b33167aa58"
   }
 }

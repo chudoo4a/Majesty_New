@@ -1,0 +1,32 @@
+{
+  "id": "villager_elder",
+  "role_group": "villager",
+  "source": "art/concepts/Картиночки/ea5707fb-c31e-4aab-bc44-426af53cc7c3.png",
+  "grid": [
+    4,
+    4
+  ],
+  "cell": [
+    128,
+    128
+  ],
+  "columns": [
+    "frame_0",
+    "frame_1",
+    "frame_2",
+    "frame_3"
+  ],
+  "rows": [
+    "idle",
+    "move",
+    "staff_run",
+    "hurt_down"
+  ],
+  "fps": {
+    "idle": 4.0,
+    "move": 8.0,
+    "action": 8.0,
+    "hurt": 6.0
+  },
+  "pivot": "bottom-center"
+}

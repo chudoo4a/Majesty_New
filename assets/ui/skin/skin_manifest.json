@@ -1,0 +1,230 @@
+{
+  "schema": 1,
+  "source": "art/concepts/ui_menu/ingame_variant_b.png",
+  "source_sha256_16": "bcbe8ec535e95b8f",
+  "generated_by": "tools/art/extract_hud_b_skin.py",
+  "skin_name": "ingame_variant_b",
+  "game_element": "Игровой HUD, вариант B — «Военный планшет»",
+  "preview": "preview.png",
+  "in_game_preview": "live_preview.png",
+  "panel": {
+    "file": "panel.png",
+    "size": [
+      84,
+      84
+    ],
+    "nine_slice_margin": 28,
+    "usage": "фон панелей, топ-бара, тултипов"
+  },
+  "buttons": {
+    "button": {
+      "file": "button.png",
+      "size": [
+        72,
+        72
+      ],
+      "nine_slice_margin": 24
+    },
+    "button_hover": {
+      "file": "button_hover.png",
+      "size": [
+        72,
+        72
+      ],
+      "nine_slice_margin": 24
+    },
+    "button_pressed": {
+      "file": "button_pressed.png",
+      "size": [
+        72,
+        72
+      ],
+      "nine_slice_margin": 24
+    },
+    "button_disabled": {
+      "file": "button_disabled.png",
+      "size": [
+        72,
+        72
+      ],
+      "nine_slice_margin": 24
+    }
+  },
+  "bars": {
+    "bar_bg": {
+      "file": "bar_bg.png",
+      "size": [
+        24,
+        16
+      ],
+      "usage": "фон полос HP/мотивации/носильщиков/злости"
+    },
+    "bar_green": {
+      "file": "bar_green.png",
+      "size": [
+        16,
+        16
+      ],
+      "usage": "заполнение HP"
+    },
+    "bar_gold": {
+      "file": "bar_gold.png",
+      "size": [
+        16,
+        16
+      ],
+      "usage": "заполнение мотивации и носильщиков"
+    },
+    "bar_anger": {
+      "file": "bar_anger.png",
+      "size": [
+        256,
+        16
+      ],
+      "usage": "градиент шкалы злости людей (зелёный→жёлтый→красный)"
+    }
+  },
+  "top_icons": {
+    "res_coin": {
+      "file": "res_coin.png",
+      "size": [
+        32,
+        32
+      ],
+      "source_box": [
+        160,
+        54,
+        44,
+        42
+      ]
+    },
+    "res_carriers": {
+      "file": "res_carriers.png",
+      "size": [
+        32,
+        32
+      ],
+      "source_box": [
+        393,
+        56,
+        38,
+        30
+      ]
+    },
+    "res_king": {
+      "file": "res_king.png",
+      "size": [
+        32,
+        32
+      ],
+      "source_box": [
+        725,
+        54,
+        38,
+        42
+      ]
+    },
+    "res_motivation": {
+      "file": "res_motivation.png",
+      "size": [
+        32,
+        32
+      ],
+      "source_box": [
+        1051,
+        54,
+        36,
+        40
+      ]
+    },
+    "res_pressure": {
+      "file": "res_pressure.png",
+      "size": [
+        32,
+        32
+      ],
+      "source_box": [
+        1375,
+        54,
+        36,
+        38
+      ]
+    }
+  },
+  "portraits": {
+    "portrait_king": {
+      "file": "portrait_king.png",
+      "size": [
+        112,
+        112
+      ],
+      "source": "топ-бар B (портрет короля в рамке)"
+    },
+    "portrait_peon": {
+      "file": "portrait_peon.png",
+      "size": [
+        76,
+        76
+      ],
+      "source": "инспектор B (портрет пеона в рамке)"
+    }
+  },
+  "units": {
+    "unit_peon": {
+      "file": "units/unit_peon.png",
+      "size": [
+        96,
+        96
+      ],
+      "source": "AI-кадр idle_0 соответствующего класса гоблинов"
+    },
+    "unit_carrier": {
+      "file": "units/unit_carrier.png",
+      "size": [
+        96,
+        96
+      ],
+      "source": "AI-кадр idle_0 соответствующего класса гоблинов"
+    },
+    "unit_warrior": {
+      "file": "units/unit_warrior.png",
+      "size": [
+        96,
+        96
+      ],
+      "source": "AI-кадр idle_0 соответствующего класса гоблинов"
+    },
+    "unit_gatherer": {
+      "file": "units/unit_gatherer.png",
+      "size": [
+        96,
+        96
+      ],
+      "source": "AI-кадр idle_0 соответствующего класса гоблинов"
+    },
+    "unit_archer": {
+      "file": "units/unit_archer.png",
+      "size": [
+        96,
+        96
+      ],
+      "source": "AI-кадр idle_0 соответствующего класса гоблинов"
+    },
+    "unit_drummer": {
+      "file": "units/unit_drummer.png",
+      "size": [
+        96,
+        96
+      ],
+      "source": "AI-кадр idle_0 соответствующего класса гоблинов"
+    }
+  },
+  "parchment": {
+    "file": "parchment.png",
+    "size": [
+      64,
+      64
+    ],
+    "usage": "фон ленты событий"
+  }
+}

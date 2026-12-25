@@ -66,11 +66,10 @@ func start(world) -> void:
 func _build_panel(world) -> void:
 	var panel := PanelContainer.new()
 	world.hud.add_child(panel)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	panel.offset_right = -12
-	panel.offset_bottom = -12
+	panel.offset_bottom = -100
 	var box := VBoxContainer.new()
 	panel.add_child(box)
 	caption = Label.new()

@@ -6,6 +6,14 @@ class_name HumanSoldier
 
 enum Role { SPEARMAN, CROSSBOWMAN, CAPTAIN, STANDARD }
 
+const ART_CELL := 128.0
+const ART_SHEETS := {
+	"spearman": preload("res://assets/sprites/humans/royal_guard_swordsman/royal_guard_swordsman_sheet.png"),
+	"captain": preload("res://assets/sprites/humans/royal_guard_captain/royal_guard_captain_sheet.png"),
+	"crossbowman": preload("res://assets/sprites/humans/royal_guard_crossbowman/royal_guard_crossbowman_sheet.png"),
+	"standard": preload("res://assets/sprites/humans/royal_guard_standard_bearer/royal_guard_standard_bearer_sheet.png"),
+}
+
 var role: int = Role.SPEARMAN
 var role_key: String = "spearman"
 var squad: Node = null
@@ -26,10 +34,23 @@ var formation_offset: Vector2 = Vector2.ZERO
 var _attack_cd: float = 0.0
 var _bob_t: float = 0.0
 var _facing: Vector2 = Vector2(0, 1)
+var _art_tex: Texture2D = null
+var _anim_t: float = 0.0
+var _moving: bool = false
+var _squad_moving: bool = false
+var _attack_anim_t: float = 0.0
+
+func set_squad_moving(moving: bool) -> void:
+	_squad_moving = moving
 
 func setup(squad_ref: Node, role_name: String, unit_level: int, offset: Vector2) -> void:
 	squad = squad_ref
 	role_key = role_name
+	_art_tex = ART_SHEETS.get(role_name, ART_SHEETS["spearman"]) as Texture2D
+	_anim_t = 0.0
+	_moving = false
+	_squad_moving = false
+	_attack_anim_t = 0.0
 	level = maxi(1, unit_level)
 	formation_offset = offset
 	position = offset
@@ -64,6 +85,9 @@ func tick(delta: float, target) -> void:
 	if not alive or delta <= 0.0:
 		return
 	_bob_t += delta
+	_anim_t += delta
+	_attack_anim_t = maxf(0.0, _attack_anim_t - delta)
+	_moving = false
 	_attack_cd = maxf(0.0, _attack_cd - delta)
 	var target_valid: bool = target != null and is_instance_valid(target) and (not ("alive" in target) or bool(target.alive))
 	if target_valid and squad != null and is_instance_valid(squad):
@@ -72,18 +96,22 @@ func tick(delta: float, target) -> void:
 		if dist <= attack_range + 2.0:
 			if _attack_cd <= 0.0:
 				_attack_cd = attack_cooldown
+				_attack_anim_t = 0.28
 				if target.has_method("take_damage"):
 					var dmg: int = attack_damage
 					if squad.has_method("compute_damage"):
 						dmg = int(squad.compute_damage(self))
 					_facing = (target_pos - global_position).normalized()
 					target.take_damage(dmg, self)
+			queue_redraw()
 			return
 		_move_toward_local((squad as Node2D).to_local(target_pos), delta)
+		queue_redraw()
 		return
 	# Нет цели — возвращаемся в строй.
 	if position.distance_to(formation_offset) > 2.0:
 		_move_toward_local(formation_offset, delta)
+	queue_redraw()
 
 func _move_toward_local(dest: Vector2, delta: float) -> void:
 	var to: Vector2 = dest - position
@@ -93,6 +121,7 @@ func _move_toward_local(dest: Vector2, delta: float) -> void:
 	var step: float = minf(d, move_speed * delta)
 	_facing = to / d
 	position += _facing * step
+	_moving = true
 
 func take_damage(amount: int, attacker: Node = null) -> void:
 	if not alive:
@@ -121,6 +150,8 @@ func _die(attacker: Node = null) -> void:
 
 func _draw() -> void:
 	if not alive:
+		return
+	if _draw_art():
 		return
 	var bob: float = sin(_bob_t * 5.0) * 0.7
 	# Тень
@@ -167,3 +198,44 @@ func _draw() -> void:
 		var r: float = clampf(float(hp) / float(maxi(1, max_hp)), 0.0, 1.0)
 		draw_rect(Rect2(-w * 0.5, -48.0, w, 3.0), Color(0.08, 0.07, 0.06, 0.85))
 		draw_rect(Rect2(-w * 0.5, -48.0, w * r, 3.0), Color(0.95, 0.40, 0.30, 0.95))
+
+func _draw_art() -> bool:
+	if _art_tex == null:
+		return false
+	var row: int = 0
+	var col: int = 0
+	var bob_y: float = 0.0
+	var phase: float = float(get_index()) * 0.21
+	if _attack_anim_t > 0.0:
+		row = 2
+		col = clampi(int((0.28 - _attack_anim_t) / 0.28 * 4.0), 0, 3)
+	elif _moving or _squad_moving:
+		row = 1
+		col = int(_anim_t * 9.0 + phase) % 4
+	else:
+		# В покое — один кадр + лёгкое дыхание (без медленного перелистывания поз).
+		row = 0
+		col = 0
+		bob_y = sin(_anim_t * 2.8 + phase) * 0.7
+	var sz: float = 66.0 if role_key == "standard" else 58.0
+	var top_y: float = 7.0 - sz
+	# Тень под ногами.
+	var sh := PackedVector2Array()
+	for i in range(12):
+		var a: float = TAU * float(i) / 12.0
+		sh.append(Vector2(0, 6) + Vector2(cos(a) * 12.0, sin(a) * 5.0))
+	draw_colored_polygon(sh, Color(0, 0, 0, 0.24))
+	var src := Rect2(col * ART_CELL, row * ART_CELL, ART_CELL, ART_CELL)
+	var flip: bool = _facing.x < -0.15
+	if flip:
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1.0, 1.0))
+	draw_texture_rect_region(_art_tex, Rect2(-sz * 0.5, top_y + bob_y, sz, sz), src)
+	if flip:
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if hp < max_hp:
+		var w: float = 26.0
+		var r: float = clampf(float(hp) / float(maxi(1, max_hp)), 0.0, 1.0)
+		var by: float = top_y - 4.0
+		draw_rect(Rect2(-w * 0.5, by, w, 3.0), Color(0.08, 0.07, 0.06, 0.85))
+		draw_rect(Rect2(-w * 0.5, by, w * r, 3.0), Color(0.95, 0.40, 0.30, 0.95))
+	return true

@@ -1,0 +1,32 @@
+{
+  "id": "villager_woman",
+  "role_group": "villager",
+  "source": "art/concepts/Картиночки/0b09975d-2f55-4032-ad7a-0ac8cb379488.png",
+  "grid": [
+    4,
+    4
+  ],
+  "cell": [
+    128,
+    128
+  ],
+  "columns": [
+    "frame_0",
+    "frame_1",
+    "frame_2",
+    "frame_3"
+  ],
+  "rows": [
+    "idle",
+    "move",
+    "work",
+    "hurt_down"
+  ],
+  "fps": {
+    "idle": 4.0,
+    "move": 8.0,
+    "action": 8.0,
+    "hurt": 6.0
+  },
+  "pivot": "bottom-center"
+}

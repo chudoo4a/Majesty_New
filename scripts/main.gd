@@ -1056,14 +1056,11 @@ func _find_village_near_point(world_pos: Vector2, radius: float = 80.0) -> Node:
 	return best
 
 func _update_villages(delta: float) -> void:
-	_village_accum += delta
-	if _village_accum < 0.1:
-		return
-	var dt: float = _village_accum
+	# Жители двигаются и анимируются каждый кадр (раньше было 10 Гц — выглядело как торможение).
 	_village_accum = 0.0
 	for v: Variant in get_villages():
 		if is_instance_valid(v) and v.has_method("tick"):
-			v.tick(dt)
+			v.tick(delta)
 
 func add_human_anger(amount: int, reason: String = "") -> void:
 	if amount == 0:
@@ -2151,6 +2148,7 @@ func _spawn_biome_resources() -> void:
 			s.amount = 1
 			s.is_loot = true
 			s.food_kind = "wild"
+			s.source_type = "mushroom"
 			s.world = self
 			s.name = "ResFood_%d" % _stim_id_seq; _stim_id_seq += 1
 			add_child(s); stimuli.append(s)
@@ -2166,6 +2164,7 @@ func _spawn_biome_resources() -> void:
 			s.amount = 1
 			s.is_loot = true
 			s.food_kind = "wild"
+			s.source_type = "herb"
 			s.world = self
 			s.name = "ResHerb_%d" % _stim_id_seq; _stim_id_seq += 1
 			add_child(s); stimuli.append(s)

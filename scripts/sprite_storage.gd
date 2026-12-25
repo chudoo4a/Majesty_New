@@ -7,13 +7,14 @@ extends RefCounted
 ##   res://assets/sprites/<category>/<id>/<id>_sheet.json    — сетка, ряды, pivot
 ##   res://assets/sprites/<category>/<id>/<id>_preview.png   — подписанное превью
 ##
-## Категории: goblins (goblin_*), enemies (enemy_*), king (king).
+## Категории: goblins (goblin_*), enemies (enemy_*), king, humans (royal_guard_*/villager_*).
 
 const ROOT := "res://assets/sprites"
 const MANIFEST_PATH := ROOT + "/manifest.json"
 const CATEGORY_GOBLINS := "goblins"
 const CATEGORY_ENEMIES := "enemies"
 const CATEGORY_KING := "king"
+const CATEGORY_HUMANS := "humans"
 const CATEGORY_MISC := "misc"
 
 
@@ -24,6 +25,8 @@ static func category_for(char_id: String) -> String:
 		return CATEGORY_ENEMIES
 	if char_id == "king":
 		return CATEGORY_KING
+	if char_id.begins_with("royal_guard_") or char_id.begins_with("villager_"):
+		return CATEGORY_HUMANS
 	return CATEGORY_MISC
 
 

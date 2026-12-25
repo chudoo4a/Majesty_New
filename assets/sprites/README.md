@@ -16,13 +16,22 @@ assets/sprites/
 │       └── <id>_preview.png      # подписанное превью 2x для просмотра
 ├── enemies/                      # 6 типов врагов (id: enemy_*)
 │   └── <id>/...
-└── king/                         # король на носилках (id: king)
-    └── king/...
+├── king/                         # король на носилках (id: king)
+│   └── king/...
+└── humans/                       # люди: royal_guard_* и villager_* (4×4, клетка 128×128)
+    ├── preview.png               # общий превью 7 листов
+    ├── royal_guard_swordsman/
+    ├── royal_guard_captain/
+    ├── royal_guard_crossbowman/
+    ├── royal_guard_standard_bearer/
+    ├── villager_farmer/
+    ├── villager_woman/
+    └── villager_elder/
 ```
 
 Правила:
 - `id` — только `snake_case`, латиница, без пробелов; префикс задаёт категорию:
-  `goblin_*` → `goblins/`, `enemy_*` → `enemies/`, `king` → `king/`.
+  `goblin_*` → `goblins/`, `enemy_*` → `enemies/`, `king` → `king/`, `royal_guard_*` и `villager_*` → `humans/`.
 - Имя файла всегда начинается с `id`: `<id>_sheet.png`, `<id>_sheet.json`, `<id>_preview.png`.
 - Один персонаж = одна папка. Новые версии/варианты не кладём рядом с рабочим листом:
   сырьё и эксперименты идут в `art/generated/<id>/`, а в `assets/sprites/` попадает
@@ -51,6 +60,7 @@ assets/sprites/
 - Враги (`enemies/*`): 4×8, клетка 64×64 (у `enemy_brute` — 80×80), ряды
   `idle, move, run, attack, shot, sniff, flee, rest`.
 - Король (`king/king`): 4×4, клетка 64×64, ряды `idle, move, hurt, rest`.
+- Люди (`humans/*`): 4×4, клетка 128×128, 512×512 RGBA; столбцы — 4 кадра действия, ряды — `idle, move, action (attack/shoot/work/staff), hurt/death`; источник — `ai_kartinochki` (арты из `art/concepts/Картиночки`).
 - Pivot — bottom-center, фон прозрачный (RGBA).
 
 ## Как добавить/обновить персонажа

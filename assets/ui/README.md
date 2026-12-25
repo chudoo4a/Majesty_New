@@ -20,12 +20,24 @@ assets/ui/
 - `backgrounds/*.png` — RGB-пластины без UI-панелей и текста, их можно ставить фоном меню, а панель и логотип рисовать поверх.
 - Сырьё и концепты остаются в `art/concepts/ui_menu/` (untracked); сюда попадают только принятые обработанные ассеты.
 
+## Скин HUD B (`skin/`) — внедрён в игру
+
+`assets/ui/skin/` — элементы, вырезанные из `ingame_variant_b.png` («Военный планшет»), скрипт `tools/art/extract_hud_b_skin.py`:
+
+- `panel.png` (9-slice, margin 28) — панели; `button*.png` (4 состояния, 9-slice, margin 24) — кнопки;
+- `bar_bg.png`, `bar_green.png`, `bar_gold.png`, `bar_anger.png` — полосы; `parchment.png` — лента событий;
+- `res_*.png` — иконки ресурсов; `portrait_king.png`, `portrait_peon.png` — портреты из концепта; `units/unit_*.png` — портреты 6 классов;
+- `skin_manifest.json` — манифест скина; `preview.png` — контактный лист; `live_preview.png` — скриншот живого HUD B в игре.
+
+Сейчас `scripts/game_hud.gd` строит HUD именно по компоновке B: верхняя панель, левая колонка «Отряд/Цели/Поход/Карта», правая «Инспектор/События», нижние кнопки действий с анимированными иконками. Модули `hud_bar.gd`, `hud_route.gd`, `hud_minimap.gd` — preload-only. Подробности — `docs/wiki/UIAssets.md`.
+
 ## Обновление
 
 ```bash
 python3 tools/art/extract_ui_concepts.py   # из корня репозитория
+python3 tools/art/extract_hud_b_skin.py    # скин HUD B
 ```
 
-Скрипт пересобирает `icons/`, `anim/`, `backgrounds/`, `ui_manifest.json` и `preview.png`. После изменений — импорт Godot (`--headless --import`) и тесты (`tests/run_tests.gd`).
+Скрипты пересобирают `icons/`, `anim/`, `backgrounds/`, `skin/`, `ui_manifest.json`, `skin/skin_manifest.json` и `preview.png`. После изменений — импорт Godot (`--headless --import`) и тесты (`tests/run_tests.gd`).
 
 Полное описание и соответствие 8 концептов игровым элементам — `docs/wiki/UIAssets.md`.

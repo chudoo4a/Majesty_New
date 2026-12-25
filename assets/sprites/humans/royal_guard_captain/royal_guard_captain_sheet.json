@@ -1,0 +1,32 @@
+{
+  "id": "royal_guard_captain",
+  "role_group": "royal_guard",
+  "source": "art/concepts/Картиночки/78fa448c-f0c7-45ce-bfe4-9b2602cecaa2.png",
+  "grid": [
+    4,
+    4
+  ],
+  "cell": [
+    128,
+    128
+  ],
+  "columns": [
+    "frame_0",
+    "frame_1",
+    "frame_2",
+    "frame_3"
+  ],
+  "rows": [
+    "idle",
+    "move",
+    "attack",
+    "hurt_death"
+  ],
+  "fps": {
+    "idle": 4.0,
+    "move": 8.0,
+    "action": 8.0,
+    "hurt": 6.0
+  },
+  "pivot": "bottom-center"
+}

@@ -184,6 +184,7 @@ func _init() -> void:
 	_test_enemy_multipliers_survive_levelup()
 	_test_meat_drops_and_appetite()
 	_test_ui_assets_layout()
+	_test_kartinochki_assets()
 	print("[TEST] Done. passed=%d failed=%d" % [_passed, _failed])
 	if _failed > 0:
 		quit(1)
@@ -2511,6 +2512,11 @@ func _test_architecture_modules() -> void:
 	_assert(m_hud.goblin_info_label != null and m_hud.status_label != null, "hud: GameHud builds inspector and status panels")
 	_assert(m_hud.revive_panel != null and m_hud.upgrades_panel != null, "hud: GameHud builds revive and upgrades panels")
 	_assert(m_hud.lair_mode_label != null and m_hud.lair_mode_label.text.begins_with("Логова"), "hud: GameHud builds lair controls")
+	_assert(m_hud.hud._minimap != null and m_hud.hud._campaign_route != null, "hud B: minimap and campaign route controls built")
+	_assert(m_hud.hud._gold_label != null and m_hud.hud._anger_bar != null and m_hud.hud._insp_hp_bar != null, "hud B: top bar, anger bar and inspector bars built")
+	_assert(m_hud.hud._squad_count_labels.size() == 6 and m_hud.hud._action_cd_labels.size() == 6, "hud B: six squad tiles and six action buttons built")
+	_assert(m_hud.hud._action_icon_atlases.size() == 6, "hud B: action icons use 8-frame animation strips")
+	_assert(m_hud.hud._event_labels.size() == 3, "hud B: events parchment has three lines")
 	_assert(m_hud.hud._ru_action("carry") == "Идёт к носилкам", "hud: Russian action labels")
 	_assert(m_hud.hud._ru_reason("villager_interrupt") == "жители помешали", "hud: Russian reason labels")
 	m_hud.human_anger = 75
@@ -2720,14 +2726,17 @@ func _test_sprite_storage_layout() -> void:
 	_assert(SpriteStorage.category_for("goblin_peon") == "goblins", "goblin category")
 	_assert(SpriteStorage.category_for("enemy_rat") == "enemies", "enemy category")
 	_assert(SpriteStorage.category_for("king") == "king", "king category")
+	_assert(SpriteStorage.category_for("royal_guard_captain") == "humans", "human royal guard category")
+	_assert(SpriteStorage.category_for("villager_farmer") == "humans", "human villager category")
 	_assert(SpriteStorage.sheet_path("goblin_peon") == "res://assets/sprites/goblins/goblin_peon/goblin_peon_sheet.png", "goblin sheet path layout")
 	_assert(SpriteStorage.meta_path("enemy_rat") == "res://assets/sprites/enemies/enemy_rat/enemy_rat_sheet.json", "enemy meta path layout")
 	_assert(SpriteStorage.preview_path("king") == "res://assets/sprites/king/king/king_preview.png", "king preview path layout")
+	_assert(SpriteStorage.sheet_path("royal_guard_swordsman") == "res://assets/sprites/humans/royal_guard_swordsman/royal_guard_swordsman_sheet.png", "human sheet path layout")
 	var manifest: Dictionary = SpriteStorage.load_manifest()
 	_assert(not manifest.is_empty(), "sprite manifest loads")
 	var entries: Dictionary = manifest.get("characters", {})
-	_assert(entries.size() == 13, "manifest lists all 13 characters")
-	for cid: String in ["goblin_peon", "goblin_carrier", "goblin_warrior", "goblin_gatherer", "goblin_archer", "goblin_drummer", "enemy_rat", "enemy_archer", "enemy_brute", "enemy_wild_boar", "enemy_forest_spider", "enemy_road_raider", "king"]:
+	_assert(entries.size() == 20, "manifest lists all 20 characters")
+	for cid: String in ["goblin_peon", "goblin_carrier", "goblin_warrior", "goblin_gatherer", "goblin_archer", "goblin_drummer", "enemy_rat", "enemy_archer", "enemy_brute", "enemy_wild_boar", "enemy_forest_spider", "enemy_road_raider", "king", "royal_guard_swordsman", "royal_guard_captain", "royal_guard_crossbowman", "royal_guard_standard_bearer", "villager_farmer", "villager_woman", "villager_elder"]:
 		var ok: bool = entries.has(cid)
 		_assert(ok, "manifest entry: " + cid)
 		if not ok:
@@ -2743,7 +2752,7 @@ func _test_sprite_storage_layout() -> void:
 		_assert(ResourceLoader.exists(SpriteStorage.sheet_path(cid)), "storage path matches manifest: " + cid)
 
 func _test_all_scripts_load() -> void:
-	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd", "game_input.gd", "goblin_brain.gd", "goblin_progression.gd", "goblin_combat_planner.gd", "meat_drops.gd"]:
+	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd", "game_input.gd", "goblin_brain.gd", "goblin_progression.gd", "goblin_combat_planner.gd", "meat_drops.gd", "hud_bar.gd", "hud_route.gd", "hud_minimap.gd"]:
 		var sc: Variant = load("res://scripts/" + f)
 		_assert(sc != null, "script loads: " + f)
 
@@ -3082,3 +3091,95 @@ func _test_ui_assets_layout() -> void:
 		_assert(bool(bg.get("path", "") != "") and FileAccess.file_exists(bp), "ui assets: background plate exists: " + bg_name)
 	var concepts: Dictionary = parsed.get("concepts", {})
 	_assert(concepts.size() == 8 and concepts.has("menu_variant_a.png") and concepts.has("ingame_variant_b.png"), "ui assets: all 8 source concepts mapped")
+	var skin_manifest_path := "res://assets/ui/skin/skin_manifest.json"
+	_assert(FileAccess.file_exists(skin_manifest_path), "ui skin B: manifest exists")
+	var skin_parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(skin_manifest_path))
+	_assert(skin_parsed is Dictionary and (skin_parsed as Dictionary).get("skin_name", "") == "ingame_variant_b", "ui skin B: manifest references ingame_variant_b")
+	if skin_parsed is Dictionary:
+		var sp: Dictionary = skin_parsed
+		for f: String in ["panel.png", "button.png", "button_hover.png", "button_pressed.png", "button_disabled.png", "bar_bg.png", "bar_green.png", "bar_gold.png", "bar_anger.png", "parchment.png", "portrait_king.png", "res_coin.png", "units/unit_peon.png", "units/unit_drummer.png"]:
+			_assert(FileAccess.file_exists("res://assets/ui/skin/" + f), "ui skin B: file exists: " + f)
+		_assert((sp.get("buttons", {}) as Dictionary).size() == 4 and (sp.get("units", {}) as Dictionary).size() == 6, "ui skin B: button states and six unit portraits in manifest")
+
+func _test_kartinochki_assets() -> void:
+	var manifest_path := "res://assets/kartinochki_manifest.json"
+	_assert(FileAccess.file_exists(manifest_path), "kartinochki: manifest exists")
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(manifest_path))
+	_assert(parsed is Dictionary, "kartinochki: manifest valid JSON")
+	if not (parsed is Dictionary):
+		return
+	var m: Dictionary = parsed
+	var chars: Dictionary = m.get("characters", {})
+	var villages: Dictionary = m.get("villages", {})
+	var items: Dictionary = m.get("items", {})
+	_assert(chars.size() == 7 and villages.size() == 6 and items.size() == 12, "kartinochki: 7 characters + 6 villages + 12 items")
+	for cid: String in chars.keys():
+		var c: Dictionary = chars[cid]
+		var sheet_path: String = "res://" + str(c.get("sheet", ""))
+		var tex: Texture2D = load(sheet_path) as Texture2D
+		_assert(tex != null and tex.get_width() == 512 and tex.get_height() == 512, "kartinochki: character sheet 512×512: " + cid)
+		_assert(FileAccess.file_exists("res://" + str(c.get("meta", ""))) and FileAccess.file_exists("res://" + str(c.get("preview", ""))), "kartinochki: meta and preview exist: " + cid)
+	for vid: String in villages.keys():
+		var v: Dictionary = villages[vid]
+		var vt: Texture2D = load("res://" + str(v.get("file", ""))) as Texture2D
+		_assert(vt != null and vt.get_width() == 384 and vt.get_height() == 384, "kartinochki: village texture 384×384: " + vid)
+	for iid: String in items.keys():
+		var it: Dictionary = items[iid]
+		var itex: Texture2D = load("res://" + str(it.get("file", ""))) as Texture2D
+		_assert(itex != null and itex.get_width() == 128 and itex.get_height() == 128, "kartinochki: item texture 128×128: " + iid)
+
+	# Привязка новых артов к игровым классам.
+	var HS = load("res://scripts/human_soldier.gd")
+	for role_key: String in ["spearman", "captain", "crossbowman", "standard"]:
+		var soldier = HS.new()
+		soldier.setup(null, role_key, 2, Vector2.ZERO)
+		_assert(soldier._art_tex != null, "kartinochki: human soldier art wired: " + role_key)
+		soldier.free()
+	var Vill = load("res://scripts/villager.gd")
+	var empty_pts: Array[Vector2] = []
+	var vf = Vill.new(); vf.setup(null, "peasant", Vector2.ZERO, empty_pts, 0)
+	var vw = Vill.new(); vw.setup(null, "peasant", Vector2.ZERO, empty_pts, 1)
+	var ve = Vill.new(); ve.setup(null, "elder", Vector2.ZERO, empty_pts, 0)
+	_assert(vf._art_key == "farmer" and vf._art_tex != null, "kartinochki: villager farmer art wired")
+	_assert(vw._art_key == "woman" and vw._art_tex != null, "kartinochki: villager woman art wired for odd index")
+	_assert(ve._art_key == "elder" and ve._art_tex != null, "kartinochki: villager elder art wired")
+	vf.free(); vw.free(); ve.free()
+	var V = load("res://scripts/village.gd")
+	var vv = V.new()
+	vv.village_type = "meadow"; vv.is_rich = false
+	_assert(vv._village_art_tex(false) == load("res://assets/textures/villages/village_simple.png"), "kartinochki: simple village art selected")
+	_assert(vv._village_art_tex(true) == load("res://assets/textures/villages/village_simple_destroyed.png"), "kartinochki: destroyed simple village art selected")
+	vv.is_rich = true
+	_assert(vv._village_art_tex(false) == load("res://assets/textures/villages/village_rich.png"), "kartinochki: rich village art selected")
+	vv.village_type = "dark_forest"; vv.is_rich = false
+	_assert(vv._village_art_tex(false) == load("res://assets/textures/villages/village_forest.png"), "kartinochki: forest village art selected")
+	_assert(vv._village_art_tex(true) == load("res://assets/textures/villages/village_forest_destroyed.png"), "kartinochki: destroyed forest village art selected")
+	var tpl: Dictionary = vv._art_anchor_template()
+	_assert((tpl["barn"] as Vector2).x > 30.0 and (tpl["barn"] as Vector2).y < -20.0, "kartinochki: barn anchor is on the NE barn of the art")
+	_assert((tpl["houses"] as Array).size() == 6 and (tpl["gardens"] as Array).size() == 4, "kartinochki: anchor template has 6 house and 4 garden points")
+	_assert((tpl["well"] as Vector2).distance_to(Vector2.ZERO) < 40.0, "kartinochki: well anchor is near the art center")
+	_assert((tpl["gardens"] as Array)[0] is Vector2 and ((tpl["gardens"] as Array)[0] as Vector2).x < 0.0, "kartinochki: garden anchors are on the west/center beds")
+	vv.free()
+	var S = load("res://scripts/stimulus.gd")
+	var st = S.new()
+	st.stimulus_type = S.StimulusType.GOLD; st.is_lure = true
+	_assert(st._art_tex() == load("res://assets/textures/items/gold_coin.png"), "kartinochki: GOLD lure uses coin art")
+	st.is_lure = false
+	_assert(st._art_tex() == load("res://assets/textures/items/gold_pile.png"), "kartinochki: GOLD pile uses pile art")
+	st.stimulus_type = S.StimulusType.FOOD; st.food_kind = "meat"
+	_assert(st._art_tex() == load("res://assets/textures/items/meat.png"), "kartinochki: meat FOOD uses meat art")
+	st.food_kind = "ration"
+	_assert(st._art_tex() == load("res://assets/textures/items/ration.png"), "kartinochki: ration FOOD uses ration art")
+	st.food_kind = "wild"; st.source_type = "herb"
+	_assert(st._art_tex() == load("res://assets/textures/items/wild_herb.png"), "kartinochki: bog herb uses herb art")
+	st.source_type = "mushroom"
+	_assert(st._art_tex() == load("res://assets/textures/items/wild_mushroom.png"), "kartinochki: forest mushrooms use mushroom art")
+	st.stimulus_type = S.StimulusType.BOUNTY; st.target_lair = -1
+	_assert(st._art_tex() == load("res://assets/textures/items/bounty.png"), "kartinochki: BOUNTY enemy uses star art")
+	st.target_lair = 3
+	_assert(st._art_tex() == load("res://assets/textures/items/bounty_lair.png"), "kartinochki: BOUNTY lair uses ring art")
+	st.stimulus_type = S.StimulusType.EXPLORE
+	_assert(st._art_tex() == load("res://assets/textures/items/explore_flag.png"), "kartinochki: EXPLORE uses blue flag art")
+	st.stimulus_type = S.StimulusType.VILLAGE_RAID
+	_assert(st._art_tex() == load("res://assets/textures/items/village_raid.png"), "kartinochki: VILLAGE_RAID uses sack art")
+	st.free()

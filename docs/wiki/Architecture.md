@@ -36,13 +36,17 @@
 | `scripts/punitive_marker.gd` | Маркер подхода карателей у края карты |
 | `scripts/stimulus.gd` | Стимулы (еда/золото/камни/барабан/кнут) и маркеры наград: `paid_gold`, `is_lure`, захват и срок жизни |
 | `scripts/poi_marker.gd` | Вспомогательные маркеры интереса |
+| `scripts/game_hud.gd` | HUD в стиле `ingame_variant_b` («Военный планшет»): топ-бар, отряд/цели/поход/карта, инспектор, события, панель действий; модальные панели лазарета/улучшений |
+| `scripts/hud_bar.gd` | Полоса прогресса HUD: рамка, градиентная заливка, подпись; preload-only |
+| `scripts/hud_route.gd` | Линия похода «Старт — точки — Финиш» с маркером короля; preload-only |
+| `scripts/hud_minimap.gd` | Живая мини-карта: биомы, маршрут, логова, деревни, король и гоблины; preload-only |
 | `scripts/sprite_storage.gd` | Единая схема путей спрайтов и `manifest.json` |
 | `tests/run_tests.gd` | Автотесты механик и регрессий |
 | `tests/sim_stats.gd` | Headless-симуляция, `[SIM_JSON]` |
 | `tests/blind_playthrough.gd` | Интерактивный слепой прогон через `obs.json`/`cmd.json` (пауза сцены между командами) |
 | `tests/blind_batch.gd` | Серия слепых прогонов по сидам |
 | `tools/sim_dashboard/` | Сервер, SQLite-схема, `static/` |
-| `assets/sprites/`, `assets/textures/` | Спрайты персонажей/короля и тайлы мира |
+| `assets/sprites/`, `assets/textures/`, `assets/ui/` | Спрайты персонажей/короля/людей, тайлы мира, текстуры деревень/предметов, UI-скин и иконки |
 
 ## Поток данных
 
@@ -88,7 +92,8 @@ flowchart TD
 | `TelemetryLog` (`scripts/telemetry_log.gd`) | Журналы решений/событий, лимиты, обрезка, счётчики экспорта; `decision_log`/`world_event_log` — свойства-делегаты | Внедрено (шаг 2) |
 | `Campaign` (`scripts/campaign.gd`) | Цена оживления, снимки/подсчёт лидеров, правило лимита | Внедрено (шаг 3) |
 | `Navigation` (`scripts/navigation.gd`) | Шаг по пути, стартовый индекс, прибытие; используется гоблинами, врагами, королём и карателями | Внедрено (шаг 4) |
-| `GameHud` (`scripts/game_hud.gd`) | HUD, панели улучшений/лазарета, инспектор, русские подписи; `main` сохраняет свойства-делегаты | Внедрено (шаг 5) |
+| `GameHud` (`scripts/game_hud.gd`) | HUD в стиле `ingame_variant_b` (топ-бар, отряд/цели/поход/карта, инспектор, события, панель действий), панели улучшений/лазарета, инспектор, русские подписи; `main` сохраняет свойства-делегаты | Внедрено (шаг 5; скин B — отдельный шаг) |
+| `HudBar` / `HudRoute` / `HudMinimap` (`scripts/hud_bar.gd`, `hud_route.gd`, `hud_minimap.gd`) | Полосы, линия похода и мини-карта для HUD B; preload-only | Внедрено вместе со скином B |
 | `GameInput` (`scripts/game_input.gd`) | `_unhandled_input`, камера, колесо зума, полноэкранный режим; `main.camera` — свойство-делегат | Внедрено (шаг 6) |
 | `GoblinBrain` (`scripts/goblin_brain.gd`) | Гистерезис выбора, commit-окно needs-действий, policy-бонус; оценка кандидатов потребностей/ресурсов (`evaluate_needs`) и социальных действий (`evaluate_social`); свойства `_current_choice`/`_needs_commit_*` совместимы | Внедрено (шаг 7, расширено на шаге 10) |
 | `GoblinProgression` (`scripts/goblin_progression.gd`) | Чистые расчёты склонностей, потенциалов классов, кандидата становления, ветки специализации и ауры барабанщика; `goblin.gd` сохраняет методы-обёртки | Внедрено (шаг 8) |

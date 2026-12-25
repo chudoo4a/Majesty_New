@@ -1,0 +1,32 @@
+{
+  "id": "royal_guard_swordsman",
+  "role_group": "royal_guard",
+  "source": "art/concepts/Картиночки/cde4ca0a-9cf7-4043-b685-8ca9d38eb66d.png",
+  "grid": [
+    4,
+    4
+  ],
+  "cell": [
+    128,
+    128
+  ],
+  "columns": [
+    "frame_0",
+    "frame_1",
+    "frame_2",
+    "frame_3"
+  ],
+  "rows": [
+    "idle",
+    "move",
+    "attack",
+    "hurt_death"
+  ],
+  "fps": {
+    "idle": 4.0,
+    "move": 8.0,
+    "action": 8.0,
+    "hurt": 6.0
+  },
+  "pivot": "bottom-center"
+}

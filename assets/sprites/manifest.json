@@ -11,7 +11,8 @@
     "goblins",
     "enemies",
     "king",
-    "misc"
+    "misc",
+    "humans"
   ],
   "characters": {
     "enemy_archer": {
@@ -432,6 +433,216 @@
       ],
       "source": "ai",
       "style": "AI-generated cartoon (GoblinKing P0)"
+    },
+    "royal_guard_swordsman": {
+      "id": "royal_guard_swordsman",
+      "category": "humans",
+      "dir": "humans/royal_guard_swordsman",
+      "sheet": "humans/royal_guard_swordsman/royal_guard_swordsman_sheet.png",
+      "meta": "humans/royal_guard_swordsman/royal_guard_swordsman_sheet.json",
+      "preview": "humans/royal_guard_swordsman/royal_guard_swordsman_preview.png",
+      "grid": [
+        4,
+        4
+      ],
+      "cell": [
+        128,
+        128
+      ],
+      "columns": [
+        "frame_0",
+        "frame_1",
+        "frame_2",
+        "frame_3"
+      ],
+      "rows": [
+        "idle",
+        "move",
+        "attack",
+        "hurt_death"
+      ],
+      "source": "ai_kartinochki",
+      "style": "Kartinochki generated cartoon (4×4 sheet)"
+    },
+    "royal_guard_captain": {
+      "id": "royal_guard_captain",
+      "category": "humans",
+      "dir": "humans/royal_guard_captain",
+      "sheet": "humans/royal_guard_captain/royal_guard_captain_sheet.png",
+      "meta": "humans/royal_guard_captain/royal_guard_captain_sheet.json",
+      "preview": "humans/royal_guard_captain/royal_guard_captain_preview.png",
+      "grid": [
+        4,
+        4
+      ],
+      "cell": [
+        128,
+        128
+      ],
+      "columns": [
+        "frame_0",
+        "frame_1",
+        "frame_2",
+        "frame_3"
+      ],
+      "rows": [
+        "idle",
+        "move",
+        "attack",
+        "hurt_death"
+      ],
+      "source": "ai_kartinochki",
+      "style": "Kartinochki generated cartoon (4×4 sheet)"
+    },
+    "royal_guard_crossbowman": {
+      "id": "royal_guard_crossbowman",
+      "category": "humans",
+      "dir": "humans/royal_guard_crossbowman",
+      "sheet": "humans/royal_guard_crossbowman/royal_guard_crossbowman_sheet.png",
+      "meta": "humans/royal_guard_crossbowman/royal_guard_crossbowman_sheet.json",
+      "preview": "humans/royal_guard_crossbowman/royal_guard_crossbowman_preview.png",
+      "grid": [
+        4,
+        4
+      ],
+      "cell": [
+        128,
+        128
+      ],
+      "columns": [
+        "frame_0",
+        "frame_1",
+        "frame_2",
+        "frame_3"
+      ],
+      "rows": [
+        "idle",
+        "move",
+        "shoot",
+        "hurt_death"
+      ],
+      "source": "ai_kartinochki",
+      "style": "Kartinochki generated cartoon (4×4 sheet)"
+    },
+    "royal_guard_standard_bearer": {
+      "id": "royal_guard_standard_bearer",
+      "category": "humans",
+      "dir": "humans/royal_guard_standard_bearer",
+      "sheet": "humans/royal_guard_standard_bearer/royal_guard_standard_bearer_sheet.png",
+      "meta": "humans/royal_guard_standard_bearer/royal_guard_standard_bearer_sheet.json",
+      "preview": "humans/royal_guard_standard_bearer/royal_guard_standard_bearer_preview.png",
+      "grid": [
+        4,
+        4
+      ],
+      "cell": [
+        128,
+        128
+      ],
+      "columns": [
+        "frame_0",
+        "frame_1",
+        "frame_2",
+        "frame_3"
+      ],
+      "rows": [
+        "idle",
+        "move",
+        "attack",
+        "hurt_death"
+      ],
+      "source": "ai_kartinochki",
+      "style": "Kartinochki generated cartoon (4×4 sheet)"
+    },
+    "villager_farmer": {
+      "id": "villager_farmer",
+      "category": "humans",
+      "dir": "humans/villager_farmer",
+      "sheet": "humans/villager_farmer/villager_farmer_sheet.png",
+      "meta": "humans/villager_farmer/villager_farmer_sheet.json",
+      "preview": "humans/villager_farmer/villager_farmer_preview.png",
+      "grid": [
+        4,
+        4
+      ],
+      "cell": [
+        128,
+        128
+      ],
+      "columns": [
+        "frame_0",
+        "frame_1",
+        "frame_2",
+        "frame_3"
+      ],
+      "rows": [
+        "idle",
+        "move",
+        "work",
+        "hurt_rest"
+      ],
+      "source": "ai_kartinochki",
+      "style": "Kartinochki generated cartoon (4×4 sheet)"
+    },
+    "villager_woman": {
+      "id": "villager_woman",
+      "category": "humans",
+      "dir": "humans/villager_woman",
+      "sheet": "humans/villager_woman/villager_woman_sheet.png",
+      "meta": "humans/villager_woman/villager_woman_sheet.json",
+      "preview": "humans/villager_woman/villager_woman_preview.png",
+      "grid": [
+        4,
+        4
+      ],
+      "cell": [
+        128,
+        128
+      ],
+      "columns": [
+        "frame_0",
+        "frame_1",
+        "frame_2",
+        "frame_3"
+      ],
+      "rows": [
+        "idle",
+        "move",
+        "work",
+        "hurt_down"
+      ],
+      "source": "ai_kartinochki",
+      "style": "Kartinochki generated cartoon (4×4 sheet)"
+    },
+    "villager_elder": {
+      "id": "villager_elder",
+      "category": "humans",
+      "dir": "humans/villager_elder",
+      "sheet": "humans/villager_elder/villager_elder_sheet.png",
+      "meta": "humans/villager_elder/villager_elder_sheet.json",
+      "preview": "humans/villager_elder/villager_elder_preview.png",
+      "grid": [
+        4,
+        4
+      ],
+      "cell": [
+        128,
+        128
+      ],
+      "columns": [
+        "frame_0",
+        "frame_1",
+        "frame_2",
+        "frame_3"
+      ],
+      "rows": [
+        "idle",
+        "move",
+        "staff_run",
+        "hurt_down"
+      ],
+      "source": "ai_kartinochki",
+      "style": "Kartinochki generated cartoon (4×4 sheet)"
     }
   }
 }
