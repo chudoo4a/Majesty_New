@@ -129,6 +129,8 @@ func _init() -> void:
 	_test_sprite_storage_layout()
 	_test_goblin_warrior_ai_assets()
 	_test_goblin_peon_ai_assets()
+	_test_goblin_gatherer_and_carrier_ai_assets()
+	_test_surface_tile_blending()
 	_test_map_and_blind_tools()
 	_test_p0_balance_and_talents()
 	_test_policy_tree()
@@ -452,7 +454,7 @@ func _test_goblin_warrior_ai_assets() -> void:
 
 
 func _test_goblin_peon_ai_assets() -> void:
-	var anims: Array = ["idle", "walk", "attack", "rest"]
+	var anims: Array = ["idle", "walk", "carry", "rest"]
 	for anim: String in anims:
 		for i in range(4):
 			var path: String = "res://assets/sprites/goblin_peon_ai/frames/%s_%d.png" % [anim, i]
@@ -461,6 +463,7 @@ func _test_goblin_peon_ai_assets() -> void:
 			if tex is Texture2D:
 				_assert(tex.get_width() == 232 and tex.get_height() == 272, "peon AI frame size: %s_%d" % [anim, i])
 	_assert(FileAccess.file_exists("res://assets/sprites/goblin_peon_ai/goblin_peon_ai.json"), "peon AI metadata exists")
+	_assert(not ResourceLoader.exists("res://assets/sprites/goblin_peon_ai/frames/attack_0.png"), "old peon attack frames removed")
 	var g = load("res://scripts/goblin.gd").new()
 	g.goblin_type = g.GoblinType.PEON
 	_assert(g._load_ai_frames() == true, "peon AI frames load into goblin")
@@ -470,10 +473,83 @@ func _test_goblin_peon_ai_assets() -> void:
 	g.state = g.State.IDLE
 	_assert(g._warrior_ai_desired_anim(false, false) == "idle", "peon AI idle mapping")
 	_assert(g._warrior_ai_desired_anim(true, false) == "walk", "peon AI walk mapping")
-	_assert(g._warrior_ai_desired_anim(false, true) == "attack", "peon AI attack mapping")
+	g.state = g.State.CARRYING
+	_assert(g._warrior_ai_desired_anim(true, false) == "carry", "peon AI carry mapping")
+	g.state = g.State.ATTACKING
+	_assert(g._warrior_ai_desired_anim(false, true) == "idle", "peon AI attack falls back to idle")
 	g.state = g.State.HEALING
 	_assert(g._warrior_ai_desired_anim(false, false) == "rest", "peon AI rest mapping")
 	g.free()
+
+
+func _test_goblin_gatherer_and_carrier_ai_assets() -> void:
+	var anims: Array = ["idle", "walk", "gather", "rest"]
+	for anim: String in anims:
+		for i in range(4):
+			var path: String = "res://assets/sprites/goblin_gatherer_ai/frames/%s_%d.png" % [anim, i]
+			var tex: Variant = load(path) if ResourceLoader.exists(path) else null
+			_assert(tex is Texture2D, "gatherer AI frame loads: %s_%d" % [anim, i])
+			if tex is Texture2D:
+				_assert(tex.get_width() == 232 and tex.get_height() == 272, "gatherer AI frame size: %s_%d" % [anim, i])
+	_assert(FileAccess.file_exists("res://assets/sprites/goblin_gatherer_ai/goblin_gatherer_ai.json"), "gatherer AI metadata exists")
+	var g = load("res://scripts/goblin.gd").new()
+	g.goblin_type = g.GoblinType.GATHERER
+	_assert(g._ai_key() == "gatherer", "gatherer uses own AI frames")
+	_assert(g._load_ai_frames() == true, "gatherer AI frames load into goblin")
+	for anim: String in anims:
+		_assert(g._warrior_ai_frames.has(anim) and g._warrior_ai_frames[anim].size() == 4, "gatherer AI anim loaded: " + anim)
+	g.alive = true
+	g.state = g.State.IDLE
+	_assert(g._warrior_ai_desired_anim(false, false) == "idle", "gatherer AI idle mapping")
+	_assert(g._warrior_ai_desired_anim(true, false) == "walk", "gatherer AI walk mapping")
+	g.state = g.State.GATHERING
+	_assert(g._warrior_ai_desired_anim(true, false) == "walk", "gatherer AI walks to gather target")
+	_assert(g._warrior_ai_desired_anim(false, false) == "gather", "gatherer AI gather mapping")
+	g.state = g.State.LOOTING
+	_assert(g._warrior_ai_desired_anim(false, false) == "gather", "gatherer AI loot uses gather")
+	g.state = g.State.HEALING
+	_assert(g._warrior_ai_desired_anim(false, false) == "rest", "gatherer AI rest mapping")
+	g.free()
+	# Носильщик — это пеон: использует новые кадры пеона (carrier.png) и цикл carry.
+	var c = load("res://scripts/goblin.gd").new()
+	c.goblin_type = c.GoblinType.CARRIER
+	_assert(c._ai_key() == "peon", "carrier is a peon: shares peon AI skin")
+	_assert(c._has_ai_sprite() == true, "carrier has AI sprite")
+	_assert(c._load_ai_frames() == true, "carrier loads peon AI frames")
+	_assert(c._warrior_ai_frames.has("carry") and c._warrior_ai_frames.has("idle"), "carrier peon frames include carry/idle")
+	c.free()
+
+
+func _test_surface_tile_blending() -> void:
+	var M = load("res://scripts/map_generator.gd")
+	_assert(M._tile_blend_fade(32) == 14, "surface blend: fade width for 32px tiles is 14px")
+	_assert(M._tile_blend_fade(2) == 0, "surface blend: tiny tiles disable blending")
+	_assert(absf(M._tile_edge_alpha(0, 14, 0.80) - 0.80) < 0.001, "surface blend: edge alpha is full strength")
+	_assert(M._tile_edge_alpha(14, 14, 0.80) == 0.0, "surface blend: alpha fades to zero")
+	_assert(M._tile_edge_alpha(4, 14, 0.80) > M._tile_edge_alpha(9, 14, 0.80), "surface blend: alpha decreases with distance")
+	var m = M.new()
+	m.map_width = 14
+	m.map_height = 12
+	m.map_seed = 123
+	var timg: Image = m._tex_as_image(M.BIOME_TEX_V1["meadow"])
+	var masked: Array = m._masked_edges_for("test_surface_blend", timg, 32, 14)
+	_assert(masked.size() == 4, "surface blend: four edge masks built")
+	var ml: Image = masked[0] as Image
+	var mr: Image = masked[1] as Image
+	_assert(ml.get_size() == Vector2i(256, 256), "surface blend: mask texture size preserved")
+	_assert(ml.get_pixel(0, 0).a > 0.75 and ml.get_pixel(20, 0).a == 0.0, "surface blend: left edge alpha gradient")
+	_assert(mr.get_pixel(255, 0).a > 0.75 and mr.get_pixel(230, 0).a == 0.0, "surface blend: right edge alpha gradient")
+	m.generate()
+	var t0: int = Time.get_ticks_msec()
+	m._build_map_texture()
+	var dt: int = Time.get_ticks_msec() - t0
+	_assert(m._map_tex != null, "surface blend: map texture built")
+	if m._map_tex != null:
+		_assert(m._map_tex.get_width() == 14 * 32 and m._map_tex.get_height() == 12 * 32, "surface blend: map texture size")
+	var cache: Dictionary = M._masked_edge_cache
+	_assert(cache.has("test_surface_blend|32|14|80"), "surface blend: edge masks cached")
+	print("[TEST] surface blend build ms=%d" % dt)
+	m.free()
 
 
 func _test_map_and_blind_tools() -> void:

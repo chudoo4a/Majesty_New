@@ -424,7 +424,8 @@
         "hurt",
         "rest"
       ],
-      "source": "procedural"
+      "source": "ai",
+      "style": "AI-generated cartoon (GoblinKing P0)"
     }
   }
 }

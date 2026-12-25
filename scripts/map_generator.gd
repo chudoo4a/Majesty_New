@@ -47,11 +47,19 @@ const BIOME_TEX_V2 := {
 }
 const ROCK_TEX_V1 := preload("res://assets/textures/biomes/rock_cliff_v1.png")
 const ROCK_TEX_V2 := preload("res://assets/textures/biomes/rock_cliff_v2.png")
+# Альфа-смешивание соседних тайлов поверхностей (P1-ассеты mixed v1/v2 + биомы).
+const SURFACE_EDGE_LEFT := 0
+const SURFACE_EDGE_RIGHT := 1
+const SURFACE_EDGE_TOP := 2
+const SURFACE_EDGE_BOTTOM := 3
+const TILE_BLEND_FADE_RATIO := 0.45
+const TILE_BLEND_STRENGTH := 0.80
+static var _masked_edge_cache: Dictionary = {}
 var _biome_tex_set: Dictionary = {}
 var _rock_tex: Texture2D = null
 
 func _pick_biome_texture_set() -> void:
-	# Один вариант текстур на карту (v1/v2), чтобы не было стыков разных паттернов.
+	# Базовый набор для совместимости; при сборке карты используются оба mixed-варианта.
 	var use_v2: bool = int(map_seed) % 2 == 1
 	_biome_tex_set = BIOME_TEX_V2 if use_v2 else BIOME_TEX_V1
 	_rock_tex = ROCK_TEX_V2 if use_v2 else ROCK_TEX_V1
@@ -61,6 +69,73 @@ func _get_biome_texture(biome: String) -> Texture2D:
 	if _biome_tex_set.is_empty():
 		_pick_biome_texture_set()
 	return _biome_tex_set.get(biome, null) as Texture2D
+
+static func _tile_blend_fade(ts: int) -> int:
+	if ts < 4:
+		return 0
+	return clampi(int(round(float(ts) * TILE_BLEND_FADE_RATIO)), 2, ts - 1)
+
+static func _tile_edge_alpha(dist: int, fade: int, strength: float) -> float:
+	if fade <= 0 or dist <= 0:
+		return strength if fade > 0 else 0.0
+	if dist >= fade:
+		return 0.0
+	var t: float = float(dist) / float(fade)
+	return strength * (1.0 - t * t * (3.0 - 2.0 * t))
+
+func _surface_variant(x: int, y: int, biome: String) -> int:
+	# Чередуем v1/v2 из mixed-набора по блокам 256×256 (8×8 клеток при ts=32).
+	var ts: int = maxi(1, tile_size)
+	var bx: int = (x * ts) / 256
+	var by: int = (y * ts) / 256
+	var h: int = (int(map_seed) * 73856093) ^ (bx * 19349663) ^ (by * 83492791) ^ (biome.hash() * 2654435761)
+	return 1 + (abs(h) & 1)
+
+func _masked_edges_for(cache_key: String, src_img: Image, ts: int, fade: int) -> Array:
+	var ck: String = "%s|%d|%d|%d" % [cache_key, ts, fade, int(round(TILE_BLEND_STRENGTH * 100.0))]
+	if _masked_edge_cache.has(ck):
+		return _masked_edge_cache[ck] as Array
+	var w: int = src_img.get_width()
+	var h: int = src_img.get_height()
+	var base: PackedByteArray = src_img.get_data()
+	var data_l: PackedByteArray = base.duplicate()
+	var data_r: PackedByteArray = base.duplicate()
+	var data_t: PackedByteArray = base.duplicate()
+	var data_b: PackedByteArray = base.duplicate()
+	var lut_l: PackedInt32Array = PackedInt32Array()
+	var lut_r: PackedInt32Array = PackedInt32Array()
+	var lut_t: PackedInt32Array = PackedInt32Array()
+	var lut_b: PackedInt32Array = PackedInt32Array()
+	lut_l.resize(ts)
+	lut_r.resize(ts)
+	lut_t.resize(ts)
+	lut_b.resize(ts)
+	for d in range(ts):
+		var a: int = int(round(255.0 * _tile_edge_alpha(d, fade, TILE_BLEND_STRENGTH)))
+		lut_l[d] = a
+		lut_r[ts - 1 - d] = a
+		lut_t[d] = a
+		lut_b[ts - 1 - d] = a
+	for y in range(h):
+		var dy: int = y % ts
+		var row_base: int = y * w * 4
+		var at: int = lut_t[dy]
+		var ab: int = lut_b[dy]
+		for x in range(w):
+			var dx: int = x % ts
+			var idx: int = row_base + x * 4 + 3
+			data_l[idx] = lut_l[dx]
+			data_r[idx] = lut_r[dx]
+			data_t[idx] = at
+			data_b[idx] = ab
+	var out: Array = [
+		Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data_l),
+		Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data_r),
+		Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data_t),
+		Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data_b),
+	]
+	_masked_edge_cache[ck] = out
+	return out
 
 const BIOME_COLORS := {
 	"meadow": [Color(0.36, 0.45, 0.28), Color(0.33, 0.42, 0.26)],
@@ -381,49 +456,99 @@ func _tex_as_image(tex: Texture2D) -> Image:
 	return img
 
 func _build_map_texture() -> void:
-	if _biome_tex_set.is_empty():
-		_pick_biome_texture_set()
 	var ts: int = maxi(1, tile_size)
+	var fade: int = _tile_blend_fade(ts)
 	var w: int = map_width * ts
 	var h: int = map_height * ts
 	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
-	# Кэшируем исходники текстур один раз (256x256), затем блитим тайлы в общий холст.
-	var bimg: Dictionary = {}
-	for biome_k: Variant in BIOME_TEX_V2.keys():
-		bimg[biome_k] = _tex_as_image(_get_biome_texture(str(biome_k)))
-	var rimg: Image = _tex_as_image(_rock_tex)
+	# Kэшируем оба mixed-варианта (v1/v2) каждого биома и скал.
+	var pairs: Dictionary = {}
+	var rock_pair: Array = [_tex_as_image(ROCK_TEX_V1), _tex_as_image(ROCK_TEX_V2)]
+	var rimg0: Image = rock_pair[0]
 	var overlay: Image = null
-	if rimg != null and ts >= 4:
+	if rimg0 != null and ts >= 4:
 		overlay = Image.create_empty(ts, 4, false, Image.FORMAT_RGBA8)
 		overlay.fill(Color(0.82, 0.78, 0.70, 0.16))
-	var rock_tw: int = rimg.get_width() if rimg != null else 0
-	var rock_th: int = rimg.get_height() if rimg != null else 0
+	for biome_k: Variant in BIOME_TEX_V1.keys():
+		var b1: Image = _tex_as_image(BIOME_TEX_V1[biome_k])
+		var b2: Image = _tex_as_image(BIOME_TEX_V2[biome_k])
+		pairs[str(biome_k)] = [b1, b2]
+	var cell_count: int = map_width * map_height
+	var surf_keys: PackedStringArray = PackedStringArray()
+	surf_keys.resize(cell_count)
+	var surf_imgs: Array = []
+	surf_imgs.resize(cell_count)
 	for y in range(map_height):
 		var gy: int = y * ts
 		for x in range(map_width):
 			var gx: int = x * ts
 			var dst := Vector2i(gx, gy)
+			var ci: int = y * map_width + x
 			if int(grid[y][x]) == 1:
+				var rv: int = _surface_variant(x, y, "rock_cliff")
+				var rimg: Image = rock_pair[rv - 1] as Image
 				if rimg != null:
-					var rsrc := Rect2i((gx % rock_tw), (gy % rock_th), ts, ts)
-					img.blit_rect(rimg, rsrc, dst)
+					var rtw: int = rimg.get_width()
+					var rth: int = rimg.get_height()
+					img.blit_rect(rimg, Rect2i(gx % rtw, gy % rth, ts, ts), dst)
 					if overlay != null:
 						img.blend_rect(overlay, Rect2i(0, 0, ts, 4), dst)
+					surf_keys[ci] = "rock:%d" % rv
+					surf_imgs[ci] = rimg
 				else:
 					img.fill_rect(Rect2i(gx, gy, ts, ts), WALL_COLOR)
 					img.fill_rect(Rect2i(gx, gy, ts, 4), WALL_TOP_COLOR)
+					surf_keys[ci] = "flat_rock"
+					surf_imgs[ci] = null
 			else:
 				var biome := str(biome_grid[y][x]) if biome_grid.size() > y else "meadow"
-				var src_img: Image = bimg.get(biome, null) as Image
+				var bv: int = _surface_variant(x, y, biome)
+				var pair: Array = pairs.get(biome, [])
+				var src_img: Image = (pair[bv - 1] as Image) if pair.size() >= 2 else null
 				if src_img != null:
 					var tw: int = src_img.get_width()
 					var th: int = src_img.get_height()
-					var src := Rect2i((gx % tw), (gy % th), ts, ts)
-					img.blit_rect(src_img, src, dst)
+					img.blit_rect(src_img, Rect2i(gx % tw, gy % th, ts, ts), dst)
+					surf_keys[ci] = "%s:%d" % [biome, bv]
+					surf_imgs[ci] = src_img
 				else:
-					var pair: Array = BIOME_COLORS.get(biome, BIOME_COLORS["meadow"])
-					var c: Color = pair[0] if ((x + y) % 2 == 0) else pair[1]
+					var col_pair: Array = BIOME_COLORS.get(biome, BIOME_COLORS["meadow"])
+					var c: Color = col_pair[0] if ((x + y) % 2 == 0) else col_pair[1]
 					img.fill_rect(Rect2i(gx, gy, ts, ts), c)
+					surf_keys[ci] = "flat:%s" % biome
+					surf_imgs[ci] = null
+	# Второй проход: альфа-смешивание соседних тайлов на границах разных поверхностей.
+	if fade > 0:
+		var nbr_dx: Array[int] = [-1, 1, 0, 0]
+		var nbr_dy: Array[int] = [0, 0, -1, 1]
+		for y in range(map_height):
+			for x in range(map_width):
+				var ci: int = y * map_width + x
+				var own_key: String = surf_keys[ci]
+				# Скалы/стены не размываем: соседние тайлы (в т.ч. скалы) мягко
+				# вписываются только в поверхность земли, без «рамок» вокруг клеток.
+				if surf_imgs[ci] == null or own_key.begins_with("rock") or own_key.begins_with("flat"):
+					continue
+				var gx: int = x * ts
+				var gy: int = y * ts
+				var dst := Vector2i(gx, gy)
+				for d in range(4):
+					var nx: int = x + nbr_dx[d]
+					var ny: int = y + nbr_dy[d]
+					if nx < 0 or ny < 0 or nx >= map_width or ny >= map_height:
+						continue
+					var ni: int = ny * map_width + nx
+					var nkey: String = surf_keys[ni]
+					if nkey == own_key:
+						continue
+					var nimg: Image = surf_imgs[ni] as Image
+					if nimg == null:
+						continue
+					var masked_all: Array = _masked_edges_for(nkey, nimg, ts, fade)
+					var masked: Image = masked_all[d] as Image
+					var ntw: int = nimg.get_width()
+					var nth: int = nimg.get_height()
+					img.blend_rect(masked, Rect2i(gx % ntw, gy % nth, ts, ts), dst)
 	_map_tex = ImageTexture.create_from_image(img)
 
 func _draw() -> void:

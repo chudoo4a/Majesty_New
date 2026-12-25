@@ -1,10 +1,18 @@
 {
   "name": "goblin_peon_ai",
-  "style": "AI-generated cartoon (same family as goblin_warrior_ai / archer / drummer)",
-  "source": "art/concepts/goblin_peon_ai/source_sheet.png",
+  "style": "AI-generated cartoon (GoblinKing P0-комплект, 25.12.2026)",
+  "source": "art/concepts/GoblinKing/P0/goblin_carrier.png",
   "source_grid": {
     "rows": 4,
-    "cols": 4
+    "cols": 4,
+    "bounds": [
+      0,
+      313,
+      627,
+      940,
+      1254
+    ],
+    "inner": 304
   },
   "cell": [
     232,
@@ -23,7 +31,7 @@
       "frames": 4,
       "fps": 4.0,
       "loop": true,
-      "description": "Стойка: лёгкое покачивание и дыхание (4 кадра)",
+      "description": "idle: 4 фазы из P0-листа goblin_carrier.png",
       "files": [
         "frames/idle_0.png",
         "frames/idle_1.png",
@@ -34,28 +42,28 @@
       "gif": "preview/idle.gif",
       "frame_bboxes": [
         [
-          52,
-          22,
-          196,
-          261
-        ],
-        [
-          54,
-          22,
-          198,
-          261
-        ],
-        [
-          51,
-          22,
-          197,
-          261
-        ],
-        [
-          51,
           21,
-          196,
-          260
+          14,
+          205,
+          263
+        ],
+        [
+          23,
+          14,
+          205,
+          263
+        ],
+        [
+          23,
+          14,
+          206,
+          263
+        ],
+        [
+          25,
+          15,
+          208,
+          263
         ]
       ]
     },
@@ -64,7 +72,7 @@
       "frames": 4,
       "fps": 8.0,
       "loop": true,
-      "description": "Ходьба: 4 фазы шага (4 кадра)",
+      "description": "walk: 4 фазы из P0-листа goblin_carrier.png",
       "files": [
         "frames/walk_0.png",
         "frames/walk_1.png",
@@ -75,69 +83,69 @@
       "gif": "preview/walk.gif",
       "frame_bboxes": [
         [
-          52,
-          19,
-          197,
-          259
+          13,
+          12,
+          219,
+          262
         ],
         [
-          57,
           19,
-          202,
-          261
+          12,
+          206,
+          262
         ],
         [
-          53,
-          18,
-          198,
-          259
+          26,
+          12,
+          215,
+          262
         ],
         [
-          52,
           19,
-          192,
-          261
+          12,
+          195,
+          262
         ]
       ]
     },
-    "attack": {
+    "carry": {
       "row": 2,
       "frames": 4,
-      "fps": 8.0,
+      "fps": 6.0,
       "loop": true,
-      "description": "Атака: стойка/замах → удар кулаком (4 кадра)",
+      "description": "carry: 4 фазы из P0-листа goblin_carrier.png",
       "files": [
-        "frames/attack_0.png",
-        "frames/attack_1.png",
-        "frames/attack_2.png",
-        "frames/attack_3.png"
+        "frames/carry_0.png",
+        "frames/carry_1.png",
+        "frames/carry_2.png",
+        "frames/carry_3.png"
       ],
-      "strip": "strips/attack.png",
-      "gif": "preview/attack.gif",
+      "strip": "strips/carry.png",
+      "gif": "preview/carry.gif",
       "frame_bboxes": [
         [
-          58,
-          23,
-          191,
-          261
+          9,
+          14,
+          200,
+          263
         ],
         [
-          58,
-          22,
-          191,
+          5,
+          16,
+          201,
           260
         ],
         [
-          60,
-          22,
-          192,
+          4,
+          18,
+          195,
           260
         ],
         [
-          55,
-          20,
-          205,
-          260
+          5,
+          14,
+          201,
+          262
         ]
       ]
     },
@@ -146,7 +154,7 @@
       "frames": 4,
       "fps": 4.0,
       "loop": true,
-      "description": "Спокойная стойка/отдых: второй вариант idle (4 кадра)",
+      "description": "rest: 4 фазы из P0-листа goblin_carrier.png",
       "files": [
         "frames/rest_0.png",
         "frames/rest_1.png",
@@ -157,36 +165,37 @@
       "gif": "preview/rest.gif",
       "frame_bboxes": [
         [
-          53,
-          15,
-          197,
-          261
+          29,
+          12,
+          204,
+          262
         ],
         [
-          52,
-          15,
-          196,
-          261
+          36,
+          19,
+          208,
+          262
         ],
         [
-          52,
+          18,
           15,
-          196,
-          261
+          208,
+          262
         ],
         [
-          51,
+          22,
           15,
-          195,
-          261
+          209,
+          262
         ]
       ]
     }
   },
+  "note": "goblin_carrier.png используется как внешность пеона (решение пользователя).",
   "limitations": [
-    "В исходнике нет анимации смерти и переноски: только idle, walk, attack и второй вариант стойки (rest).",
-    "Кадры ряда attack: три кадра стойки/замаха и один удар кулаком — удар приходится на последний кадр.",
-    "Персонаж смотрит в 3/4 влево-вперёд; для движения вправо спрайт нужно зеркалить."
+    "В исходнике нет анимаций атаки, смерти и бегства: только idle, walk, carry и rest.",
+    "Кадры даны в одном ракурсе 3/4 влево-вперёд; для движения вправо спрайт зеркалится.",
+    "Носильщик (CARRIER) использует те же кадры, что и пеон."
   ],
   "order": "row-major, column = frame"
 }

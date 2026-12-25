@@ -311,6 +311,7 @@ var _facing_vec: Vector2 = Vector2(0, 1)
 const AI_DIRS := {
 	"warrior": "res://assets/sprites/goblin_warrior_ai/frames",
 	"peon": "res://assets/sprites/goblin_peon_ai/frames",
+	"gatherer": "res://assets/sprites/goblin_gatherer_ai/frames",
 	"archer": "res://assets/sprites/goblin_archer_ai/frames",
 	"drummer": "res://assets/sprites/goblin_drummer_ai/frames",
 }
@@ -321,7 +322,11 @@ const AI_ANIMS := {
 	},
 	"peon": {
 		"idle": {"fps": 4.0, "frames": 4}, "walk": {"fps": 8.0, "frames": 4},
-		"attack": {"fps": 8.0, "frames": 4}, "rest": {"fps": 4.0, "frames": 4},
+		"carry": {"fps": 6.0, "frames": 4}, "rest": {"fps": 4.0, "frames": 4},
+	},
+	"gatherer": {
+		"idle": {"fps": 4.0, "frames": 4}, "walk": {"fps": 8.0, "frames": 4},
+		"gather": {"fps": 6.0, "frames": 4}, "rest": {"fps": 4.0, "frames": 4},
 	},
 	"archer": {
 		"idle": {"fps": 1.0, "frames": 1}, "aim": {"fps": 4.0, "frames": 4},
@@ -344,7 +349,9 @@ var _death_anim_t: float = 0.0
 func _ai_key() -> String:
 	match goblin_type:
 		GoblinType.WARRIOR: return "warrior"
-		GoblinType.PEON: return "peon"
+		# Носильщик — это пеон (та же внешность и анимации, как и у базового пеона).
+		GoblinType.PEON, GoblinType.CARRIER: return "peon"
+		GoblinType.GATHERER: return "gatherer"
 		GoblinType.ARCHER: return "archer"
 		GoblinType.DRUMMER: return "drummer"
 	return ""
@@ -368,7 +375,7 @@ func _ai_pivot_ratio() -> Vector2:
 	return Vector2(0.5, 244.0 / 256.0) if _ai_key() == "warrior" else Vector2(0.5, 260.0 / 272.0)
 
 func _ai_source_faces_left() -> bool:
-	# Исходники пеона/воина/барабанщика нарисованы лицом влево, лучник — вправо.
+	# Исходники пеона/носильщика/собирателя/воина/барабанщика нарисованы лицом влево, лучник — вправо.
 	return _ai_key() != "archer"
 
 func _ai_death_time() -> float:
@@ -514,6 +521,9 @@ func _warrior_ai_desired_anim(is_moving: bool, is_attacking: bool) -> String:
 		if frames.has("drum"):
 			return "drum"
 		return "idle"
+	# Переноска важнее обычной ходьбы: у пеона/носильщика есть отдельный цикл carry.
+	if state == State.CARRYING and frames.has("carry"):
+		return "carry"
 	if is_moving:
 		if frames.has("walk"):
 			return "walk"
@@ -522,6 +532,10 @@ func _warrior_ai_desired_anim(is_moving: bool, is_attacking: bool) -> String:
 		if frames.has("aim"):
 			return "aim"
 		return "idle"
+	if state == State.GATHERING and frames.has("gather"):
+		return "gather"
+	if state == State.LOOTING and frames.has("gather"):
+		return "gather"
 	if state == State.HEALING and frames.has("rest"):
 		return "rest"
 	return "idle"

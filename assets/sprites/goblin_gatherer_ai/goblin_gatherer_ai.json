@@ -1,0 +1,200 @@
+{
+  "name": "goblin_gatherer_ai",
+  "style": "AI-generated cartoon (GoblinKing P0-комплект, 25.12.2026)",
+  "source": "art/concepts/GoblinKing/P0/goblin_gatherer.png",
+  "source_grid": {
+    "rows": 4,
+    "cols": 4,
+    "bounds": [
+      0,
+      313,
+      627,
+      940,
+      1254
+    ],
+    "inner": 304
+  },
+  "cell": [
+    232,
+    272
+  ],
+  "pivot": "bottom-center",
+  "pivot_ratio": [
+    0.5,
+    0.9559
+  ],
+  "transparent": true,
+  "watermark_removed": [],
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 4,
+      "fps": 4.0,
+      "loop": true,
+      "description": "idle: 4 фазы из P0-листа goblin_gatherer.png",
+      "files": [
+        "frames/idle_0.png",
+        "frames/idle_1.png",
+        "frames/idle_2.png",
+        "frames/idle_3.png"
+      ],
+      "strip": "strips/idle.png",
+      "gif": "preview/idle.gif",
+      "frame_bboxes": [
+        [
+          41,
+          10,
+          206,
+          262
+        ],
+        [
+          41,
+          10,
+          208,
+          262
+        ],
+        [
+          41,
+          10,
+          207,
+          262
+        ],
+        [
+          42,
+          10,
+          207,
+          262
+        ]
+      ]
+    },
+    "walk": {
+      "row": 1,
+      "frames": 4,
+      "fps": 8.0,
+      "loop": true,
+      "description": "walk: 4 фазы из P0-листа goblin_gatherer.png",
+      "files": [
+        "frames/walk_0.png",
+        "frames/walk_1.png",
+        "frames/walk_2.png",
+        "frames/walk_3.png"
+      ],
+      "strip": "strips/walk.png",
+      "gif": "preview/walk.gif",
+      "frame_bboxes": [
+        [
+          40,
+          8,
+          203,
+          262
+        ],
+        [
+          40,
+          8,
+          201,
+          260
+        ],
+        [
+          41,
+          12,
+          195,
+          261
+        ],
+        [
+          39,
+          12,
+          198,
+          259
+        ]
+      ]
+    },
+    "gather": {
+      "row": 2,
+      "frames": 4,
+      "fps": 6.0,
+      "loop": true,
+      "description": "gather: 4 фазы из P0-листа goblin_gatherer.png",
+      "files": [
+        "frames/gather_0.png",
+        "frames/gather_1.png",
+        "frames/gather_2.png",
+        "frames/gather_3.png"
+      ],
+      "strip": "strips/gather.png",
+      "gif": "preview/gather.gif",
+      "frame_bboxes": [
+        [
+          42,
+          11,
+          195,
+          262
+        ],
+        [
+          30,
+          20,
+          203,
+          262
+        ],
+        [
+          42,
+          11,
+          195,
+          261
+        ],
+        [
+          46,
+          11,
+          191,
+          262
+        ]
+      ]
+    },
+    "rest": {
+      "row": 3,
+      "frames": 4,
+      "fps": 4.0,
+      "loop": true,
+      "description": "rest: 4 фазы из P0-листа goblin_gatherer.png",
+      "files": [
+        "frames/rest_0.png",
+        "frames/rest_1.png",
+        "frames/rest_2.png",
+        "frames/rest_3.png"
+      ],
+      "strip": "strips/rest.png",
+      "gif": "preview/rest.gif",
+      "frame_bboxes": [
+        [
+          41,
+          32,
+          194,
+          262
+        ],
+        [
+          41,
+          34,
+          195,
+          262
+        ],
+        [
+          41,
+          38,
+          195,
+          262
+        ],
+        [
+          41,
+          31,
+          195,
+          262
+        ]
+      ]
+    }
+  },
+  "note": "Новый собиратель из P0-комплекта GoblinKing.",
+  "limitations": [
+    "В исходнике нет анимаций атаки, смерти и бега: только idle, walk, gather и rest.",
+    "Кадры даны в одном ракурсе 3/4 влево-вперёд; для движения вправо спрайт зеркалится."
+  ],
+  "order": "row-major, column = frame"
+}
