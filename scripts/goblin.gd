@@ -136,6 +136,11 @@ const ESCORT_OFFSETS := [
 ]
 var _attack_commit_cd: float = 0.0
 var _king_defend_notice_cd: float = 0.0
+# Кэш ближайшего врага на 0.1 с игрового времени: за один тик _decide/_update_drives
+# _find_nearest_enemy вызывается несколько раз, а скан 140 целей стоит ~0.06 мс.
+var _nearest_enemy_cached: Node2D = null
+var _nearest_enemy_cache_bucket: int = -1
+var _nearest_enemy_cache_valid: bool = false
 # Архитектурный модуль выбора намерения; свойства ниже сохраняют прежние имена полей.
 var brain = GoblinBrainScript.new()
 var _needs_commit_action: String:
@@ -3038,6 +3043,9 @@ func _is_hostile_unit(n: Variant) -> bool:
 
 func _hostile_targets() -> Array:
 	# Все, кого гоблин считает боевой угрозой: монстры/логова-защитники + ополчение деревень.
+	# В реальном мире берём общий кэш (без аллокации на каждый вызов); в заглушках тестов — старый путь.
+	if world != null and world.has_method("get_hostile_targets_cached"):
+		return world.get_hostile_targets_cached()
 	var out: Array = []
 	if world != null and world.has_method("get_enemies"):
 		for e: Variant in world.get_enemies():
@@ -3066,6 +3074,17 @@ func _find_enemy_near_king() -> Node2D:
 	return best
 
 func _find_nearest_enemy() -> Node2D:
+	# В реальном мире кэшируем ближайшего врага в пределах 0.1 с игрового времени.
+	# В заглушках без _world_time (юнит-тесты) всегда считаем заново — поведение как раньше.
+	var use_cache: bool = world != null and ("_world_time" in world)
+	var bucket: int = -1
+	if use_cache:
+		bucket = int(floor(float(world._world_time) * 10.0))
+		if _nearest_enemy_cache_valid and bucket == _nearest_enemy_cache_bucket:
+			if _nearest_enemy_cached != null and is_instance_valid(_nearest_enemy_cached) \
+					and (not ("alive" in _nearest_enemy_cached) or bool(_nearest_enemy_cached.alive)):
+				return _nearest_enemy_cached
+			_nearest_enemy_cache_valid = false
 	var best: Node2D = null
 	var best_d: float = 999999.0
 	for e: Variant in _hostile_targets():
@@ -3074,6 +3093,10 @@ func _find_nearest_enemy() -> Node2D:
 		var d: float = global_position.distance_to((e as Node2D).global_position)
 		if d < best_d:
 			best_d = d; best = e
+	if use_cache:
+		_nearest_enemy_cached = best
+		_nearest_enemy_cache_bucket = bucket
+		_nearest_enemy_cache_valid = true
 	return best
 
 func _recent_attacker(max_dist: float = 360.0) -> Node2D:

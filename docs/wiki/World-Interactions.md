@@ -159,14 +159,9 @@ flowchart TD
 
 ### Проверка
 
-- Автотесты: **1147/1147 PASS** на итоговом `main` после слияния PR #1 (добавлены проверки мотивации золота, ролей/характеров, приоритета `carry`, конкуренции, падальщиков, защиты кладов и события `enemy_killed`). Проверки кампаний PR #1 тоже проходят: `campaign_maps.gd` — `failures=0`, `journey.gd` — `failures=0`.
-- Симуляции на итоговом `main` (`SIM_ASSERT PASS`):
-  - `mixed` 60 с, сид 101: `gold_picked 4`, казна 54, `enemy_died 9`, `enemy_passive_xp_tick 82`, `enemy_peaceful_state_total 516`, `dist_gt_500 4`; новые счётчики: `enemy_gold_stolen 1`, `enemy_food_foraged 4`, `king_defended 25`.
-  - `mixed` 60 с, сид 104: `gold_picked 1`, казна 26, `enemy_died 12`, `enemy_passive_xp_tick 74`, `dist_gt_500 3`; `enemy_gold_stolen 1`, `enemy_food_foraged 1`, `king_defended 26`.
-  - `gold_lure` 35 с, сид 101, приманка на 450 px: `gold_lure_taken 1` (на 11.2 с), `dist_gt_500 0`, `enemy_gold_stolen 1`, `enemy_food_foraged 3`.
-  - `village_raid` 120 с, сид 101: деревень 4, ополчение 1, разграблено частей 6, деревня разграблена 1, злость +43; `enemy_gold_stolen 1`, `enemy_food_foraged 4`, `dist_gt_500 63`.
-  - `punitive_expedition` 300 с, сид 101: `gold_picked 22`, казна 405, живых гоблинов 4, `enemy_died 43`, каратели: called 1 / arrived 1 / defeated 1; `enemy_gold_stolen 2`, `enemy_food_foraged 5`, `king_defended 33`.
-  - Боевые прогоны хаотичны: RNG-последовательность сдвигается после любых новых веток поведения, поэтому отдельные метрики между ветками колеблются; метрики-ассерты проходят на всех сценариях.
+- Автотесты: **1163/1163 PASS** на итоговом `main` (добавлены проверки мотивации золота, ролей/характеров, приоритета `carry`, конкуренции, падальщиков, защиты кладов, события `enemy_killed`, кэша враждебных целей и чанковой карты). Проверки кампаний PR #1 тоже проходят: `campaign_maps.gd` — `failures=0`, `journey.gd` — `failures=0`.
+- Симуляции на итоговом `main` (`SIM_ASSERT PASS`): `mixed` 60 с (сиды 101 и 104), `gold_lure` 35 с (сид 101, приманка на 450 px), `village_raid` 120 с (сид 101), `punitive_expedition` 300 с (сид 101). Новые счётчики работают: `enemy_gold_stolen` 1–2, `enemy_food_foraged` 1–5, `king_defended` 3–33 за прогон; в `gold_lure` приманка на 450 px взята на 11.25 с, `dist_gt_500 = 0`.
+- Боевые прогоны хаотичны: RNG-последовательность сдвигается после любых новых веток поведения и оптимизаций, поэтому отдельные метрики между ветками колеблются; метрики-ассерты проходят на всех сценариях.
 
 ### Что осознанно не менялось
 

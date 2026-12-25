@@ -69,6 +69,7 @@ var _facing_vec: Vector2 = Vector2(0, 1)
 const ENEMY_SPRITE_COLS := 4
 const ENEMY_SPRITE_ROWS := 8
 const PASSIVE_XP_INTERVAL := 35.0
+const LOD2_TICK_INTERVAL := 0.1
 
 # --- Мирная жизнь вне агро-зоны ---
 var life_substate: String = "idle_none"
@@ -81,6 +82,7 @@ var _stuck_check_t: float = 0.0
 var _stuck_last_pos: Vector2 = Vector2.ZERO
 var _stuck_accum: float = 0.0
 var _lod_level: int = 0
+var _lod2_accum: float = 0.0
 var age_sec: float = 0.0
 var _lair_heal_timer: float = 0.0
 var _lair_heal_acc: float = 0.0
@@ -103,6 +105,7 @@ func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, 
 	_life_timer = 0.0
 	life_substate = "idle_none"
 	_forage_target = null
+	_lod2_accum = 0.0
 	_sprite_tex = _load_sprite_texture()
 	if _sprite_tex != null:
 		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
@@ -701,6 +704,16 @@ func _process(delta: float) -> void:
 	age_sec += delta
 	_update_lod()
 	_bob_t += delta
+	# Далёкий оффскрин (LOD 2, кроме CHASE/ALERT): обновляем пачками по 0.1 с,
+	# чтобы монстры за пределами экрана не тикали полный _process каждый кадр.
+	if _lod_level >= 2 and state not in [EnemyState.CHASE, EnemyState.ALERT]:
+		_lod2_accum += delta
+		if _lod2_accum < LOD2_TICK_INTERVAL:
+			return
+		delta = _lod2_accum
+		_lod2_accum = 0.0
+	else:
+		_lod2_accum = 0.0
 	_attack_cd = maxf(0.0, _attack_cd - delta)
 	idle_timer = maxf(0.0, idle_timer - delta)
 	search_timer = maxf(0.0, search_timer - delta)

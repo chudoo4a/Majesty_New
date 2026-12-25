@@ -91,6 +91,12 @@ var _noises: Array = []
 var _enemy_think_budget: int = ENEMY_THINK_BUDGET_PER_FRAME
 var _enemy_grid_cache: Dictionary = {}
 var _enemy_cache_timer: float = 0.0
+# Кэш враждебных целей для гоблинов: общий список (монстры + люди-комбатанты),
+# пересобирается не чаще 10 раз в секунду и по событиям спавна/смерти/смены состояния.
+const HOSTILE_CACHE_INTERVAL: float = 0.1
+var _hostile_cache: Array = []
+var _hostile_cache_timer: float = 0.0
+var _hostile_cache_dirty: bool = true
 # P2: автоматизация реакций мира
 var _pack_raid_timer: float = 0.0
 var _pack_raid_cooldown: float = 0.0
@@ -1111,6 +1117,7 @@ func _human_anger_label() -> String:
 func notify_village_state(v: Node, old_state: int, new_state: int) -> void:
 	if v == null or not is_instance_valid(v):
 		return
+	_mark_hostile_cache_dirty()
 	record_world_event("village_state_change", {"village_id": int(v.village_id), "name": v.display_name_ru, "old_state": old_state, "new_state": new_state})
 
 func notify_village_loot(v: Node, goblin: Node, result: Dictionary) -> void:
@@ -1216,6 +1223,7 @@ func _drop_meat_for_villager(villager: Node) -> void:
 func on_human_soldier_killed(unit: Node) -> void:
 	if unit == null or not is_instance_valid(unit):
 		return
+	_mark_hostile_cache_dirty()
 	var role_key: String = str(unit.role_key) if "role_key" in unit else ""
 	var source_key: String = MeatDropsScript.soldier_source_key(role_key)
 	var pos: Vector2 = unit.global_position if unit is Node2D else Vector2.ZERO
@@ -1512,6 +1520,7 @@ func _spawn_punitive_expedition() -> void:
 	_punitive_warning_timer = 0.0
 	_punitive_entry_pos = Vector2.ZERO
 	_punitive_entry_edge = ""
+	_mark_hostile_cache_dirty()
 	inc_stat("punitive_squad_called")
 	record_world_event("punitive_squad_called", {
 		"wave": next_wave, "units": squad.units.size(), "x": squad.global_position.x, "y": squad.global_position.y,
@@ -1522,6 +1531,7 @@ func _spawn_punitive_expedition() -> void:
 func notify_punitive_squad_ended(squad: Node, result: String) -> void:
 	if squad == null or not is_instance_valid(squad):
 		return
+	_mark_hostile_cache_dirty()
 	var wave_n: int = int(squad.wave) if "wave" in squad else _punitive_wave
 	if result == "defeated":
 		inc_stat("punitive_squad_defeated")
@@ -1543,6 +1553,7 @@ func notify_punitive_squad_ended(squad: Node, result: String) -> void:
 func notify_punitive_squad_finished(squad: Node) -> void:
 	if _punitive_squad == squad:
 		_punitive_squad = null
+	_mark_hostile_cache_dirty()
 
 func _punitive_status_text() -> String:
 	if _punitive_squad != null and is_instance_valid(_punitive_squad):
@@ -1578,6 +1589,7 @@ func _spawn_enemy(type: Enemy.EnemyType, pos: Vector2) -> void:
 		e._recalc_stats()
 		e.hp = e.max_hp
 	enemies.append(e)
+	_mark_hostile_cache_dirty()
 
 func _random_walkable_pos(rng: RandomNumberGenerator, min_t: float, max_t: float) -> Vector2:
 	# pick a point biased between start and finish
@@ -1606,6 +1618,7 @@ func _clear_enemies() -> void:
 				e.alive = false
 			e.queue_free()
 	enemies.clear()
+	_mark_hostile_cache_dirty()
 
 func _clear_stimuli() -> void:
 	for s: Variant in stimuli:
@@ -2061,6 +2074,7 @@ func _regenerate() -> void:
 func _process(delta: float) -> void:
 	_world_time += delta
 	_enemy_think_budget = ENEMY_THINK_BUDGET_PER_FRAME
+	_hostile_cache_timer = maxf(0.0, _hostile_cache_timer - delta)
 	_enemy_cache_timer -= delta
 	if _enemy_cache_timer <= 0.0:
 		_enemy_cache_timer = 1.0
@@ -2557,6 +2571,27 @@ func get_recent_noise(pos: Vector2, max_dist: float = 220.0, max_age: float = 6.
 	return best
 
 
+func _mark_hostile_cache_dirty() -> void:
+	_hostile_cache_dirty = true
+
+## Общий кэш враждебных целей для гоблинов (монстры + люди-комбатанты).
+## Возвращает внутренний массив только для чтения; вызывающий не должен его менять.
+func get_hostile_targets_cached() -> Array:
+	if _hostile_cache_dirty or _hostile_cache_timer <= 0.0:
+		_rebuild_hostile_cache()
+		_hostile_cache_timer = HOSTILE_CACHE_INTERVAL
+		_hostile_cache_dirty = false
+	return _hostile_cache
+
+func _rebuild_hostile_cache() -> void:
+	_hostile_cache.clear()
+	for e: Variant in get_enemies():
+		if is_instance_valid(e) and (not ("alive" in e) or bool(e.alive)):
+			_hostile_cache.append(e)
+	for h: Variant in get_human_combatants():
+		if is_instance_valid(h) and (not ("alive" in h) or bool(h.alive)):
+			_hostile_cache.append(h)
+
 func _update_enemy_grid_cache() -> void:
 	_enemy_grid_cache.clear()
 	if map == null:
@@ -2627,6 +2662,7 @@ func on_enemy_died(e: Node, killer: Node = null) -> void:
 			death_type = int(e.enemy_type)
 			death_pos = e.global_position
 	enemies.erase(e)
+	_mark_hostile_cache_dirty()
 	if death_type >= 0:
 		_check_enemy_death_cascade(death_type, death_pos)
 	if e != null and is_instance_valid(e) and ("lair" in e) and e.lair != null and is_instance_valid(e.lair) and e.lair.has_method("on_enemy_unbind"):
@@ -3050,6 +3086,7 @@ func _spawn_enemy_home(type: Enemy.EnemyType, pos: Vector2, home: Vector2, patro
 	e.lair_id = int(lair.lair_id) if lair != null and ("lair_id" in lair) else -1
 	e.role = role
 	enemies.append(e)
+	_mark_hostile_cache_dirty()
 	return e
 
 func spawn_lair_enemy(lair: Node, type: int, role: String, is_sally: bool, attacker: Node = null) -> Node:
@@ -3338,6 +3375,7 @@ func spawn_camp_rat(camp_node: Node, pile_pos: Vector2) -> Node:
 	e._enter_state(Enemy.EnemyState.ROAM)
 	e._pick_roam_target()
 	enemies.append(e)
+	_mark_hostile_cache_dirty()
 	inc_stat("camp_rat_spawned")
 	record_world_event("camp_rat_spawned", {"camp_id": e.camp_id, "enemy": e.name, "x": pos.x, "y": pos.y})
 	return e

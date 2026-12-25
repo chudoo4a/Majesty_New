@@ -183,6 +183,7 @@ func _init() -> void:
 	_test_policy_hysteresis_p0()
 	_test_gold_motivation_p0()
 	_test_world_scavenging_p0()
+	_test_hostile_cache_p0()
 	_test_run_metrics_helper()
 	_test_economy_p0_fixes()
 	_test_telemetry_review_fixes()
@@ -609,14 +610,44 @@ func _test_surface_tile_blending() -> void:
 	_assert(mtl.get_pixel(0, 0).a > 0.75 and mtl.get_pixel(20, 20).a == 0.0, "surface blend: top-left corner alpha gradient")
 	m.generate()
 	var t0: int = Time.get_ticks_msec()
-	m._build_map_texture()
+	var chunk0: ImageTexture = m._ensure_chunk_texture(Vector2i(0, 0))
 	var dt: int = Time.get_ticks_msec() - t0
-	_assert(m._map_tex != null, "surface blend: map texture built")
-	if m._map_tex != null:
-		_assert(m._map_tex.get_width() == 14 * 32 and m._map_tex.get_height() == 12 * 32, "surface blend: map texture size")
+	_assert(chunk0 != null, "surface blend: map chunk texture built")
+	if chunk0 != null:
+		_assert(chunk0.get_width() == 14 * 32 and chunk0.get_height() == 12 * 32, "surface blend: single chunk covers small map")
+	_assert(m.get_chunk_count() == Vector2i(1, 1), "map chunks: 14x12 map is one chunk")
+	_assert(m.get_cached_chunk_count() == 1, "map chunks: built chunk is cached")
 	var cache: Dictionary = M._masked_edge_cache
 	_assert(cache.has("test_surface_blend|32|14|80"), "surface blend: edge masks cached")
-	print("[TEST] surface blend build ms=%d" % dt)
+	# Многочанковая карта: размеры крайних чанков и LRU-вытеснение.
+	var m2 = M.new()
+	m2.map_width = 20
+	m2.map_height = 18
+	m2.map_seed = 123
+	m2.generate()
+	_assert(m2.get_chunk_count() == Vector2i(2, 2), "map chunks: 20x18 map is 2x2 chunks")
+	var c00: ImageTexture = m2._ensure_chunk_texture(Vector2i(0, 0), Rect2i())
+	var c10: ImageTexture = m2._ensure_chunk_texture(Vector2i(1, 0), Rect2i())
+	var c01: ImageTexture = m2._ensure_chunk_texture(Vector2i(0, 1), Rect2i())
+	var c11: ImageTexture = m2._ensure_chunk_texture(Vector2i(1, 1), Rect2i())
+	_assert(c00 != null and c00.get_width() == 16 * 32 and c00.get_height() == 16 * 32, "map chunks: full chunk is 512x512")
+	_assert(c10 != null and c10.get_width() == 4 * 32 and c10.get_height() == 16 * 32, "map chunks: right edge chunk trimmed")
+	_assert(c01 != null and c01.get_width() == 16 * 32 and c01.get_height() == 2 * 32, "map chunks: bottom edge chunk trimmed")
+	_assert(c11 != null and c11.get_width() == 4 * 32 and c11.get_height() == 2 * 32, "map chunks: corner chunk trimmed both axes")
+	_assert(m2._ensure_chunk_texture(Vector2i(5, 5), Rect2i()) == null, "map chunks: out-of-range chunk returns null")
+	_assert(m2._visible_chunk_rect() == Rect2i(0, 0, 2, 2), "map chunks: off-tree fallback sees all chunks")
+	# LRU: лимит 2 — при сборке третьего чанка самый старый вытесняется.
+	m2.chunk_cache_limit = 2
+	m2._chunks.clear(); m2._chunk_order.clear(); m2._chunk_build_count = 0; m2._chunk_evict_count = 0
+	m2._ensure_chunk_texture(Vector2i(0, 0), Rect2i())
+	m2._ensure_chunk_texture(Vector2i(1, 0), Rect2i())
+	m2._ensure_chunk_texture(Vector2i(0, 1), Rect2i())
+	_assert(m2.get_cached_chunk_count() <= 2 and int(m2._chunk_evict_count) >= 1, "map chunks: LRU cache respects limit")
+	_assert(not m2._chunks.has(Vector2i(0, 0)) and m2._chunks.has(Vector2i(1, 0)) and m2._chunks.has(Vector2i(0, 1)), "map chunks: oldest chunk evicted first")
+	var stats: Dictionary = m2.get_chunk_stats()
+	_assert(int(stats.get("chunk_cells", 0)) == 16 and int(stats.get("chunk_px", 0)) == 512, "map chunks: stats expose chunk size")
+	print("[TEST] surface blend build ms=%d (first chunk)" % dt)
+	m2.free()
 	m.free()
 
 
@@ -1038,6 +1069,31 @@ func _test_world_scavenging_p0() -> void:
 	for st: Variant in [food, gold, lure, own_gold, food2]:
 		if is_instance_valid(st):
 			st.free()
+
+func _test_hostile_cache_p0() -> void:
+	var m = load("res://scripts/main.gd").new()
+	var e1 = DummyEnemy.new()
+	e1.global_position = Vector2(10, 0)
+	e1.alive = true
+	var e2 = DummyEnemy.new()
+	e2.global_position = Vector2(20, 0)
+	e2.alive = false
+	m.enemies = [e1, e2]
+	var host: Array = m.get_hostile_targets_cached()
+	_assert(host.size() == 1 and host[0] == e1, "hostile cache: only alive enemies included")
+	e2.alive = true
+	m._hostile_cache_dirty = true
+	host = m.get_hostile_targets_cached()
+	_assert(host.size() == 2 and host.has(e1) and host.has(e2), "hostile cache: dirty flag rebuilds list")
+	e1.alive = false
+	m._hostile_cache_dirty = true
+	host = m.get_hostile_targets_cached()
+	_assert(host.size() == 1 and host[0] == e2, "hostile cache: dead enemy removed on rebuild")
+	m.enemies.clear()
+	m._hostile_cache_dirty = true
+	host = m.get_hostile_targets_cached()
+	_assert(host.is_empty(), "hostile cache: empty world gives empty list")
+	m.free(); e1.free(); e2.free()
 
 func _test_policy_tree() -> void:
 	var PT = load("res://scripts/policy_tree.gd")

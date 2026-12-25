@@ -46,7 +46,22 @@ var moisture_grid: Array = [] # 2D float 0..1
 var river_cells: Array[Vector2i] = []
 var ford_cells: Array[Vector2i] = []
 var river_dist: Array = []
-var _map_tex: ImageTexture = null # заранее отрисованная текстура всей карты (1 draw call вместо ~1000)
+# --- Чанковая отрисовка карты ---
+# Карта режется на чанки CHUNK_CELLS×CHUNK_CELLS клеток (16×16 = 512×512 px при tile_size=32).
+# Текстуры чанков собираются лениво при попадании в камеру и хранятся в LRU-кэше,
+# поэтому нет одной огромной текстуры и лимита GPU на её размер.
+const CHUNK_CELLS: int = 16
+var chunk_cache_limit: int = 64
+var _chunks: Dictionary = {} # Vector2i(ccx, ccy) -> ImageTexture
+var _chunk_order: Array[Vector2i] = []
+var _chunk_build_count: int = 0
+var _chunk_evict_count: int = 0
+var _surface_cache_ready: bool = false
+var _surf_keys: PackedStringArray = PackedStringArray()
+var _surf_imgs: Array = []
+var _tile_pairs: Dictionary = {}
+var _rock_pair: Array = []
+var _last_visible_chunks: Rect2i = Rect2i(-99999, -99999, 0, 0)
 
 const FLOOR_COLOR := Color(0.36, 0.45, 0.28)
 const FLOOR_ALT_COLOR := Color(0.33, 0.42, 0.26)
@@ -88,7 +103,7 @@ func _pick_biome_texture_set() -> void:
 	var use_v2: bool = int(map_seed) % 2 == 1
 	_biome_tex_set = BIOME_TEX_V2 if use_v2 else BIOME_TEX_V1
 	_rock_tex = ROCK_TEX_V2 if use_v2 else ROCK_TEX_V1
-	_map_tex = null
+	_invalidate_chunks()
 
 func _get_biome_texture(biome: String) -> Texture2D:
 	if _biome_tex_set.is_empty():
@@ -224,7 +239,7 @@ func generate() -> void:
 	if map_seed == 0:
 		map_seed = randi()
 	crossing = Vector2i(-1,-1)
-	_map_tex = null
+	_invalidate_chunks()
 	route_cells.clear()
 	route_world = PackedVector2Array()
 	reserved_sites.clear()
@@ -1713,88 +1728,146 @@ func _tex_as_image(tex: Texture2D) -> Image:
 		img.convert(Image.FORMAT_RGBA8)
 	return img
 
-func _build_map_texture() -> void:
-	var ts: int = maxi(1, tile_size)
-	var fade: int = _tile_blend_fade(ts)
-	var w: int = map_width * ts
-	var h: int = map_height * ts
-	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
-	# Kэшируем оба mixed-варианта (v1/v2) каждого биома и скал.
-	var pairs: Dictionary = {}
-	var rock_pair: Array = [_tex_as_image(ROCK_TEX_V1), _tex_as_image(ROCK_TEX_V2)]
+func get_chunk_count() -> Vector2i:
+	return Vector2i(
+		int(ceil(float(map_width) / float(CHUNK_CELLS))),
+		int(ceil(float(map_height) / float(CHUNK_CELLS)))
+	)
+
+func get_cached_chunk_count() -> int:
+	return _chunks.size()
+
+func get_chunk_stats() -> Dictionary:
+	return {
+		"chunk_cells": CHUNK_CELLS,
+		"chunk_px": CHUNK_CELLS * maxi(1, int(tile_size)),
+		"cache_limit": chunk_cache_limit,
+		"cached": _chunks.size(),
+		"built": _chunk_build_count,
+		"evicted": _chunk_evict_count,
+		"visible": _last_visible_chunks,
+	}
+
+func _invalidate_chunks() -> void:
+	_chunks.clear()
+	_chunk_order.clear()
+	_chunk_build_count = 0
+	_chunk_evict_count = 0
+	_surface_cache_ready = false
+	_surf_keys = PackedStringArray()
+	_surf_imgs.clear()
+	_tile_pairs.clear()
+	_rock_pair.clear()
+	_last_visible_chunks = Rect2i(-99999, -99999, 0, 0)
+
+func _prepare_surface_cache() -> void:
+	if _surface_cache_ready:
+		return
+	_surface_cache_ready = true
+	_tile_pairs.clear()
+	_rock_pair = [_tex_as_image(ROCK_TEX_V1), _tex_as_image(ROCK_TEX_V2)]
 	for biome_k: Variant in BIOME_TEX_V1.keys():
 		var b1: Image = _tex_as_image(BIOME_TEX_V1[biome_k])
 		var b2: Image = _tex_as_image(BIOME_TEX_V2[biome_k])
-		pairs[str(biome_k)] = [b1, b2]
+		_tile_pairs[str(biome_k)] = [b1, b2]
 	var cell_count: int = map_width * map_height
-	var surf_keys: PackedStringArray = PackedStringArray()
-	surf_keys.resize(cell_count)
-	var surf_imgs: Array = []
-	surf_imgs.resize(cell_count)
+	_surf_keys = PackedStringArray()
+	_surf_keys.resize(cell_count)
+	_surf_imgs = []
+	_surf_imgs.resize(cell_count)
 	for y in range(map_height):
-		var gy: int = y * ts
 		for x in range(map_width):
-			var gx: int = x * ts
-			var dst := Vector2i(gx, gy)
 			var ci: int = y * map_width + x
-			if int(grid[y][x]) == 1:
+			var is_wall: bool = y < grid.size() and x < (grid[y] as Array).size() and int(grid[y][x]) == 1
+			if is_wall:
 				var rv: int = _surface_variant(x, y, "rock_cliff")
-				var rimg: Image = rock_pair[rv - 1] as Image
+				var rimg: Image = _rock_pair[rv - 1] as Image
 				if rimg != null:
-					var rtw: int = rimg.get_width()
-					var rth: int = rimg.get_height()
-					img.blit_rect(rimg, Rect2i(gx % rtw, gy % rth, ts, ts), dst)
-					surf_keys[ci] = "rock:%d" % rv
-					surf_imgs[ci] = rimg
+					_surf_keys[ci] = "rock:%d" % rv
+					_surf_imgs[ci] = rimg
 				else:
-					img.fill_rect(Rect2i(gx, gy, ts, ts), WALL_COLOR)
-					img.fill_rect(Rect2i(gx, gy, ts, 4), WALL_TOP_COLOR)
-					surf_keys[ci] = "flat_rock"
-					surf_imgs[ci] = null
+					_surf_keys[ci] = "flat_rock"
+					_surf_imgs[ci] = null
 			else:
-				var biome := str(biome_grid[y][x]) if biome_grid.size() > y else "meadow"
+				var biome: String = "meadow"
+				if y < biome_grid.size() and x < (biome_grid[y] as Array).size():
+					biome = str(biome_grid[y][x])
 				var bv: int = _surface_variant(x, y, biome)
-				var pair: Array = pairs.get(biome, [])
+				var pair: Array = _tile_pairs.get(biome, [])
 				var src_img: Image = (pair[bv - 1] as Image) if pair.size() >= 2 else null
 				if src_img != null:
-					var tw: int = src_img.get_width()
-					var th: int = src_img.get_height()
-					img.blit_rect(src_img, Rect2i(gx % tw, gy % th, ts, ts), dst)
-					surf_keys[ci] = "%s:%d" % [biome, bv]
-					surf_imgs[ci] = src_img
+					_surf_keys[ci] = "%s:%d" % [biome, bv]
+					_surf_imgs[ci] = src_img
 				else:
-					var col_pair: Array = BIOME_COLORS.get(biome, BIOME_COLORS["meadow"])
+					_surf_keys[ci] = "flat:%s" % biome
+					_surf_imgs[ci] = null
+
+func _build_chunk_texture(cc: Vector2i) -> ImageTexture:
+	var total: Vector2i = get_chunk_count()
+	if cc.x < 0 or cc.y < 0 or cc.x >= total.x or cc.y >= total.y:
+		return null
+	_prepare_surface_cache()
+	var ts: int = maxi(1, tile_size)
+	var fade: int = _tile_blend_fade(ts)
+	var x0: int = cc.x * CHUNK_CELLS
+	var y0: int = cc.y * CHUNK_CELLS
+	var x1: int = mini(map_width, x0 + CHUNK_CELLS)
+	var y1: int = mini(map_height, y0 + CHUNK_CELLS)
+	var cw: int = (x1 - x0) * ts
+	var ch: int = (y1 - y0) * ts
+	if cw <= 0 or ch <= 0:
+		return null
+	var img := Image.create_empty(cw, ch, false, Image.FORMAT_RGBA8)
+	# 1) Базовая укладка тайлов чанка.
+	for y in range(y0, y1):
+		var gy: int = y * ts
+		var ly: int = (y - y0) * ts
+		for x in range(x0, x1):
+			var gx: int = x * ts
+			var lx: int = (x - x0) * ts
+			var ci: int = y * map_width + x
+			var src_img: Image = _surf_imgs[ci] as Image
+			if src_img != null:
+				var tw: int = src_img.get_width()
+				var th: int = src_img.get_height()
+				img.blit_rect(src_img, Rect2i(gx % tw, gy % th, ts, ts), Vector2i(lx, ly))
+			else:
+				var key: String = _surf_keys[ci]
+				if key == "flat_rock":
+					img.fill_rect(Rect2i(lx, ly, ts, ts), WALL_COLOR)
+					img.fill_rect(Rect2i(lx, ly, ts, 4), WALL_TOP_COLOR)
+				else:
+					var biome_key: String = key.substr(5) if key.begins_with("flat:") else "meadow"
+					var col_pair: Array = BIOME_COLORS.get(biome_key, BIOME_COLORS["meadow"])
 					var c: Color = col_pair[0] if ((x + y) % 2 == 0) else col_pair[1]
-					img.fill_rect(Rect2i(gx, gy, ts, ts), c)
-					surf_keys[ci] = "flat:%s" % biome
-					surf_imgs[ci] = null
-	# Второй проход: альфа-смешивание соседних НАЗЕМНЫХ тайлов (биомы/варианты).
-	# Скалы и стены не смешиваются с землёй: их текстура не заходит на проходимые
-	# клетки и наоборот, поэтому граница гор остаётся чёткой.
+					img.fill_rect(Rect2i(lx, ly, ts, ts), c)
+	# 2) Альфа-смешивание с соседями (в том числе из соседних чанков — швы бесшовны).
 	if fade > 0:
 		var nbr_dx: Array[int] = [-1, 1, 0, 0]
 		var nbr_dy: Array[int] = [0, 0, -1, 1]
 		var corner_dx: Array[int] = [-1, 1, -1, 1]
 		var corner_dy: Array[int] = [-1, -1, 1, 1]
-		for y in range(map_height):
-			for x in range(map_width):
+		for y in range(y0, y1):
+			var gy: int = y * ts
+			var ly: int = (y - y0) * ts
+			for x in range(x0, x1):
 				var ci: int = y * map_width + x
-				var own_key: String = surf_keys[ci]
-				if surf_imgs[ci] == null or own_key.begins_with("rock") or own_key.begins_with("flat"):
+				var own_key: String = _surf_keys[ci]
+				if _surf_imgs[ci] == null or own_key.begins_with("rock") or own_key.begins_with("flat"):
 					continue
 				var gx: int = x * ts
-				var gy: int = y * ts
-				var dst := Vector2i(gx, gy)
+				var lx: int = (x - x0) * ts
+				var dst := Vector2i(lx, ly)
 				for d in range(4):
 					var nx: int = x + nbr_dx[d]
 					var ny: int = y + nbr_dy[d]
 					if nx < 0 or ny < 0 or nx >= map_width or ny >= map_height:
 						continue
 					var ni: int = ny * map_width + nx
-					var nkey: String = surf_keys[ni]
+					var nkey: String = _surf_keys[ni]
 					if nkey == own_key or nkey.begins_with("rock") or nkey.begins_with("flat"):
 						continue
-					var nimg: Image = surf_imgs[ni] as Image
+					var nimg: Image = _surf_imgs[ni] as Image
 					if nimg == null:
 						continue
 					var masked_all: Array = _masked_edges_for(nkey, nimg, ts, fade)
@@ -1802,17 +1875,16 @@ func _build_map_texture() -> void:
 					var ntw: int = nimg.get_width()
 					var nth: int = nimg.get_height()
 					img.blend_rect(masked, Rect2i(gx % ntw, gy % nth, ts, ts), dst)
-				# Диагональные соседи — мягкие углы переходов (маски 4..7).
 				for d in range(4):
 					var nx: int = x + corner_dx[d]
 					var ny: int = y + corner_dy[d]
 					if nx < 0 or ny < 0 or nx >= map_width or ny >= map_height:
 						continue
 					var ni: int = ny * map_width + nx
-					var nkey: String = surf_keys[ni]
+					var nkey: String = _surf_keys[ni]
 					if nkey == own_key or nkey.begins_with("rock") or nkey.begins_with("flat"):
 						continue
-					var nimg: Image = surf_imgs[ni] as Image
+					var nimg: Image = _surf_imgs[ni] as Image
 					if nimg == null:
 						continue
 					var masked_all: Array = _masked_edges_for(nkey, nimg, ts, fade)
@@ -1820,14 +1892,79 @@ func _build_map_texture() -> void:
 					var ntw: int = nimg.get_width()
 					var nth: int = nimg.get_height()
 					img.blend_rect(masked, Rect2i(gx % ntw, gy % nth, ts, ts), dst)
-	_map_tex = ImageTexture.create_from_image(img)
+	return ImageTexture.create_from_image(img)
+
+func _evict_chunks_if_needed(visible_rect: Rect2i = Rect2i()) -> void:
+	while _chunks.size() > chunk_cache_limit and not _chunk_order.is_empty():
+		var dropped: bool = false
+		for i in range(_chunk_order.size()):
+			var c: Vector2i = _chunk_order[i]
+			if visible_rect.size.x > 0 and visible_rect.size.y > 0 and visible_rect.has_point(c):
+				continue
+			_chunk_order.remove_at(i)
+			_chunks.erase(c)
+			_chunk_evict_count += 1
+			dropped = true
+			break
+		if not dropped:
+			break
+
+func _ensure_chunk_texture(cc: Vector2i, visible_rect: Rect2i = Rect2i()) -> ImageTexture:
+	if _chunks.has(cc):
+		return _chunks[cc] as ImageTexture
+	var tex: ImageTexture = _build_chunk_texture(cc)
+	if tex == null:
+		return null
+	_chunks[cc] = tex
+	_chunk_order.append(cc)
+	_chunk_build_count += 1
+	_evict_chunks_if_needed(visible_rect)
+	return tex
+
+func _visible_world_rect() -> Rect2:
+	if not is_inside_tree():
+		return Rect2(0.0, 0.0, float(map_width * maxi(1, tile_size)), float(map_height * maxi(1, tile_size)))
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return Rect2(0.0, 0.0, float(map_width * maxi(1, tile_size)), float(map_height * maxi(1, tile_size)))
+	var xf: Transform2D = get_global_transform_with_canvas()
+	return xf.affine_inverse() * Rect2(Vector2.ZERO, vp.get_visible_rect().size)
+
+func _visible_chunk_rect() -> Rect2i:
+	var total: Vector2i = get_chunk_count()
+	if total.x <= 0 or total.y <= 0:
+		return Rect2i(0, 0, 0, 0)
+	var ts: int = maxi(1, tile_size)
+	var map_w: float = float(map_width * ts)
+	var map_h: float = float(map_height * ts)
+	var vis: Rect2 = _visible_world_rect()
+	if vis.end.x <= 0.0 or vis.end.y <= 0.0 or vis.position.x >= map_w or vis.position.y >= map_h:
+		return Rect2i(0, 0, 0, 0)
+	var cs: float = float(CHUNK_CELLS * ts)
+	var cx0: int = clampi(int(floor(vis.position.x / cs)), 0, total.x - 1)
+	var cy0: int = clampi(int(floor(vis.position.y / cs)), 0, total.y - 1)
+	var cx1: int = clampi(int(floor((minf(vis.end.x, map_w) - 0.001) / cs)), 0, total.x - 1)
+	var cy1: int = clampi(int(floor((minf(vis.end.y, map_h) - 0.001) / cs)), 0, total.y - 1)
+	return Rect2i(cx0, cy0, cx1 - cx0 + 1, cy1 - cy0 + 1)
+
+func _process(_delta: float) -> void:
+	# При движении камеры перерисовываем карту только при смене набора видимых чанков.
+	var vr: Rect2i = _visible_chunk_rect()
+	if vr != _last_visible_chunks:
+		_last_visible_chunks = vr
+		queue_redraw()
 
 func _draw() -> void:
-	# Карта статична: рисуем её одной заранее собранной текстурой (1 draw call).
-	if _map_tex == null:
-		_build_map_texture()
-	if _map_tex != null:
-		draw_texture(_map_tex, Vector2.ZERO)
+	# Карта статична: рисуем только видимые чанки из LRU-кэша (ленивая сборка 512×512).
+	var vis_rc: Rect2i = _visible_chunk_rect()
+	_last_visible_chunks = vis_rc
+	var ts: int = maxi(1, tile_size)
+	for cy in range(vis_rc.position.y, vis_rc.position.y + vis_rc.size.y):
+		for cx in range(vis_rc.position.x, vis_rc.position.x + vis_rc.size.x):
+			var cc := Vector2i(cx, cy)
+			var tex: ImageTexture = _ensure_chunk_texture(cc, vis_rc)
+			if tex != null:
+				draw_texture(tex, Vector2(cx * CHUNK_CELLS * ts, cy * CHUNK_CELLS * ts))
 	# В debug-режиме поверх текстуры рисуем всю сетку (196 линий, перерисовка только при переключении).
 	if debug_draw:
 		for x in range(0, map_width + 1):
