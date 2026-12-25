@@ -20,7 +20,8 @@ var biome_grid: Array = [] # 2D: String biome id
 var astar: AStarGrid2D
 var start_cell: Vector2i = Vector2i(2, 2)
 var finish_cell: Vector2i = Vector2i(109, 81)
-var debug_draw: bool = true
+var debug_draw: bool = false
+var _map_tex: ImageTexture = null # заранее отрисованная текстура всей карты (1 draw call вместо ~1000)
 
 const FLOOR_COLOR := Color(0.36, 0.45, 0.28)
 const FLOOR_ALT_COLOR := Color(0.33, 0.42, 0.26)
@@ -54,6 +55,7 @@ func _pick_biome_texture_set() -> void:
 	var use_v2: bool = int(map_seed) % 2 == 1
 	_biome_tex_set = BIOME_TEX_V2 if use_v2 else BIOME_TEX_V1
 	_rock_tex = ROCK_TEX_V2 if use_v2 else ROCK_TEX_V1
+	_map_tex = null
 
 func _get_biome_texture(biome: String) -> Texture2D:
 	if _biome_tex_set.is_empty():
@@ -92,6 +94,7 @@ const BIOME_CARRY_MULT := {
 func generate() -> void:
 	if map_seed == 0:
 		map_seed = randi()
+	_map_tex = null
 	_init_grid()
 	_random_fill()
 	for i in range(smooth_steps):
@@ -365,49 +368,78 @@ func get_random_walkable_in_biome(rng: RandomNumberGenerator, biome: String, att
 			return grid_to_world(c) + Vector2(tile_size/2.0, tile_size/2.0)
 	return Vector2.ZERO
 
-func _draw() -> void:
-	# Рисуем только клетки в видимой области камеры (важно для больших карт).
-	var vis_rect := Rect2(0.0, 0.0, float(map_width * tile_size), float(map_height * tile_size))
-	var vp := get_viewport()
-	if vp != null:
-		var inv: Transform2D = vp.get_canvas_transform().affine_inverse()
-		var p0: Vector2 = inv * Vector2.ZERO
-		var p1: Vector2 = inv * vp.get_visible_rect().size
-		vis_rect = Rect2(p0, p1 - p0).grow(float(tile_size) * 2.0)
-	var x_start: int = clampi(int(floor(vis_rect.position.x / float(tile_size))), 0, map_width - 1)
-	var x_end: int = clampi(int(ceil(vis_rect.end.x / float(tile_size))), 0, map_width)
-	var y_start: int = clampi(int(floor(vis_rect.position.y / float(tile_size))), 0, map_height - 1)
-	var y_end: int = clampi(int(ceil(vis_rect.end.y / float(tile_size))), 0, map_height)
-	for y in range(y_start, y_end):
-		for x in range(x_start, x_end):
-			var rect := Rect2(x * tile_size, y * tile_size, tile_size, tile_size)
-			if grid[y][x] == 1:
-				if _rock_tex == null:
-					_pick_biome_texture_set()
-				if _rock_tex != null:
-					var rw: int = _rock_tex.get_width()
-					var rh: int = _rock_tex.get_height()
-					var rsrc := Rect2((x * tile_size) % rw, (y * tile_size) % rh, tile_size, tile_size)
-					draw_texture_rect_region(_rock_tex, rect, rsrc)
-					draw_rect(Rect2(x * tile_size, y * tile_size, tile_size, 4), Color(0.82, 0.78, 0.70, 0.16))
+func _tex_as_image(tex: Texture2D) -> Image:
+	if tex == null:
+		return null
+	var img: Image = tex.get_image()
+	if img == null or img.is_empty():
+		return null
+	if img.is_compressed():
+		img.decompress()
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	return img
+
+func _build_map_texture() -> void:
+	if _biome_tex_set.is_empty():
+		_pick_biome_texture_set()
+	var ts: int = maxi(1, tile_size)
+	var w: int = map_width * ts
+	var h: int = map_height * ts
+	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	# Кэшируем исходники текстур один раз (256x256), затем блитим тайлы в общий холст.
+	var bimg: Dictionary = {}
+	for biome_k: Variant in BIOME_TEX_V2.keys():
+		bimg[biome_k] = _tex_as_image(_get_biome_texture(str(biome_k)))
+	var rimg: Image = _tex_as_image(_rock_tex)
+	var overlay: Image = null
+	if rimg != null and ts >= 4:
+		overlay = Image.create_empty(ts, 4, false, Image.FORMAT_RGBA8)
+		overlay.fill(Color(0.82, 0.78, 0.70, 0.16))
+	var rock_tw: int = rimg.get_width() if rimg != null else 0
+	var rock_th: int = rimg.get_height() if rimg != null else 0
+	for y in range(map_height):
+		var gy: int = y * ts
+		for x in range(map_width):
+			var gx: int = x * ts
+			var dst := Vector2i(gx, gy)
+			if int(grid[y][x]) == 1:
+				if rimg != null:
+					var rsrc := Rect2i((gx % rock_tw), (gy % rock_th), ts, ts)
+					img.blit_rect(rimg, rsrc, dst)
+					if overlay != null:
+						img.blend_rect(overlay, Rect2i(0, 0, ts, 4), dst)
 				else:
-					draw_rect(rect, WALL_COLOR)
-					draw_rect(Rect2(x * tile_size, y * tile_size, tile_size, 4), WALL_TOP_COLOR)
+					img.fill_rect(Rect2i(gx, gy, ts, ts), WALL_COLOR)
+					img.fill_rect(Rect2i(gx, gy, ts, 4), WALL_TOP_COLOR)
 			else:
 				var biome := str(biome_grid[y][x]) if biome_grid.size() > y else "meadow"
-				var tex: Texture2D = _get_biome_texture(biome)
-				if tex != null:
-					var tw: int = tex.get_width()
-					var th: int = tex.get_height()
-					var src := Rect2((x * tile_size) % tw, (y * tile_size) % th, tile_size, tile_size)
-					draw_texture_rect_region(tex, rect, src)
+				var src_img: Image = bimg.get(biome, null) as Image
+				if src_img != null:
+					var tw: int = src_img.get_width()
+					var th: int = src_img.get_height()
+					var src := Rect2i((gx % tw), (gy % th), ts, ts)
+					img.blit_rect(src_img, src, dst)
 				else:
 					var pair: Array = BIOME_COLORS.get(biome, BIOME_COLORS["meadow"])
 					var c: Color = pair[0] if ((x + y) % 2 == 0) else pair[1]
-					draw_rect(rect, c)
-			if debug_draw:
-				draw_rect(rect, GRID_LINE_COLOR, false, 1.0)
+					img.fill_rect(Rect2i(gx, gy, ts, ts), c)
+	_map_tex = ImageTexture.create_from_image(img)
 
+func _draw() -> void:
+	# Карта статична: рисуем её одной заранее собранной текстурой (1 draw call).
+	if _map_tex == null:
+		_build_map_texture()
+	if _map_tex != null:
+		draw_texture(_map_tex, Vector2.ZERO)
+	# В debug-режиме поверх текстуры рисуем всю сетку (196 линий, перерисовка только при переключении).
+	if debug_draw:
+		for x in range(0, map_width + 1):
+			var px := float(x * tile_size)
+			draw_line(Vector2(px, 0.0), Vector2(px, float(map_height * tile_size)), GRID_LINE_COLOR, 1.0)
+		for y in range(0, map_height + 1):
+			var py := float(y * tile_size)
+			draw_line(Vector2(0.0, py), Vector2(float(map_width * tile_size), py), GRID_LINE_COLOR, 1.0)
 	# Start / Finish markers
 	_draw_marker(start_cell, START_COLOR, "СТАРТ")
 	_draw_marker(finish_cell, FINISH_COLOR, "ФИНИШ")

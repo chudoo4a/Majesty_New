@@ -53,7 +53,24 @@ func _process(delta: float) -> void:
 			else:
 				# target dead/invalid; keep marker in place (will be handled) or remove
 				target_enemy = null
-	queue_redraw()
+	# Анимируем/перерисовываем только стимулы в кадре (или при отсутствии камеры, напр. в тестах).
+	# 70+ далёких стимулов раньше перестраивали draw-команды каждый кадр и съедали ~3 мс.
+	if _is_near_camera():
+		queue_redraw()
+
+func _is_near_camera() -> bool:
+	var w: Variant = world
+	if w == null:
+		w = get_parent()
+	if w == null or not ("camera" in w):
+		return true
+	var cam: Variant = w.camera
+	if cam == null or not is_instance_valid(cam) or not (cam is Node2D):
+		return true
+	var cam_pos: Vector2 = (cam as Node2D).global_position
+	var zoom: Vector2 = (cam as Camera2D).zoom if cam is Camera2D else Vector2.ONE
+	var half: Vector2 = get_viewport_rect().size * 0.5 / Vector2(maxf(zoom.x, 0.01), maxf(zoom.y, 0.01)) + Vector2(120.0, 120.0)
+	return absf(global_position.x - cam_pos.x) <= half.x and absf(global_position.y - cam_pos.y) <= half.y
 
 func _draw() -> void:
 	match stimulus_type:

@@ -26,7 +26,7 @@ var path_index: int = 0
 var _carry_progress_dist: float = 0.0
 var _carry_progress_last: Vector2 = Vector2.ZERO
 var map: Node = null # MapGenerator
-var debug_draw: bool = true
+var debug_draw: bool = false
 
 # Slot system: 4 handles (2 left, 2 right)
 var slots: Array = [null, null, null, null] # each is Node or null

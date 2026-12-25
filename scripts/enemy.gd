@@ -609,7 +609,8 @@ func _process(delta: float) -> void:
 		else:
 			_think()
 	_act(delta)
-	if _lod_level == 0:
+	# Перерисовываем только видимые LOD 0/1; далёкий LOD 2 за пределами кадра не тратит кадры.
+	if _lod_level <= 1:
 		queue_redraw()
 
 func _enter_state(new_state: EnemyState) -> void:

@@ -26,7 +26,7 @@ var king: KingStretcher
 var camera: Camera2D
 var hud: CanvasLayer
 var info_label: Label
-var debug_draw: bool = true
+var debug_draw: bool = false
 var policy_tree_enabled: bool = false # гибрид policy tree + Utility AI (см. scripts/policy_tree.gd)
 
 var goblins: Array = []
@@ -717,8 +717,7 @@ func _count_enemies() -> Array:
 func _center_camera_on_king() -> void:
 	if king:
 		camera.global_position = king.global_position
-		if map != null:
-			map.queue_redraw()
+		# Карта рисуется одной статичной текстурой и следует за камерой сама — queue_redraw не нужен.
 
 func _is_fullscreen() -> bool:
 	var mode: int = DisplayServer.window_get_mode()
@@ -749,10 +748,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.pressed:
 			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 				camera.zoom = (camera.zoom * 1.1).clamp(Vector2(0.4, 0.4), Vector2(3, 3))
-				if map != null: map.queue_redraw()
 			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 				camera.zoom = (camera.zoom / 1.1).clamp(Vector2(0.4, 0.4), Vector2(3, 3))
-				if map != null: map.queue_redraw()
 			elif mb.button_index == MOUSE_BUTTON_LEFT and mb.double_click:
 				var world_pos: Vector2 = get_global_mouse_position()
 				if phase == GamePhase.PLAYING and king != null and world_pos.distance_to(king.global_position) < 40.0:
@@ -1198,11 +1195,8 @@ func _process(delta: float) -> void:
 		_update_camp(delta)
 		_update_world_automation(delta)
 		_check_win_lose()
-	if debug_draw:
-		for g in goblins:
-			if is_instance_valid(g): g.queue_redraw()
-		for e in enemies:
-			if is_instance_valid(e): e.queue_redraw()
+	# Debug-оверлеи перерисовываются только по явному переключению/изменению состояния,
+	# а не каждый кадр: постоянный queue_redraw всех юнитов был главным источником лагов.
 	# HUD/инспектор обновляем 5 раз в секунду, а не каждый кадр (важно для часа+).
 	_ui_refresh_timer -= delta
 	if _ui_refresh_timer <= 0.0:
@@ -1586,8 +1580,6 @@ func _handle_camera_pan(delta: float) -> void:
 	if Input.is_key_pressed(KEY_D) or Input.is_action_pressed("ui_right"): dir.x += 1
 	if dir != Vector2.ZERO:
 		camera.global_position += dir.normalized() * speed * delta
-		if map != null:
-			map.queue_redraw()
 
 # --- API for goblins/enemies ---
 func get_stimuli(kind: String) -> Array:

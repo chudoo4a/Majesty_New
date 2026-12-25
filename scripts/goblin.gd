@@ -33,6 +33,7 @@ var king: Node = null
 var world: Node = null
 
 var _think_timer: float = 0.0
+var _soft_accum: float = 0.0 # накопитель для «мягких» обновлений (мотивация/драйвы/мораль) на 10 Гц
 var _wander_timer: float = 0.0
 var _bob_t: float = 0.0
 var _carry_slot: int = -1
@@ -747,13 +748,20 @@ func _process(delta: float) -> void:
 				_unreachable_stimuli.erase(key)
 			else:
 				_unreachable_stimuli[key] = t_left
-	_update_drives(delta)
-	_update_social_roles(delta)
+	# Тяжёлые сканы окружения (драйвы/мотивация/мораль/социальные роли) обновляем 10 раз в секунду
+	# накопленным dt, а не каждый кадр: поведение то же, нагрузка на 50+ монстров и 20 гоблинов ниже в 6 раз.
+	_soft_accum += delta
+	if _soft_accum >= 0.1:
+		var soft_dt: float = _soft_accum
+		_soft_accum = 0.0
+		_update_drives(soft_dt)
+		_update_social_roles(soft_dt)
+		_update_morale(soft_dt)
+		_maybe_eat_food()
+		_update_carry_motivation(soft_dt)
+		_update_healing(soft_dt)
+		_update_passive_regen(soft_dt)
 	_tick_combat_timers(delta)
-	_maybe_eat_food()
-	_update_carry_motivation(delta)
-	_update_healing(delta)
-	_update_passive_regen(delta)
 	_think_timer -= delta
 	if _think_timer <= 0.0:
 		_think_timer = randf_range(0.35, 0.7)
@@ -2352,7 +2360,6 @@ func _tick_combat_timers(delta: float) -> void:
 		if _burst_timer <= 0.0:
 			_burst_timer = 0.0
 			_burst_damage = 0.0
-	_update_morale(delta)
 
 func _update_morale(delta: float) -> void:
 	var danger_near: bool = false
