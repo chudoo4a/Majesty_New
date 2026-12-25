@@ -138,6 +138,7 @@ func _init() -> void:
 	_test_p0_balance_and_talents()
 	_test_policy_tree()
 	_test_policy_hysteresis_p0()
+	_test_run_metrics_helper()
 	_test_archer_drummer_ai_and_range()
 	_test_flee_escort_and_party()
 	_test_monster_life_and_passive_xp()
@@ -758,6 +759,23 @@ func _test_policy_hysteresis_p0() -> void:
 	sk.free()
 	stub.free()
 	g.free()
+
+
+func _test_run_metrics_helper() -> void:
+	var RM = load("res://scripts/run_metrics.gd")
+	var decs: Array = [
+		{"team": "goblin", "unit_id": "u1", "unit_name": "Гоб", "action": "gold", "t": 1.0, "score": 0.50, "alt1_action": "eat_food", "alt1_score": 0.45},
+		{"team": "goblin", "unit_id": "u1", "unit_name": "Гоб", "action": "eat_food", "t": 2.0, "score": 0.60, "alt1_action": "", "alt1_score": 0.0},
+		{"team": "goblin", "unit_id": "u1", "unit_name": "Гоб", "action": "gold", "t": 3.0, "score": 0.70, "alt1_action": "", "alt1_score": 0.0},
+		{"team": "goblin", "unit_id": "u1", "unit_name": "Гоб", "action": "attack_hit", "t": 3.5, "score": 1.0},
+	]
+	var m: Dictionary = RM.compute_osc_metrics(decs)
+	_assert(int(m.get("goblin_decisions", 0)) == 4, "run metrics: counts goblin decisions")
+	_assert(int(m.get("choice_decisions", 0)) == 3, "run metrics: excludes event actions")
+	_assert(int(m.get("action_switches", 0)) == 2, "run metrics: counts action switches")
+	_assert(int(m.get("aba_10s", 0)) == 1, "run metrics: detects A->B->A within 10s")
+	_assert(int(m.get("close_gap", 0)) == 1, "run metrics: counts close score gap")
+	_assert(absf(float(m.get("osc_index", 0.0)) - 33.33) < 0.05, "run metrics: osc_index = 100*aba/choices")
 
 
 func _test_archer_drummer_ai_and_range() -> void:
@@ -1970,7 +1988,7 @@ func _test_sprite_storage_layout() -> void:
 		_assert(ResourceLoader.exists(SpriteStorage.sheet_path(cid)), "storage path matches manifest: " + cid)
 
 func _test_all_scripts_load() -> void:
-	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd"]:
+	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd"]:
 		var sc: Variant = load("res://scripts/" + f)
 		_assert(sc != null, "script loads: " + f)
 

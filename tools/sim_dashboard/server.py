@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / 'static'
 DB_PATH = ROOT / 'data' / 'stats.db'
+LIVE_DIR = ROOT / 'data' / 'live_runs'
 
 
 def db():
@@ -31,7 +32,15 @@ def init_db():
         enemies_alive INTEGER,
         gold INTEGER,
         phase TEXT,
+        source TEXT DEFAULT 'sim',
+        session_id TEXT,
+        tags TEXT DEFAULT '[]',
         raw_json TEXT
+    );
+    CREATE TABLE IF NOT EXISTS live_sessions (
+        session_id TEXT PRIMARY KEY,
+        run_id INTEGER,
+        ingested_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS run_counters (
         run_id INTEGER,
@@ -88,6 +97,15 @@ def init_db():
         meta_json TEXT
     );
     ''')
+    # Миграция старых баз: колонки источника/сессии/тегов для разметки живых прогонов.
+    cols = {row[1] for row in conn.execute('PRAGMA table_info(runs)').fetchall()}
+    if 'source' not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN source TEXT DEFAULT 'sim'")
+    if 'session_id' not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN session_id TEXT")
+    if 'tags' not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN tags TEXT DEFAULT '[]'")
+    conn.execute("UPDATE runs SET source='sim' WHERE source IS NULL OR source=''")
     conn.commit()
     conn.close()
 
@@ -110,10 +128,14 @@ def read_json(handler):
 
 
 def ingest_run(payload):
+    scenario = str(payload.get('scenario') or '')
+    source = str(payload.get('source') or ('live_gameplay' if scenario == 'live_play' else 'sim'))
+    session_id = str(payload.get('session_id') or '')
+    tags = payload.get('tags') or (['live', 'manual', 'gameplay'] if source == 'live_gameplay' else [])
     conn = db()
     cur = conn.cursor()
-    cur.execute('''INSERT INTO runs(scenario,seed,seconds,goblins_alive,enemies_alive,gold,phase,raw_json)
-                   VALUES(?,?,?,?,?,?,?,?)''', (
+    cur.execute('''INSERT INTO runs(scenario,seed,seconds,goblins_alive,enemies_alive,gold,phase,source,session_id,tags,raw_json)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)''', (
         payload.get('scenario'),
         payload.get('seed'),
         payload.get('seconds'),
@@ -121,6 +143,9 @@ def ingest_run(payload):
         payload.get('enemies_alive'),
         payload.get('gold'),
         str(payload.get('phase')),
+        source,
+        session_id,
+        json.dumps(tags, ensure_ascii=False),
         json.dumps(payload, ensure_ascii=False),
     ))
     run_id = cur.lastrowid
@@ -150,6 +175,48 @@ def ingest_run(payload):
     conn.commit()
     conn.close()
     return run_id
+
+
+def ingest_live_runs():
+    """Scan tools/sim_dashboard/data/live_runs/*.json and ingest manual runs once.
+
+    Manual game sessions write scenario='live_play' / source='live_gameplay';
+    files starting with '_' are in-progress checkpoints and are skipped.
+    """
+    if not LIVE_DIR.exists():
+        return 0
+    init_db()
+    conn = db()
+    ingested = 0
+    for path in sorted(LIVE_DIR.glob('*.json')):
+        if path.name.startswith('_'):
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding='utf-8'))
+        except Exception as e:
+            print(f'[dashboard] skip live file {path.name}: {e}')
+            continue
+        if not isinstance(payload, dict):
+            continue
+        sid = str(payload.get('session_id') or path.stem)
+        already = conn.execute('SELECT run_id FROM live_sessions WHERE session_id=?', (sid,)).fetchone()
+        if already:
+            continue
+        payload['scenario'] = payload.get('scenario') or 'live_play'
+        payload['source'] = payload.get('source') or 'live_gameplay'
+        payload['session_id'] = sid
+        payload.setdefault('tags', ['live', 'manual', 'gameplay'])
+        try:
+            run_id = ingest_run(payload)
+        except Exception as e:
+            print(f'[dashboard] live ingest failed {path.name}: {e}')
+            continue
+        conn.execute('INSERT OR REPLACE INTO live_sessions(session_id, run_id) VALUES(?,?)', (sid, run_id))
+        conn.commit()
+        ingested += 1
+        print(f'[dashboard] ingested live run {sid} -> run_id={run_id}')
+    conn.close()
+    return ingested
 
 
 def _collect_policy(rows):
@@ -267,6 +334,7 @@ def _run_filters(args):
     min_s = args.get('min_seconds', [''])[0].strip()
     max_s = args.get('max_seconds', [''])[0].strip()
     scenario = args.get('scenario', [''])[0].strip()
+    source = args.get('source', [''])[0].strip()
     if min_s != '':
         where.append('seconds >= ?')
         vals.append(float(min_s))
@@ -276,6 +344,9 @@ def _run_filters(args):
     if scenario != '':
         where.append('scenario = ?')
         vals.append(scenario)
+    if source != '':
+        where.append('source = ?')
+        vals.append(source)
     clause = ('WHERE ' + ' AND '.join(where)) if where else ''
     return clause, vals
 
@@ -284,13 +355,19 @@ def query_runs(args=None):
     args = args or {}
     clause, vals = _run_filters(args)
     conn = db()
-    rows = conn.execute(f'''SELECT id, created_at, scenario, seed, seconds, goblins_alive, enemies_alive, gold, phase
+    rows = conn.execute(f'''SELECT id, created_at, scenario, seed, seconds, goblins_alive, enemies_alive, gold, phase,
+                                   source, session_id, tags
                            FROM runs {clause} ORDER BY id DESC LIMIT 500''', vals).fetchall()
     result = []
     for r in rows:
         item = dict(r)
+        try:
+            item['tags'] = json.loads(item.get('tags') or '[]')
+        except Exception:
+            item['tags'] = []
         counters = conn.execute('SELECT name,value FROM run_counters WHERE run_id=?', (r['id'],)).fetchall()
         item['counters'] = {c['name']: c['value'] for c in counters}
+        item['is_live'] = (item.get('source') == 'live_gameplay' or item.get('scenario') == 'live_play')
         result.append(item)
     conn.close()
     return result
@@ -364,6 +441,8 @@ def query_summary(args=None):
         SELECT scenario, COUNT(*) as runs, AVG(goblins_alive) as avg_goblins_alive,
                AVG(enemies_alive) as avg_enemies_alive, AVG(gold) as avg_gold
         FROM runs {clause} GROUP BY scenario ORDER BY runs DESC''', vals).fetchall()]
+    by_source = [dict(r) for r in conn.execute(f'''
+        SELECT source, COUNT(*) as runs FROM runs {clause} GROUP BY source ORDER BY runs DESC''', vals).fetchall()]
     # counters/state totals need run id filter
     id_rows = conn.execute(f'SELECT id FROM runs {clause}', vals).fetchall()
     ids = [r['id'] for r in id_rows]
@@ -402,6 +481,7 @@ def query_summary(args=None):
     return {
         'runs': runs,
         'by_scenario': by_scenario,
+        'by_source': by_source,
         'counter_avg': counter_avg,
         'state_totals': state_totals,
         'decision_reasons': decision_reasons,
@@ -422,6 +502,11 @@ def query_run(run_id):
         return None
     item = dict(r)
     item['counters'] = {x['name']: x['value'] for x in conn.execute('SELECT name,value FROM run_counters WHERE run_id=?', (run_id,)).fetchall()}
+    try:
+        item['tags'] = json.loads(item.get('tags') or '[]')
+    except Exception:
+        item['tags'] = []
+    item['is_live'] = (item.get('source') == 'live_gameplay' or item.get('scenario') == 'live_play')
     item['state_samples'] = {}
     for x in conn.execute('SELECT side,state,samples FROM run_state_samples WHERE run_id=?', (run_id,)).fetchall():
         item['state_samples'].setdefault(x['side'], {})[x['state']] = x['samples']
@@ -489,6 +574,11 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         args = urllib.parse.parse_qs(parsed.query)
+        if path in ('/api/summary', '/api/runs'):
+            try:
+                ingest_live_runs()
+            except Exception as e:
+                print('[dashboard] live scan error:', e)
         if path == '/api/summary':
             return json_response(self, query_summary(args))
         if path == '/api/runs':
@@ -518,6 +608,10 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     init_db()
+    try:
+        ingest_live_runs()
+    except Exception as e:
+        print('[dashboard] live scan error:', e)
     port = int(os.environ.get('PORT', '8787'))
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
     print(f'[dashboard] http://127.0.0.1:{port}  db={DB_PATH}')

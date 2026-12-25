@@ -28,6 +28,14 @@
 
 `osc_metrics` (policy tree, антиосцилляционный слой): `goblin_decisions`, `choice_decisions` (без событийных записей), `action_switches`, `aba_10s` (паттерны A→B→A в окне 10 с), `osc_index = 100 × aba_10s / choice_decisions`, `close_gap` (разрыв с alt1 < 0.1), `policy_decisions`, `policy_mismatch`, `carry_escort_switches`. Дополнительно в `[SIM]` печатается строка `[SIM] osc: {...}`.
 
+### Живые (ручные) прогоны
+
+При обычном (не headless) запуске `scripts/main.gd` сам записывает игровую сессию в `tools/sim_dashboard/data/live_runs/`:
+- чекпоинты каждые 15 с — в `_partial_<session>.json` (дашборд их игнорирует);
+- финальный файл `<session>.json` — при победе, поражении, рестарте по `R` или выходе из игры;
+- метки: `scenario="live_play"`, `source="live_gameplay"`, `tags=["live","manual","gameplay"]`, `is_live=true`, `session_id`, `final_reason` (`win`/`loss`/`restart`/`window_close`/`exit`); формат совместим с `[SIM_JSON]` (счётчики, решения, события, таймлайн, `osc_metrics`).
+Headless-симуляции и blind-прогоны выставляют `run_source="sim"` и файлы не создают. `server.py` при старте и при запросах `/api/runs` / `/api/summary` автоматически подхватывает новые файлы из `live_runs/` (один раз на `session_id` через таблицу `live_sessions`) и пишет в `runs.source`. В дашборде есть фильтр «Источник» (`source=sim` / `source=live_gameplay`), а живые прогоны подписаны «Живой прогон (ручная игра)» и считаются отдельной карточкой «Живых прогонов». В `runs` также хранятся `session_id` и `tags`.
+
 ## Веб-дашборд
 
 Реализован на Python stdlib + SQLite + vanilla JS (`tools/sim_dashboard/`), без внешних зависимостей.

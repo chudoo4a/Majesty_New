@@ -77,6 +77,7 @@ func _init() -> void:
 		return
 	main = packed.instantiate()
 	main.start_seed = seed_val
+	main.run_source = "sim"
 	root.add_child(main)
 	await process_frame
 	await process_frame

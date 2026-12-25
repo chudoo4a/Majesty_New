@@ -73,6 +73,7 @@ func _run_seed(seed_val: int) -> Dictionary:
 	var packed = load("res://scenes/Main.tscn")
 	var main = packed.instantiate()
 	main.start_seed = seed_val
+	main.run_source = "sim"
 	root.add_child(main)
 	await process_frame
 	await process_frame

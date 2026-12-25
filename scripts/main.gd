@@ -17,6 +17,7 @@ const Enemy = preload("res://scripts/enemy.gd")
 const PoiMarker = preload("res://scripts/poi_marker.gd")
 const HumanSquadScript = preload("res://scripts/human_squad.gd")
 const PunitiveMarkerScript = preload("res://scripts/punitive_marker.gd")
+const RunMetrics = preload("res://scripts/run_metrics.gd")
 
 @export var map_width: int = 112
 @export var map_height: int = 84
@@ -285,10 +286,195 @@ func record_decision(d: Dictionary) -> void:
 var world_event_log: Array = []
 const WORLD_EVENT_LOG_MAX := 1000
 
+# --- Запись ручных (живых) игровых прогонов ---------------------------------
+# Ручная игра автоматически сохраняется в tools/sim_dashboard/data/live_runs/ и
+# помечается scenario="live_play", source="live_gameplay" — чтобы анализ отличал
+# живой игровой опыт от headless-симуляций.
+const LIVE_RUNS_DIR := "res://tools/sim_dashboard/data/live_runs"
+const LIVE_CHECKPOINT_INTERVAL := 15.0
+const LIVE_SAMPLE_INTERVAL := 1.0
+const LIVE_MIN_SECONDS := 2.0
+var run_source: String = "manual" # "manual" — живая игра, "sim" — headless-симуляции/тесты
+var live_runs_dir: String = LIVE_RUNS_DIR
+var _live_session_id: String = ""
+var _live_started_at: String = ""
+var _live_elapsed: float = 0.0
+var _live_sample_acc: float = 0.0
+var _live_checkpoint_acc: float = 0.0
+var _live_state_counts: Dictionary = {"goblin": {}, "enemy": {}}
+var _live_timeline: Array = []
+var _live_finalized: bool = false
+var _live_reason: String = ""
+
 func record_world_event(event: String, meta: Dictionary = {}) -> void:
 	world_event_log.append({"t": _world_time, "event": event, "meta": meta})
 	if world_event_log.size() > WORLD_EVENT_LOG_MAX + 200:
 		world_event_log = world_event_log.slice(world_event_log.size() - WORLD_EVENT_LOG_MAX, world_event_log.size())
+
+func _init_live_session() -> void:
+	_live_elapsed = 0.0
+	_live_sample_acc = 0.0
+	_live_checkpoint_acc = 0.0
+	_live_state_counts = {"goblin": {}, "enemy": {}}
+	_live_timeline.clear()
+	_live_finalized = false
+	_live_reason = ""
+	_live_started_at = Time.get_datetime_string_from_system(true)
+	var stamp: String = _live_started_at.replace(":", "").replace("-", "").replace("T", "_").replace(" ", "_")
+	var map_ok: bool = map != null and is_instance_valid(map)
+	var seed_val: int = int(map.map_seed) if map_ok else int(start_seed)
+	_live_session_id = "live_%s_seed%d_%d" % [stamp, seed_val, int(Time.get_ticks_msec()) % 1000]
+
+func _resolve_live_runs_dir() -> String:
+	var dir_abs: String = ProjectSettings.globalize_path(live_runs_dir)
+	DirAccess.make_dir_recursive_absolute(dir_abs)
+	if DirAccess.dir_exists_absolute(dir_abs):
+		return dir_abs
+	var user_abs: String = ProjectSettings.globalize_path("user://live_runs")
+	DirAccess.make_dir_recursive_absolute(user_abs)
+	return user_abs
+
+func _sample_live_state() -> void:
+	var g_states: Dictionary = {}
+	var e_states: Dictionary = {}
+	var gs: Array = get_goblins()
+	for g: Variant in gs:
+		if not is_instance_valid(g):
+			continue
+		var gk: String = str(g.state) if "state" in g else "?"
+		g_states[gk] = int(g_states.get(gk, 0)) + 1
+		_live_state_counts["goblin"][gk] = int(_live_state_counts["goblin"].get(gk, 0)) + 1
+	var es: Array = get_enemies()
+	for e: Variant in es:
+		if not is_instance_valid(e):
+			continue
+		var ek: String = str(e.state) if "state" in e else "?"
+		e_states[ek] = int(e_states.get(ek, 0)) + 1
+		_live_state_counts["enemy"][ek] = int(_live_state_counts["enemy"].get(ek, 0)) + 1
+	_live_timeline.append({
+		"t": snappedf(_live_elapsed, 0.1),
+		"g": g_states,
+		"e": e_states,
+		"g_alive": gs.size(),
+		"e_alive": es.size(),
+	})
+	if _live_timeline.size() > 7200:
+		_live_timeline = _live_timeline.slice(_live_timeline.size() - 7200, _live_timeline.size())
+
+func _build_live_payload(is_final: bool, reason: String) -> Dictionary:
+	var goblin_rows: Array = []
+	for g: Variant in get_goblins():
+		if not is_instance_valid(g):
+			continue
+		var g_type: String = str(g.type_name_ru()) if g.has_method("type_name_ru") else ""
+		var g_spec: String = str(g.specialization) if "specialization" in g else ""
+		goblin_rows.append({
+			"name": str(g.goblin_name),
+			"level": int(g.level),
+			"hp": int(g.hp),
+			"max_hp": int(g.max_hp),
+			"motivation": float(g.carry_motivation),
+			"personal_gold": int(g.personal_gold),
+			"state": str(g.state),
+			"talents": g.talents.size() if "talents" in g else 0,
+			"talent_branch": str(g.talent_branch) if "talent_branch" in g else "",
+			"type": g_type,
+			"specialization": g_spec,
+			"strength": int(g.strength) if "strength" in g else 0,
+			"agility": int(g.agility) if "agility" in g else 0,
+			"str_growth": int(g.str_growth) if "str_growth" in g else 0,
+			"agi_growth": int(g.agi_growth) if "agi_growth" in g else 0,
+			"aptitude": (g.aptitude as Dictionary).duplicate(true) if "aptitude" in g else {},
+		})
+	var map_ok: bool = map != null and is_instance_valid(map)
+	var seed_val: int = int(map.map_seed) if map_ok else int(start_seed)
+	var osc_metrics: Dictionary = RunMetrics.compute_osc_metrics(decision_log)
+	var config: Dictionary = {
+		"sim_seconds": snappedf(_live_elapsed, 0.1),
+		"scenario": "live_play",
+		"seed": seed_val,
+		"engine": "godot4",
+		"build": "live_gameplay",
+		"run_source": "manual",
+		"is_live": true,
+		"is_final": is_final,
+		"session_id": _live_session_id,
+		"started_at": _live_started_at,
+		"saved_at": Time.get_datetime_string_from_system(true),
+		"map_width": int(map.map_width) if map_ok else 0,
+		"map_height": int(map.map_height) if map_ok else 0,
+	}
+	if has_method("get_ai_config"):
+		config["world"] = get_ai_config()
+	return {
+		"scenario": "live_play",
+		"source": "live_gameplay",
+		"tags": ["live", "manual", "gameplay"],
+		"is_live": true,
+		"is_final": is_final,
+		"session_id": _live_session_id,
+		"seed": seed_val,
+		"seconds": snappedf(_live_elapsed, 0.1),
+		"goblins_alive": get_goblins().size(),
+		"enemies_alive": get_enemies().size(),
+		"gold": int(gold),
+		"phase": str(phase),
+		"final_reason": reason,
+		"counters": sim_stats.duplicate(true),
+		"state_samples": {
+			"goblin": (_live_state_counts["goblin"] as Dictionary).duplicate(true),
+			"enemy": (_live_state_counts["enemy"] as Dictionary).duplicate(true),
+		},
+		"goblins": goblin_rows,
+		"decisions": decision_log.duplicate(true),
+		"osc_metrics": osc_metrics,
+		"timeline": _live_timeline.duplicate(true),
+		"world_events": world_event_log.duplicate(true),
+		"config": config,
+	}
+
+func _write_live_run(is_final: bool, reason: String) -> bool:
+	if run_source != "manual" or _live_session_id == "":
+		return false
+	var dir_abs: String = _resolve_live_runs_dir()
+	var prefix: String = "" if is_final else "_partial_"
+	var path: String = "%s/%s%s.json" % [dir_abs, prefix, _live_session_id]
+	var payload: Dictionary = _build_live_payload(is_final, reason)
+	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		push_warning("LIVE run save failed: %s" % path)
+		return false
+	f.store_string(JSON.stringify(payload))
+	f.close()
+	if is_final:
+		var partial_path: String = "%s/_partial_%s.json" % [dir_abs, _live_session_id]
+		if FileAccess.file_exists(partial_path):
+			DirAccess.remove_absolute(partial_path)
+		print("[LIVE] saved manual run %s (%s, %.1fs, seed %d)" % [_live_session_id, reason, _live_elapsed, int(map.map_seed) if (map != null and is_instance_valid(map)) else int(start_seed)])
+		world_event_log.append({"t": _world_time, "event": "live_run_saved", "meta": {"session_id": _live_session_id, "reason": reason, "seconds": snappedf(_live_elapsed, 0.1), "file": path}})
+	return true
+
+func _finalize_live_run(reason: String) -> void:
+	if run_source != "manual" or _live_finalized:
+		return
+	_live_finalized = true
+	_live_reason = reason
+	var keep: bool = _live_elapsed >= LIVE_MIN_SECONDS or reason in ["win", "loss"]
+	if keep:
+		_write_live_run(true, reason)
+	else:
+		var dir_abs: String = _resolve_live_runs_dir()
+		var partial_path: String = "%s/_partial_%s.json" % [dir_abs, _live_session_id]
+		if FileAccess.file_exists(partial_path):
+			DirAccess.remove_absolute(partial_path)
+
+func _exit_tree() -> void:
+	if run_source == "manual":
+		_finalize_live_run("exit")
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and run_source == "manual":
+		_finalize_live_run("window_close")
 
 func get_ai_config() -> Dictionary:
 	return {
@@ -332,6 +518,8 @@ func get_ai_config() -> Dictionary:
 	}
 
 func _ready() -> void:
+	if DisplayServer.get_name() == "headless":
+		run_source = "sim"
 	_setup_camera()
 	_setup_map()
 	_setup_king()
@@ -339,6 +527,8 @@ func _ready() -> void:
 	_spawn_initial_enemies()
 	_setup_hud()
 	_center_camera_on_king()
+	if run_source == "manual":
+		_init_live_session()
 
 func _setup_camera() -> void:
 	camera = Camera2D.new()
@@ -1746,6 +1936,8 @@ func _poke_goblins() -> void:
 			g._think_timer = min(g._think_timer, 0.15)
 
 func _regenerate() -> void:
+	if run_source == "manual" and not _live_finalized:
+		_finalize_live_run("restart")
 	_capture_campaign_leaders()
 	fallen_goblins.clear()
 	revive_open = false
@@ -1803,6 +1995,8 @@ func _regenerate() -> void:
 	_spawn_initial_goblins(); _spawn_initial_enemies()
 	_center_camera_on_king(); _refresh_hud()
 	_log("RESET seed=%d" % map.map_seed)
+	if run_source == "manual":
+		_init_live_session()
 
 func _process(delta: float) -> void:
 	_world_time += delta
@@ -1822,6 +2016,17 @@ func _process(delta: float) -> void:
 		if hud_note_timer <= 0.0:
 			hud_note = ""
 	if phase == GamePhase.PLAYING:
+		if run_source == "manual" and not _live_finalized:
+			_live_elapsed += delta
+			_live_sample_acc += delta
+			if _live_sample_acc >= LIVE_SAMPLE_INTERVAL:
+				_live_sample_acc -= LIVE_SAMPLE_INTERVAL
+				_sample_live_state()
+			if _live_elapsed >= LIVE_MIN_SECONDS:
+				_live_checkpoint_acc += delta
+				if _live_checkpoint_acc >= LIVE_CHECKPOINT_INTERVAL:
+					_live_checkpoint_acc = 0.0
+					_write_live_run(false, "checkpoint")
 		_update_world_pressure(delta)
 		_update_lairs(delta)
 		_update_camp(delta)
@@ -2190,11 +2395,13 @@ func _check_win_lose() -> void:
 		phase = GamePhase.WON
 		_log("WIN")
 		_show_status("*** ПОБЕДА: короля донесли! ***\nR — новая карта")
+		_finalize_live_run("win")
 		return
 	if king.hp <= 0:
 		phase = GamePhase.LOST
 		_log("LOSE")
 		_show_status("*** ПОРАЖЕНИЕ: короля потеряли! ***\nR — новая карта")
+		_finalize_live_run("loss")
 
 func _show_status(text: String) -> void:
 	if status_label == null:

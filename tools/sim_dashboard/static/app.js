@@ -15,6 +15,17 @@ const REASON_RU = {
 };
 function ruAction(a){ return ACTION_RU[a] || a || ''; }
 function ruReason(r){ return REASON_RU[r] || r || ''; }
+const SCENARIO_RU = {
+  mixed: 'Смешанный (mixed)', escort: 'Сопровождение (escort)', idle: 'Простой (idle)', combat: 'Бой (combat)',
+  peaceful_300: 'Мирная жизнь (peaceful_300)', lair: 'Штурм логова (lair)', camp: 'Стоянка (camp)',
+  long_run: 'Длинный прогон (long_run)', village_raid: 'Грабёж деревни (village_raid)',
+  punitive_expedition: 'Каратели (punitive_expedition)', live_play: 'Живой прогон (ручная игра)'
+};
+function ruScenario(r){
+  if (r && (r.source === 'live_gameplay' || r.scenario === 'live_play')) return 'Живой прогон (ручная игра)';
+  const s = typeof r === 'string' ? r : (r && r.scenario);
+  return SCENARIO_RU[s] || s || '';
+}
 
 const POLICY_LEAF_RU = {
   flee: 'Бежать', attack: 'Атаковать', defend_king: 'Защищать короля',
@@ -555,9 +566,11 @@ function stateDesc(side, code) {
 function filterParams() {
   const p = new URLSearchParams();
   const sc = el('fScenario').value.trim();
+  const src = el('fSource') ? el('fSource').value.trim() : '';
   const minS = el('fMinSec').value.trim();
   const maxS = el('fMaxSec').value.trim();
   if (sc) p.set('scenario', sc);
+  if (src) p.set('source', src);
   if (minS !== '') p.set('min_seconds', minS);
   if (maxS !== '') p.set('max_seconds', maxS);
   return p;
@@ -579,8 +592,10 @@ function renderCards(summary, runs) {
   const deaths = Number(totals.goblin_died||0);
   const attacks = Number(totals.attack_started||0);
   const dangerRatio = (deaths + Number(totals.flee_started||0)) / Math.max(1, attacks);
+  const liveCount = ((summary.by_source||[]).find(x => x.source === 'live_gameplay') || {}).runs || 0;
   const cards = [
     ['Прогонов в выборке', runCount],
+    ['Живых прогонов (ручная игра)', liveCount],
     ['Средне: брались за носилки', num(avgCarry,2)],
     ['Средне: побегов', num(avgFlee,2)],
     ['Средне: отказов от атаки', num(avgNoAtk,2)],
@@ -592,7 +607,8 @@ function renderCards(summary, runs) {
   `).join('');
   const parts = [];
   const ps = filterParams();
-  if (ps.get('scenario')) parts.push(`сценарий=${ps.get('scenario')}`);
+  if (ps.get('scenario')) parts.push(`сценарий=${ruScenario(ps.get('scenario'))}`);
+  if (ps.get('source')) parts.push(`источник=${ps.get('source') === 'live_gameplay' ? 'живая игра' : ps.get('source')}`);
   if (ps.get('min_seconds')) parts.push(`от ${ps.get('min_seconds')} сек`);
   if (ps.get('max_seconds')) parts.push(`до ${ps.get('max_seconds')} сек`);
   el('filterStatus').textContent = parts.length ? `Активен фильтр: ${parts.join(', ')}` : 'Фильтр не задан (показаны все прогоны).';
@@ -736,7 +752,7 @@ function renderRuns(runs) {
         const c = r.counters || {};
         const key = `атаки:${c.attack_started||0} побеги:${c.flee_started||0} отказ:${c.no_attack||0} смертьГ:${c.goblin_died||0} несли:${c.carry_attached||0}`;
         return `<tr class="run-row" data-id="${r.id}" style="cursor:pointer">
-          <td>${r.id}</td><td class="small">${esc(r.created_at)}</td><td>${esc(r.scenario)}</td><td>${esc(r.seed)}</td>
+          <td>${r.id}</td><td class="small">${esc(r.created_at)}</td><td>${esc(ruScenario(r))}</td><td>${esc(r.seed)}</td>
           <td>${esc(Number(r.seconds).toFixed(1))}</td><td>${esc(r.goblins_alive)}</td><td>${esc(r.enemies_alive)}</td><td>${esc(r.gold)}</td>
           <td class="small">${esc(key)}</td>
         </tr>`;
@@ -830,7 +846,8 @@ function renderRunDetail(r, unitFilter) {
     </div>
     <div class="kv">
       <div class="muted">ID прогона</div><div>${esc(r.id)}</div>
-      <div class="muted">Сценарий / seed / длительность</div><div>${esc(r.scenario)} / ${esc(r.seed)} / ${esc(Number(r.seconds).toFixed(1))} сек</div>
+      <div class="muted">Сценарий / seed / длительность</div><div>${esc(ruScenario(r))} / ${esc(r.seed)} / ${esc(Number(r.seconds).toFixed(1))} сек</div>
+      <div class="muted">Источник</div><div>${esc(r.source === 'live_gameplay' || r.scenario === 'live_play' ? 'Живой игровой опыт (ручная игра)' : 'Симуляция')}</div>
       <div class="muted">Живы (гоблины / враги) / золото</div><div>${esc(r.goblins_alive)} / ${esc(r.enemies_alive)} / ${esc(r.gold)}</div>
       <div class="muted">Конфиг</div><div class="small">${esc(JSON.stringify(r.config||{}))}</div>
     </div>
@@ -910,14 +927,14 @@ async function compareRuns() {
     return `<tr><td>${esc(meta[0])}</td><td>${va}</td><td>${vb}</td><td style="color:${d>0?'#d2a84a':(d<0?'#7cc36a':'#9aa7b4')}">${d>0?'+':''}${d}</td></tr>`;
   }).join('');
   el('compareResult').innerHTML = `
-    <div class="small muted">A: #${esc(ra.id)} ${esc(ra.scenario)} seed=${esc(ra.seed)} ${num(ra.seconds,1)}с | B: #${esc(rb.id)} ${esc(rb.scenario)} seed=${esc(rb.seed)} ${num(rb.seconds,1)}с</div>
+    <div class="small muted">A: #${esc(ra.id)} ${esc(ruScenario(ra))} seed=${esc(ra.seed)} ${num(ra.seconds,1)}с | B: #${esc(rb.id)} ${esc(ruScenario(rb))} seed=${esc(rb.seed)} ${num(rb.seconds,1)}с</div>
     <table><thead><tr><th>Метрика</th><th>A</th><th>B</th><th>Разница (B-A)</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 el('refreshBtn').addEventListener('click', refresh);
 el('compareBtn').addEventListener('click', compareRuns);
 el('applyFilterBtn').addEventListener('click', refresh);
-el('resetFilterBtn').addEventListener('click', () => { el('fScenario').value=''; el('fMinSec').value=''; el('fMaxSec').value=''; refresh(); });
+el('resetFilterBtn').addEventListener('click', () => { el('fScenario').value=''; if (el('fSource')) el('fSource').value=''; el('fMinSec').value=''; el('fMaxSec').value=''; refresh(); });
 el('saveBtn').addEventListener('click', async () => {
   const status = el('saveStatus');
   try {
