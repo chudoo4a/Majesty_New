@@ -1108,7 +1108,7 @@ func _test_lair_defense_and_damage() -> void:
 	l.hp = 80
 	l.take_damage(10, null)
 	_assert(l.hp == 70, "lair: take_damage reduces HP")
-	# На тревогу выходит только ограниченный гарнизон, а не все жители
+	# На тревогу выходит весь гарнизон логова (все привязанные защитники)
 	var m = MainScript.new()
 	var garrison: Array = []
 	for i in range(5):
@@ -1127,8 +1127,7 @@ func _test_lair_defense_and_damage() -> void:
 	lair.lair_id = 7
 	var attacker = G.new()
 	attacker.global_position = Vector2(60, 0)
-	var alerted: int = m.alert_lair_defenders(lair, attacker, 2)
-	_assert(alerted == 2, "lair: alarm alerts only defense allowance")
+	m.alert_enemies_near(lair.global_position, 280.0, attacker, 7)
 	var in_alert: int = 0
 	var still_home: int = 0
 	for e: Variant in garrison:
@@ -1136,8 +1135,9 @@ func _test_lair_defense_and_damage() -> void:
 			in_alert += 1
 		elif int(e.state) == int(E.EnemyState.HOME_IDLE):
 			still_home += 1
-	_assert(in_alert == 2, "lair: exactly 2 defenders leave on alarm")
-	_assert(still_home == 3, "lair: other residents stay inside")
+	_assert(in_alert == 5, "lair: all 5 defenders leave on alarm")
+	_assert(still_home == 0, "lair: no residents stay inside on alarm")
+	_assert(garrison.size() == 5, "lair: garrison has 5 residents")
 	m.free(); l.free(); lair.free(); attacker.free()
 	for e: Variant in garrison:
 		e.free()
