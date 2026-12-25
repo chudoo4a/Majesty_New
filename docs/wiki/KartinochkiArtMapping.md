@@ -2,6 +2,16 @@
 
 25 PNG 1024×1024 (RGB, серый фон) скопированы в `art/concepts/Картиночки/` (сырьё, в git не коммитится). Ниже — к какому игровому объекту относится каждый файл.
 
+## Внедрение в проект
+
+Арты разрезаны скриптом `tools/art/extract_kartinochki_art.py` и внедрены в игру; исходники лежат в `art/concepts/Картиночки/` (в git), манифест соответствий — `assets/kartinochki_manifest.json`.
+
+- **Персонажи (7 листов 4×4, клетка 128×128, 512×512 RGBA):** `assets/sprites/humans/<id>/<id>_sheet.png` + `_sheet.json` + `_preview.png`, общий превью — `assets/sprites/humans/preview.png`. Записи добавлены в `assets/sprites/manifest.json` (категория `humans`), `SpriteStorage.category_for()` понимает `royal_guard_*` и `villager_*`.
+  - `royal_guard_swordsman`, `royal_guard_captain`, `royal_guard_crossbowman`, `royal_guard_standard_bearer` → `scripts/human_soldier.gd` (`ART_SHEETS`, анимации idle/move/attack или shoot, разворот по `_facing`; fallback — старая процедурная отрисовка).
+  - `villager_farmer`, `villager_woman`, `villager_elder` → `scripts/villager.gd` (фермер/крестьянка чередуются по `_index`, староста — `_art_key="elder"`; анимации ходьбы/работы/боя/бегства, fallback — процедурная отрисовка).
+- **Деревни (6 текстур 384×384 RGBA):** `assets/textures/villages/village_simple.png`, `village_rich.png`, `village_forest.png`, `village_simple_destroyed.png`, `village_rich_destroyed.png`, `village_forest_destroyed.png`, превью — `assets/textures/villages/preview.png`. `scripts/village.gd` выбирает текстуру по `is_rich`/`village_type` и состоянию `LOOTED`/`RECOVERING` (разрушенная), рисует её вместо процедурных домиков и оставляет сверху маркер тревоги и подпись «РАЗГРАБЛЕНО / ВОССТАНОВЛЕНИЕ»; процедурная отрисовка осталась fallback.
+- **Предметы и маркеры (12 текстур 128×128 RGBA):** `assets/textures/items/` — `gold_pile.png`, `gold_coin.png`, `drum.png`, `meat.png`, `ration.png`, `wild_herb.png`, `wild_mushroom.png`, `stone.png`, `bounty.png`, `bounty_lair.png`, `explore_flag.png`, `village_raid.png`, превью — `assets/textures/items/preview.png`. `scripts/stimulus.gd` (`_art_tex()`, `_draw_art()`) использует их для `GOLD` (монета-приманка `is_lure` vs горка), `FOOD` (`meat` / `ration` / `wild`: грибы vs травы), `DRUM`, `STONE`, `BOUNTY` (звезда на врага vs кольцо на логово), `EXPLORE`, `VILLAGE_RAID`; `WHIP` и `FLAG` остаются процедурными. Для диких источников `main.gd` выставляет `source_type="mushroom"/"herb"`.
+
 ## Сводка
 
 | Группа | Файлов | Что это |

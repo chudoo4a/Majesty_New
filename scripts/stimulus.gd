@@ -4,6 +4,19 @@ class_name Stimulus
 
 enum StimulusType { GOLD, FOOD, DRUM, WHIP, FLAG, BOUNTY, STONE, EXPLORE, VILLAGE_RAID }
 
+const ART_GOLD_PILE := preload("res://assets/textures/items/gold_pile.png")
+const ART_GOLD_COIN := preload("res://assets/textures/items/gold_coin.png")
+const ART_DRUM := preload("res://assets/textures/items/drum.png")
+const ART_MEAT := preload("res://assets/textures/items/meat.png")
+const ART_RATION := preload("res://assets/textures/items/ration.png")
+const ART_WILD_HERB := preload("res://assets/textures/items/wild_herb.png")
+const ART_WILD_MUSHROOM := preload("res://assets/textures/items/wild_mushroom.png")
+const ART_STONE := preload("res://assets/textures/items/stone.png")
+const ART_BOUNTY := preload("res://assets/textures/items/bounty.png")
+const ART_BOUNTY_LAIR := preload("res://assets/textures/items/bounty_lair.png")
+const ART_EXPLORE_FLAG := preload("res://assets/textures/items/explore_flag.png")
+const ART_VILLAGE_RAID := preload("res://assets/textures/items/village_raid.png")
+
 @export var stimulus_type: StimulusType = StimulusType.GOLD
 @export var amount: int = 5
 @export var power: float = 1.0
@@ -93,7 +106,67 @@ func _is_near_camera() -> bool:
 	var half: Vector2 = get_viewport_rect().size * 0.5 / Vector2(maxf(zoom.x, 0.01), maxf(zoom.y, 0.01)) + Vector2(120.0, 120.0)
 	return absf(global_position.x - cam_pos.x) <= half.x and absf(global_position.y - cam_pos.y) <= half.y
 
+func _art_tex() -> Texture2D:
+	match stimulus_type:
+		StimulusType.GOLD:
+			return ART_GOLD_COIN if is_lure else ART_GOLD_PILE
+		StimulusType.FOOD:
+			if food_kind == "meat":
+				return ART_MEAT
+			if food_kind == "wild":
+				if source_type == "herb" or name.begins_with("ResHerb"):
+					return ART_WILD_HERB
+				return ART_WILD_MUSHROOM
+			return ART_RATION
+		StimulusType.DRUM:
+			return ART_DRUM
+		StimulusType.STONE:
+			return ART_STONE
+		StimulusType.BOUNTY:
+			return ART_BOUNTY_LAIR if target_lair >= 0 else ART_BOUNTY
+		StimulusType.EXPLORE:
+			return ART_EXPLORE_FLAG
+		StimulusType.VILLAGE_RAID:
+			return ART_VILLAGE_RAID
+		_:
+			return null
+
+func _draw_art(tex: Texture2D) -> void:
+	var bob: float = sin(_t * 2.8) * 1.5
+	var sz: float = 34.0
+	match stimulus_type:
+		StimulusType.FOOD:
+			sz = 30.0 if food_kind == "meat" else 28.0
+		StimulusType.GOLD:
+			sz = 30.0 if is_lure else 38.0
+		StimulusType.DRUM:
+			sz = 36.0
+		StimulusType.STONE:
+			sz = 28.0
+		StimulusType.BOUNTY:
+			sz = 38.0
+		StimulusType.EXPLORE:
+			sz = 38.0
+		StimulusType.VILLAGE_RAID:
+			sz = 38.0
+	draw_texture_rect(tex, Rect2(Vector2(-sz * 0.5, -sz * 0.55 + bob), Vector2(sz, sz)), false)
+	var f: Font = ThemeDB.fallback_font
+	if f == null:
+		return
+	if stimulus_type == StimulusType.BOUNTY and reward_gold > 0:
+		_draw_reward_text(f, str(reward_gold), Color(1.0, 0.95, 0.5), -sz * 0.55 - 6.0 + bob)
+	elif stimulus_type == StimulusType.EXPLORE and reward_gold > 0:
+		_draw_reward_text(f, str(reward_gold), Color(0.7, 0.9, 1.0), -sz * 0.55 - 6.0 + bob)
+
+func _draw_reward_text(f: Font, txt: String, col: Color, y: float) -> void:
+	draw_string_outline(f, Vector2(-16, y), txt, HORIZONTAL_ALIGNMENT_CENTER, 32, 10, 3, Color(0.08, 0.06, 0.04, 0.9))
+	draw_string(f, Vector2(-16, y), txt, HORIZONTAL_ALIGNMENT_CENTER, 32, 10, col)
+
 func _draw() -> void:
+	var art_tex: Texture2D = _art_tex()
+	if art_tex != null:
+		_draw_art(art_tex)
+		return
 	match stimulus_type:
 		StimulusType.GOLD:
 			var bob := sin(_t * 3.0) * 2.0

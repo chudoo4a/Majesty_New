@@ -9,6 +9,11 @@ enum VillagerState { WORK, ALERT, MUSTER, FIGHT, FLEE, RETURN }
 const ROLE_PEASANT := "peasant"
 const ROLE_ELDER := "elder"
 
+const ART_CELL := 128.0
+const ART_FARMER := preload("res://assets/sprites/humans/villager_farmer/villager_farmer_sheet.png")
+const ART_WOMAN := preload("res://assets/sprites/humans/villager_woman/villager_woman_sheet.png")
+const ART_ELDER := preload("res://assets/sprites/humans/villager_elder/villager_elder_sheet.png")
+
 const ALERT_STANDOFF_DIST := 44.0
 const REPATH_INTERVAL := 0.4
 const FLEE_HP_RATIO := 0.25
@@ -49,11 +54,23 @@ var _path_i: int = 0
 var _bob_t: float = 0.0
 var _facing: Vector2 = Vector2(0, 1)
 var _index: int = 0
+var _art_tex: Texture2D = null
+var _art_key: String = "farmer"
+var _anim_t: float = 0.0
+var _moving: bool = false
+var _last_pos: Vector2 = Vector2.ZERO
 
 func setup(village_ref: Node, role_key: String, home_world: Vector2, points: Array[Vector2], index: int = 0) -> void:
 	village = village_ref
 	role = role_key
 	_index = index
+	if role == ROLE_ELDER:
+		_art_key = "elder"
+		_art_tex = ART_ELDER
+	else:
+		_art_key = "woman" if (index % 2 == 1) else "farmer"
+		_art_tex = ART_WOMAN if _art_key == "woman" else ART_FARMER
+	_anim_t = float(index) * 0.37
 	home_pos = home_world
 	home_offset = home_pos - (village.global_position if village != null else Vector2.ZERO)
 	work_points = points.duplicate()
@@ -161,6 +178,8 @@ func tick(delta: float) -> void:
 	if not alive or delta <= 0.0:
 		return
 	_bob_t += delta
+	_anim_t += delta
+	var pos_before: Vector2 = global_position
 	_attack_cd = maxf(0.0, _attack_cd - delta)
 	_repath_timer = maxf(0.0, _repath_timer - delta)
 	_retarget_timer = maxf(0.0, _retarget_timer - delta)
@@ -177,6 +196,7 @@ func tick(delta: float) -> void:
 			_tick_fight(delta)
 		VillagerState.FLEE, VillagerState.RETURN:
 			_follow_path(delta, 10.0)
+	_moving = global_position.distance_to(pos_before) > 0.05
 	queue_redraw()
 
 func _tick_work(delta: float) -> void:
@@ -261,6 +281,8 @@ func _die(attacker: Node = null) -> void:
 func _draw() -> void:
 	if not alive:
 		return
+	if _draw_art():
+		return
 	var bob: float = sin(_bob_t * 5.0) * 0.8
 	draw_ellipse_shadow(Vector2(0, 3), 9.0, 4.0)
 	var body_col: Color = Color(0.72, 0.56, 0.36) if role == ROLE_PEASANT else Color(0.42, 0.50, 0.72)
@@ -299,3 +321,55 @@ func draw_ellipse_shadow(center: Vector2, rx: float, ry: float) -> void:
 		var a: float = TAU * float(i) / 14.0
 		pts.append(center + Vector2(cos(a) * rx, sin(a) * ry))
 	draw_colored_polygon(pts, Color(0.0, 0.0, 0.0, 0.22))
+
+func _draw_art() -> bool:
+	if _art_tex == null:
+		return false
+	var row: int = 0
+	var col: int = 0
+	match state:
+		VillagerState.FIGHT:
+			row = 2
+			col = int(_anim_t * 7.0) % 2
+		VillagerState.FLEE:
+			row = 1
+			col = int(_anim_t * 11.0) % 4
+		_:
+			if _moving:
+				row = 1
+				col = int(_anim_t * 8.0) % 4
+			elif state == VillagerState.WORK and _wait_timer > 0.0 and _art_key != "elder":
+				row = 2
+				if _art_key == "woman":
+					var seq: Array[int] = [0, 1, 3, 1]
+					col = seq[int(_anim_t * 4.0) % 4]
+				else:
+					col = int(_anim_t * 4.0) % 4
+			else:
+				row = 0
+				col = 0
+	var sz: float = 52.0 if _art_key == "elder" else 46.0
+	var top_y: float = 6.0 - sz
+	draw_ellipse_shadow(Vector2(0, 4), 11.0, 4.5)
+	var src := Rect2(col * ART_CELL, row * ART_CELL, ART_CELL, ART_CELL)
+	var flip: bool = _facing.x < -0.15
+	if flip:
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1.0, 1.0))
+	draw_texture_rect_region(_art_tex, Rect2(-sz * 0.5, top_y, sz, sz), src)
+	if flip:
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Тревожный маркер.
+	if state == VillagerState.ALERT or state == VillagerState.MUSTER or state == VillagerState.FIGHT:
+		var col_m: Color = Color(1.0, 0.86, 0.25) if state != VillagerState.FIGHT else Color(1.0, 0.35, 0.25)
+		var my: float = top_y - 3.0
+		draw_circle(Vector2(0, my), 5.0, col_m)
+		draw_rect(Rect2(-0.9, my - 3.0, 1.8, 4.2), Color(0.2, 0.12, 0.1))
+		draw_circle(Vector2(0, my + 2.2), 1.0, Color(0.2, 0.12, 0.1))
+	# Полоска здоровья.
+	if hp < max_hp:
+		var w: float = 22.0
+		var r: float = clampf(float(hp) / float(maxi(1, max_hp)), 0.0, 1.0)
+		var by: float = top_y - 12.0
+		draw_rect(Rect2(-w * 0.5, by, w, 3.0), Color(0.1, 0.08, 0.07, 0.8))
+		draw_rect(Rect2(-w * 0.5, by, w * r, 3.0), Color(0.35, 0.85, 0.35, 0.95))
+	return true

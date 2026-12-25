@@ -1,0 +1,32 @@
+{
+  "id": "royal_guard_crossbowman",
+  "role_group": "royal_guard",
+  "source": "art/concepts/Картиночки/a348fb71-2b1d-4709-919a-0692e126c886.png",
+  "grid": [
+    4,
+    4
+  ],
+  "cell": [
+    128,
+    128
+  ],
+  "columns": [
+    "frame_0",
+    "frame_1",
+    "frame_2",
+    "frame_3"
+  ],
+  "rows": [
+    "idle",
+    "move",
+    "shoot",
+    "hurt_death"
+  ],
+  "fps": {
+    "idle": 4.0,
+    "move": 8.0,
+    "action": 8.0,
+    "hurt": 6.0
+  },
+  "pivot": "bottom-center"
+}

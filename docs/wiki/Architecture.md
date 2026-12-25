@@ -40,7 +40,7 @@
 | `tests/blind_playthrough.gd` | Интерактивный слепой прогон через `obs.json`/`cmd.json` (пауза сцены между командами) |
 | `tests/blind_batch.gd` | Серия слепых прогонов по сидам |
 | `tools/sim_dashboard/` | Сервер, SQLite-схема, `static/` |
-| `assets/sprites/`, `assets/textures/` | Спрайты персонажей/короля и тайлы мира |
+| `assets/sprites/`, `assets/textures/`, `assets/ui/` | Спрайты персонажей/короля/людей, тайлы мира, текстуры деревень/предметов, UI-скин и иконки |
 
 ## Поток данных
 

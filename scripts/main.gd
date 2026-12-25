@@ -2127,6 +2127,7 @@ func _spawn_biome_resources() -> void:
 			s.amount = 1
 			s.is_loot = true
 			s.food_kind = "wild"
+			s.source_type = "mushroom"
 			s.world = self
 			s.name = "ResFood_%d" % _stim_id_seq; _stim_id_seq += 1
 			add_child(s); stimuli.append(s)
@@ -2142,6 +2143,7 @@ func _spawn_biome_resources() -> void:
 			s.amount = 1
 			s.is_loot = true
 			s.food_kind = "wild"
+			s.source_type = "herb"
 			s.world = self
 			s.name = "ResHerb_%d" % _stim_id_seq; _stim_id_seq += 1
 			add_child(s); stimuli.append(s)

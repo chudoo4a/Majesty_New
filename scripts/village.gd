@@ -8,6 +8,13 @@ class_name Village
 enum VillageState { WORKING, ALERT, MUSTER, FIGHTING, ROUT, LOOTED, RECOVERING }
 
 const VillagerScript = preload("res://scripts/villager.gd")
+const VILLAGE_ART_SIZE := 320.0
+const ART_VILLAGE_SIMPLE := preload("res://assets/textures/villages/village_simple.png")
+const ART_VILLAGE_RICH := preload("res://assets/textures/villages/village_rich.png")
+const ART_VILLAGE_FOREST := preload("res://assets/textures/villages/village_forest.png")
+const ART_VILLAGE_SIMPLE_DESTROYED := preload("res://assets/textures/villages/village_simple_destroyed.png")
+const ART_VILLAGE_RICH_DESTROYED := preload("res://assets/textures/villages/village_rich_destroyed.png")
+const ART_VILLAGE_FOREST_DESTROYED := preload("res://assets/textures/villages/village_forest_destroyed.png")
 
 const ALERT_RADIUS := 180.0
 const STAND_DOWN_RADIUS := 260.0
@@ -653,6 +660,15 @@ func _draw() -> void:
 	var y0: float = -4.0 * ts; var y1: float = 4.0 * ts
 	var ruined: bool = state == VillageState.LOOTED or state == VillageState.RECOVERING
 	var rec_stage: float = clampf(1.0 - recovery_timer / maxf(1.0, recovery_total), 0.0, 1.0) if ruined else 1.0
+	var art_tex: Texture2D = _village_art_tex(ruined)
+	if art_tex != null:
+		var half: float = VILLAGE_ART_SIZE * 0.5
+		var top_y: float = -half + 8.0
+		# Лёгкое затемнение для разграбленного состояния.
+		var mod: Color = Color(0.82, 0.80, 0.78, 0.97) if ruined else Color(1, 1, 1, 1)
+		draw_texture_rect(art_tex, Rect2(-half, top_y, VILLAGE_ART_SIZE, VILLAGE_ART_SIZE), false, mod)
+		_draw_village_overlay(top_y)
+		return
 	# Земляная площадка
 	draw_rect(Rect2(x0 + 6, y0 + 6, x1 - x0 - 12, y1 - y0 - 12), Color(0.37, 0.34, 0.24, 0.35))
 	# Дорожки к колодцу и от центра к воротам
@@ -675,11 +691,22 @@ func _draw() -> void:
 	_draw_well(well_offset)
 	# Костёр
 	_draw_fire(campfire_offset, state in [VillageState.LOOTED] or (ruined and rec_stage < 0.5))
-	# Тревожный маркер над деревней
+	# Тревожный маркер и подпись состояния.
+	_draw_village_overlay(y0)
+
+func _village_art_tex(ruined: bool) -> Texture2D:
+	if is_rich:
+		return ART_VILLAGE_RICH_DESTROYED if ruined else ART_VILLAGE_RICH
+	if village_type == "dark_forest":
+		return ART_VILLAGE_FOREST_DESTROYED if ruined else ART_VILLAGE_FOREST
+	return ART_VILLAGE_SIMPLE_DESTROYED if ruined else ART_VILLAGE_SIMPLE
+
+func _draw_village_overlay(top_y: float) -> void:
+	var rec_stage: float = clampf(1.0 - recovery_timer / maxf(1.0, recovery_total), 0.0, 1.0) if recovery_total > 0.0 else 1.0
 	if state == VillageState.ALERT or state == VillageState.MUSTER or state == VillageState.FIGHTING:
 		var pulse: float = 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.008)
 		var col: Color = Color(1.0, 0.82, 0.25, 0.85) if state != VillageState.FIGHTING else Color(1.0, 0.35, 0.25, 0.9)
-		var y_mark: float = y0 - 10.0
+		var y_mark: float = top_y - 12.0
 		draw_circle(Vector2(0, y_mark), 11.0 + pulse * 2.0, Color(col.r, col.g, col.b, 0.25))
 		draw_circle(Vector2(0, y_mark), 8.0, col)
 		draw_rect(Rect2(-1.2, y_mark - 5.0, 2.4, 6.0), Color(0.2, 0.1, 0.08))
@@ -688,7 +715,8 @@ func _draw() -> void:
 		var label: String = "РАЗГРАБЛЕНО" if state == VillageState.LOOTED else "ВОССТАНОВЛЕНИЕ %d%%" % int(rec_stage * 100.0)
 		var f: Font = ThemeDB.fallback_font
 		if f != null:
-			draw_string(f, Vector2(-70, y0 - 8), label, HORIZONTAL_ALIGNMENT_CENTER, 140, 10, Color(1.0, 0.75, 0.55, 0.95))
+			draw_string_outline(f, Vector2(-70, top_y - 6.0), label, HORIZONTAL_ALIGNMENT_CENTER, 140, 10, 3, Color(0.08, 0.06, 0.04, 0.9))
+			draw_string(f, Vector2(-70, top_y - 6.0), label, HORIZONTAL_ALIGNMENT_CENTER, 140, 10, Color(1.0, 0.80, 0.58, 0.98))
 
 func _draw_fence(x0: float, y0: float, x1: float, y1: float, ruined: bool, stage: float) -> void:
 	var col: Color = Color(0.42, 0.30, 0.18, 0.95) if not ruined else Color(0.28, 0.22, 0.17, 0.85)
