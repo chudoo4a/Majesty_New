@@ -121,10 +121,10 @@ const ROYAL_BANNER_MULT := 1.10
 const NEEDS_COMMIT_TIME := 2.5
 const ESCORT_COMMIT_TIME := 3.0
 const CARRY_COMMIT_TIME := 4.0
-const NEEDS_SWITCH_MARGIN := 0.05
+const NEEDS_SWITCH_MARGIN := 0.08
 const POLICY_CONFIDENCE_MIN := 0.65
 const POLICY_BONUS_MAX := 0.40
-const NEEDS_COMMIT_ACTIONS := ["carry", "gold", "eat_food", "stone", "explore", "raid_village"]
+const NEEDS_COMMIT_ACTIONS := ["carry", "gold", "eat_food", "stone", "explore", "raid_village", "collect_flag"]
 const NEEDS_COMMIT_OVERRIDES := ["attack", "attack_lair", "seek_ally"]
 const PACK_FOLLOW_START_DIST := 90.0
 const PACK_FOLLOW_STOP_DIST := 45.0
@@ -151,6 +151,15 @@ var _needs_commit_cd: float:
 	set(value): brain.needs_commit_cd = value
 var _escort_commit_cd: float = 0.0
 var _carry_commit_cd: float = 0.0
+# «Флаг сбора» (StimulusType.WHIP id=3): удержание на сборе и пауза повторного притяжения.
+const FLAG_HOLD_TIME: float = 6.0
+const FLAG_REVISIT_CD: float = 10.0
+const FLAG_ABORT_HP_RATIO: float = 0.45
+const FLAG_ABORT_ENEMY_DIST: float = 150.0
+const FLAG_SPOT_RING_R: float = 22.0
+var _flag_hold_timer: float = 0.0
+var _flag_revisit_cd: float = 0.0
+var _flag_hold_node: Node = null
 var _current_choice: String:
 	get: return brain.current_choice
 	set(value): brain.current_choice = value
@@ -218,6 +227,7 @@ var armor_bonus: int = 0
 const EVOLUTION_LEVEL_MIN := 2
 const EVOLUTION_POTENTIAL_MIN := 0.70
 const EVOLUTION_PROFILE_MIN := 3.0
+const EVOLUTION_PROFILE_MIN_BY_CLASS := {"drummer": 2.0}
 const SPECIALIZATION_LEVEL := 4
 const EVOLUTION_TARGETS := ["warrior", "archer", "carrier", "gatherer", "drummer"]
 # P0-баланс: переноска больше не даёт двойной бонус (склонность + опыт) так быстро.
@@ -225,17 +235,22 @@ const CARRY_APTITUDE_PER_SEC := 0.25
 const CARRY_ATTACH_APTITUDE := 0.75
 const CARRY_EXP_PER_SEC := 0.20
 const PEON_START_STONES := 4
-# P0-баланс: ближний бой — 1.0 за удар и +1.0 за добивание.
+# P0-баланс: ближний бой и стрельба из лука — 1.0 за удар и +1.0 за добивание.
+# Бросок подобранного камня — вспомогательное оружие пеона (мягкий прирост ranged: 0.35 + 0.35 за добивание),
+# иначе лавина бросков делает почти всех пеонов лучниками и вытесняет воинов/носильщиков/барабанщиков.
 const MELEE_HIT_APTITUDE := 1.0
-const THROW_APTITUDE := 1.0
+const THROW_APTITUDE := 0.35
+const THROW_KILL_APTITUDE := 0.35
 const KILL_BONUS_APTITUDE := 1.0
 # P1: поддержка барабанщика усиливает его ауру (до +30% на 300 очках поддержки).
 const DRUMMER_SUPPORT_AURA_PER_POINT := 0.001
 const DRUMMER_SUPPORT_AURA_MAX := 0.30
 # П2: сопровождение короля в походе даёт пеонам склонность к поддержке и опыт — из них вырастают барабанщики.
 # Темп подобран так, чтобы пеон, который в основном сопровождает, а не таскает/воюет, успевал стать барабанщиком.
-const ESCORT_SUPPORT_PER_SEC := 0.30
+const ESCORT_SUPPORT_PER_SEC := 0.65
 const ESCORT_EXP_PER_SEC := 0.20
+const DRUM_STIM_SUPPORT_PER_SEC := 0.20
+const DRUM_AURA_LEARN_PER_SEC := 0.12
 # П1: сбор камня/золота/флага даёт больше склонности, чтобы из пеонов вырастали собиратели.
 const GATHER_STONE_APTITUDE := 2.5
 const GATHER_GOLD_APTITUDE := 4.5
@@ -392,6 +407,9 @@ var _warrior_ai_ready: bool = false
 var _warrior_ai_frames: Dictionary = {}
 var _warrior_anim: String = "idle"
 var _warrior_anim_t: float = 0.0
+# Окно анимации удара/выстрела/броска после реальной атаки (в кадрах остаётся state ATTACKING и на подходе).
+var _attack_anim_t: float = 0.0
+var _last_attack_was_throw: bool = false
 var _warrior_face_left: bool = true
 var _death_anim_active: bool = false
 var _death_anim_t: float = 0.0
@@ -536,11 +554,12 @@ func _sprite_action_row(is_moving: bool, is_attacking: bool) -> int:
 		State.CARRYING:
 			return 2
 		State.ATTACKING:
+			if not is_attacking:
+				return 1 if is_moving else 0
+			if _last_attack_was_throw:
+				return 4
 			if goblin_type == GoblinType.ARCHER and _attack_target != null and is_instance_valid(_attack_target):
 				if global_position.distance_to(_attack_target.global_position) > 40.0:
-					return 4
-			if stones > 0 and _attack_target != null and is_instance_valid(_attack_target):
-				if global_position.distance_to(_attack_target.global_position) > attack_range + 6.0:
 					return 4
 			return 3
 		State.GATHERING:
@@ -590,11 +609,35 @@ func _warrior_ai_desired_anim(is_moving: bool, is_attacking: bool) -> String:
 		return "rest"
 	return "idle"
 
+func _start_attack_anim(duration: float, is_throw: bool) -> void:
+	_attack_anim_t = maxf(0.05, duration)
+	_last_attack_was_throw = is_throw
+
+## Анимация удара играет только сразу после реального удара/выстрела/броска в радиусе, а не на подходе.
+func _is_attack_strike_anim_active() -> bool:
+	if state != State.ATTACKING or _attack_anim_t <= 0.0:
+		return false
+	if _attack_target == null or not is_instance_valid(_attack_target):
+		return true # короткая доводка удара, если цель только что пала от этого удара
+	var reach: float = (throw_range + 8.0) if _last_attack_was_throw else (attack_range + 6.0)
+	return global_position.distance_to(_attack_target.global_position) <= reach
+
+## Движение в состоянии ATTACKING — это именно сближение с целью (до дальности броска/удара).
+func _is_attacking_approach() -> bool:
+	if state != State.ATTACKING or _attack_target == null or not is_instance_valid(_attack_target):
+		return false
+	if _is_attack_strike_anim_active():
+		return false
+	var stop_d: float = throw_range if (stones > 0 and attack_range < throw_range) else attack_range
+	return global_position.distance_to(_attack_target.global_position) > stop_d and path_index < path.size()
+
 func _update_warrior_ai_anim(delta: float) -> void:
 	if not _warrior_ai_ready:
 		return
 	var is_moving := (state in [State.WANDER, State.MOVE_TO_TARGET, State.GATHERING, State.GUARDING, State.FLEEING] or state == State.CARRYING) and path_index < path.size()
-	var is_attacking := state == State.ATTACKING
+	if state == State.ATTACKING:
+		is_moving = _is_attacking_approach()
+	var is_attacking := _is_attack_strike_anim_active()
 	var desired: String = _warrior_ai_desired_anim(is_moving, is_attacking)
 	if desired != _warrior_anim:
 		_warrior_anim = desired
@@ -816,8 +859,35 @@ func _aptitude_dominance_score(kind: String) -> float:
 func class_potential() -> Dictionary:
 	return GoblinProgressionScript.class_potential(aptitude, APTITUDE_KINDS, str_growth, agi_growth)
 
+const DRUMMER_EVOLUTION_PARTY_CAP := 0.20
+
+## Мягкий потолок доли барабанщиков в живом отряде (~20%, максимум 3): защищает от «пяти барабанщиков из одного сопровождения».
+func _drummer_cap_available() -> bool:
+	if world == null or not world.has_method("get_goblins"):
+		return true
+	var total: int = 0
+	var drums: int = 0
+	for o: Variant in world.get_goblins():
+		if not is_instance_valid(o) or not ("goblin_type" in o):
+			continue
+		if ("alive" in o) and not bool(o.alive):
+			continue
+		total += 1
+		if int(o.goblin_type) == int(GoblinType.DRUMMER):
+			drums += 1
+	var cap: int = mini(3, maxi(1, int(round(float(maxi(total, 1)) * DRUMMER_EVOLUTION_PARTY_CAP))))
+	return drums < cap
+
 func evolution_candidate() -> String:
-	return GoblinProgressionScript.evolution_candidate(int(goblin_type), is_leader, level, aptitude, class_potential(), int(GoblinType.PEON), EVOLUTION_LEVEL_MIN, EVOLUTION_TARGETS, EVOLUTION_POTENTIAL_MIN, EVOLUTION_PROFILE_MIN, POTENTIAL_APTITUDE)
+	var cand: String = GoblinProgressionScript.evolution_candidate(int(goblin_type), is_leader, level, aptitude, class_potential(), int(GoblinType.PEON), EVOLUTION_LEVEL_MIN, EVOLUTION_TARGETS, EVOLUTION_POTENTIAL_MIN, EVOLUTION_PROFILE_MIN, POTENTIAL_APTITUDE, EVOLUTION_PROFILE_MIN_BY_CLASS)
+	if cand == "drummer" and not _drummer_cap_available():
+		# Слоты поддержки заняты — можно развиваться в следующий подходящий класс, а не висеть в ожидании барабанщика.
+		var rest: Array = []
+		for t: String in EVOLUTION_TARGETS:
+			if t != "drummer":
+				rest.append(t)
+		return GoblinProgressionScript.evolution_candidate(int(goblin_type), is_leader, level, aptitude, class_potential(), int(GoblinType.PEON), EVOLUTION_LEVEL_MIN, rest, EVOLUTION_POTENTIAL_MIN, EVOLUTION_PROFILE_MIN, POTENTIAL_APTITUDE)
+	return cand
 
 func _is_safe_to_evolve() -> bool:
 	if not alive:
@@ -1203,6 +1273,7 @@ func _process(delta: float) -> void:
 		return
 	_bob_t += delta
 	_attack_cd = maxf(0.0, _attack_cd - delta)
+	_attack_anim_t = maxf(0.0, _attack_anim_t - delta)
 	_combat_timer = maxf(0.0, _combat_timer - delta)
 	speed_boost_timer = maxf(0.0, speed_boost_timer - delta)
 	slow_timer = maxf(0.0, slow_timer - delta)
@@ -1369,7 +1440,7 @@ func _update_social_roles(delta: float) -> void:
 			_drum_call_timer = 25.0
 			if world != null and world.has_method("spawn_drum_call"):
 				world.spawn_drum_call(global_position, self)
-				_add_aptitude("support", 1.0)
+				_add_aptitude("support", 2.0)
 	if goblin_type != GoblinType.ARCHER and goblin_type != GoblinType.DRUMMER:
 		_pack_leader_timer -= delta
 		if _pack_leader_timer <= 0.0 or _pack_leader == null or not is_instance_valid(_pack_leader) or _unreachable_stimuli.has(int(_pack_leader.get_instance_id())):
@@ -1426,9 +1497,8 @@ func _update_healing(delta: float) -> void:
 				_pick_wander_target(true)
 
 func _update_carry_motivation(delta: float) -> void:
-	# Drum/whip replenish motivation (drum weaker with distance).
+	# Drum replenishes motivation (weaker with distance); «Флаг сбора» не даёт мотивации/страха.
 	var drum_inf: float = _stimulus_influence("drum")
-	var whip_inf: float = _stimulus_influence("whip")
 	# Drummer role: motivates self and nearby goblins
 	if goblin_type == GoblinType.DRUMMER:
 		if _assigned_warrior != null and is_instance_valid(_assigned_warrior):
@@ -1439,8 +1509,9 @@ func _update_carry_motivation(delta: float) -> void:
 	var motiv_recover_mult: float = 1.25 if _has_talent("carrier_broad_shoulders") else 1.0
 	if drum_inf > 0.01:
 		carry_motivation += drum_inf * delta * 18.0 * motiv_recover_mult
-	if whip_inf > 0.01:
-		carry_motivation += whip_inf * delta * 28.0 * motiv_recover_mult
+	if goblin_type == GoblinType.PEON and drum_inf > 0.15:
+		# Слушая барабан (в т.ч. барабанный зов), пеон учится ритму и поддержке отряда.
+		_add_aptitude("support", delta * DRUM_STIM_SUPPORT_PER_SEC * drum_inf)
 	# Drains only when actually moving the stretcher (full crew carrying).
 	if state == State.CARRYING and king != null and is_instance_valid(king) and king.can_move():
 		var drain_mult: float = 1.0
@@ -1583,10 +1654,15 @@ func _decide() -> void:
 	if state == State.CARRYING and float(hp) / float(maxi(1, max_hp)) < 0.30:
 		_start_flee()
 		return
-	# P0: пока идёт грабёж, не переключаемся на другие дела, пока цель доступна.
-	if state == State.LOOTING:
-		if _can_complete_raid_target():
+	# P0: пока идём к цели грабежа или уже грабим, держим намерение (не сбрасываем путь/таймер на каждом think).
+	if state == State.LOOTING or (state == State.MOVE_TO_TARGET and bool(get_meta("want_loot", false))):
+		if (state == State.LOOTING and _can_complete_raid_target()) or (state != State.LOOTING and _can_keep_raid_target()):
 			_current_choice = "raid_village"
+			return
+		if state == State.LOOTING and not _can_complete_raid_target() and _can_keep_raid_target():
+			# Гоблина слегка оттеснили от здания (<LOOT_REACH_DIST): дойдём обратно, а не начинаем рейд заново.
+			state = State.MOVE_TO_TARGET
+			_go_to(_loot_target.get("pos", (_raid_village as Node2D).global_position))
 			return
 		_abort_loot(false)
 		return
@@ -1724,9 +1800,49 @@ func _decide() -> void:
 			_start_escort_king()
 		return
 
+	# --- «Флаг сбора»: удержание на точке сбора и безопасный путь к флагу ---
+	if _flag_hold_timer > 0.0 or _flag_hold_node != null:
+		var fl_h: Node = _flag_hold_node
+		var hold_ok: bool = false
+		if _flag_hold_timer > 0.0 and fl_h != null and is_instance_valid(fl_h) and (fl_h is Node2D):
+			var fl2: Node2D = fl_h as Node2D
+			var taken_h: bool = ("taken" in fl_h) and bool(fl_h.taken)
+			var ne_h: Node2D = _find_nearest_enemy()
+			var foe_hd: float = global_position.distance_to(ne_h.global_position) if ne_h != null and is_instance_valid(ne_h) else 9999.0
+			if not taken_h and float(hp) / float(maxi(1, max_hp)) >= FLAG_ABORT_HP_RATIO and foe_hd >= 160.0 \
+					and global_position.distance_to(fl2.global_position) <= 110.0 and not _flag_node_unsafe(fl2.global_position):
+				hold_ok = true
+				_current_choice = "collect_flag"
+				state = State.IDLE
+				return
+		if not hold_ok:
+			_exit_flag_hold(FLAG_REVISIT_CD)
+			var foe_after: Node2D = _find_nearest_enemy()
+			if (foe_after != null and is_instance_valid(foe_after) and global_position.distance_to(foe_after.global_position) < 125.0) or float(hp) / float(maxi(1, max_hp)) < 0.35:
+				_start_flee()
+				return
+
+	if state == State.MOVE_TO_TARGET and bool(get_meta("want_collect_flag", false)):
+		var f_en: Node2D = _gather_target as Node2D if is_instance_valid(_gather_target) and _gather_target is Node2D else null
+		var ne_ef: Node2D = _find_nearest_enemy()
+		var ef_d: float = global_position.distance_to(ne_ef.global_position) if ne_ef != null and is_instance_valid(ne_ef) else 9999.0
+		var low_hp_ef: bool = float(hp) / float(maxi(1, max_hp)) < FLAG_ABORT_HP_RATIO
+		var foe_close_ef: bool = ef_d < FLAG_ABORT_ENEMY_DIST
+		var flag_bad_ef: bool = f_en == null or not is_instance_valid(f_en) or (("taken" in f_en) and bool(f_en.taken)) or _flag_node_unsafe(f_en.global_position)
+		if low_hp_ef or foe_close_ef or flag_bad_ef:
+			var reason_ef: String = "low_hp" if low_hp_ef else ("enemy_close" if foe_close_ef else "flag_danger")
+			var flee_ef: bool = _should_flee() or low_hp_ef or ef_d < 120.0
+			_abort_collect_flag(f_en, reason_ef, flee_ef)
+			return
+		# Если королю срочно нужны носильщики — не блокируем пересмотр в пользу carry (ниже по обычной utility).
+		var carrier_need_ef: bool = king != null and is_instance_valid(king) and ("has_target" in king) and bool(king.has_target) and king.has_free_slot() and carry_motivation > 5.0
+		if not carrier_need_ef:
+			_current_choice = "collect_flag"
+			return
+
 	var best_action: String = "wander"
-	var best_score: float = 0.12
-	var candidates: Array = [{"action":"wander","score":0.12,"reason":"default"}]
+	var best_score: float = -1.0
+	var candidates: Array = []
 
 	# cancel roam when king needs help
 	if king != null and is_instance_valid(king):
@@ -1747,6 +1863,10 @@ func _decide() -> void:
 		if nsc > best_score:
 			best_score = nsc
 			best_action = str(ncd.get("action", "wander"))
+	if candidates.is_empty():
+		candidates.append({"action":"wander","score":GoblinBrainScript.WANDER_BASE_SCORE,"reason":"default"})
+		best_score = GoblinBrainScript.WANDER_BASE_SCORE
+		best_action = "wander"
 
 	# --- Fight nearby enemy (group-aware) ---
 	var plan: Dictionary = {}
@@ -1842,7 +1962,7 @@ func _decide() -> void:
 			_attack_target = chosen_cand.get("target")
 	elif state != State.ATTACKING:
 		_attack_target = null
-	if chosen_cand.has("target") and best_action in ["stone", "eat_food", "gold", "rally", "explore", "seek_ally", "follow_warrior", "follow_pack"]:
+	if chosen_cand.has("target") and best_action in ["stone", "eat_food", "gold", "rally", "explore", "seek_ally", "follow_warrior", "follow_pack", "collect_flag"]:
 		_gather_target = chosen_cand.get("target")
 	elif best_action == "raid_village":
 		raid_village = chosen_cand.get("village", null)
@@ -1901,6 +2021,8 @@ func _decide() -> void:
 		elif best_action == "seek_ally": reason = "archer_seek_shield"
 		elif best_action == "follow_warrior": reason = "drum_support"
 		elif best_action == "follow_pack": reason = "pack_follow"
+		elif best_action == "wander": reason = str(chosen_cand.get("reason", "default"))
+		elif best_action == "collect_flag": reason = str(chosen_cand.get("reason", "collection_flag"))
 		# pick top alternatives (excluding chosen action when possible)
 		var sorted_cands := candidates.duplicate()
 		sorted_cands.sort_custom(func(a,b): return float(a.get("score",0.0)) > float(b.get("score",0.0)))
@@ -1995,6 +2117,10 @@ func _decide() -> void:
 		"raid_village":
 			if raid_village != null and is_instance_valid(raid_village) and not raid_target.is_empty():
 				_start_loot(raid_village, raid_target)
+		"collect_flag":
+			_cancel_roam()
+			var flag_target_node: Node2D = _gather_target as Node2D if is_instance_valid(_gather_target) and _gather_target is Node2D else null
+			_start_collect_flag(flag_target_node)
 		"seek_ally", "follow_warrior", "follow_pack":
 			_cancel_roam()
 			_clear_intents()
@@ -2019,6 +2145,13 @@ func _decide() -> void:
 			if _attack_target != null and is_instance_valid(_attack_target):
 				_log("ATTACK_LAIR target=%s ratio=%.2f req=%.2f hp=%d/%d" % [str(_attack_target.name), float(best_lair_plan.get("ratio", 0.0)), float(best_lair_plan.get("required", 0.0)), hp, max_hp])
 				_stat("attack_lair_started")
+		"wander":
+			_clear_intents()
+			if state != State.WANDER:
+				state = State.WANDER
+				_pick_wander_target()
+			elif path.is_empty() or _arrived_at_target():
+				_pick_wander_target()
 		_:
 			_clear_intents()
 			if state != State.WANDER and state != State.MOVE_TO_TARGET and state != State.GUARDING:
@@ -2060,13 +2193,17 @@ func _apply_drummer_aura(delta: float) -> void:
 			var mult: float = (DRUMMER_AURA_OWN_WARRIOR_MULT if (g == _assigned_warrior) else 1.0) * spec_aura_power_mult * support_mult
 			if "carry_motivation" in g:
 				g.carry_motivation = clampf(g.carry_motivation + delta * 10.0 * t * mult, 0.0, 100.0)
-			if g.has_method("_add_aptitude"):
-				g._add_aptitude("support", 0.002)
+			# Исправлено отсутствие delta: обучение у ауры барабанщика идёт по игровому времени, а не по числу тиков.
+			if ("goblin_type" in g and int(g.goblin_type) == int(GoblinType.PEON)) and g.has_method("_add_aptitude"):
+				g._add_aptitude("support", delta * DRUM_AURA_LEARN_PER_SEC * t * mult)
 	if affected > 0:
 		_add_aptitude("support", delta * 0.25 * float(affected))
 
 func _stimulus_influence(kind: String) -> float:
 	# Returns 0..~1 influence based on nearest stimulus of kind and its radius/power.
+	# Исторический id "whip" — это сборный флаг: влияния страха/мотивации у него больше нет.
+	if kind == "whip":
+		return 0.0
 	if world == null or not world.has_method("get_stimuli"):
 		return 0.0
 	var best: float = 0.0
@@ -2084,18 +2221,15 @@ func _stimulus_influence(kind: String) -> float:
 		var inf: float = pval * t * t
 		if inf > best:
 			best = inf
-	# Whip also works globally but weaker when far (fear spreads a bit)
-	if kind == "whip" and best <= 0.0:
-		# weak global fear if any whip exists
-		var any_arr: Array = world.get_stimuli("whip")
-		if any_arr.size() > 0:
-			best = 0.15
 	return clampf(best, 0.0, 1.5)
 
 func _clear_intents() -> void:
 	set_meta("want_carry", false)
 	set_meta("want_eat", false)
 	set_meta("want_loot", false)
+	set_meta("want_collect_flag", false)
+	_flag_hold_timer = 0.0
+	_flag_hold_node = null
 	_raid_village = null
 	_loot_target = {}
 	_loot_timer = 0.0
@@ -2196,7 +2330,9 @@ func _update_escort(delta: float) -> void:
 		_go_to(target)
 	_move_along_path(delta)
 	# П2: сопровождение короля в походе — это поддержка отряда; из таких пеонов растут барабанщики.
-	_add_aptitude("support", delta * ESCORT_SUPPORT_PER_SEC)
+	# Характер разводит склонности: трусоватый держится рядом и осваивает поддержку, храбрый тянется в бой.
+	var sup_pers: float = 1.35 if personality == "coward" else (0.65 if personality == "brave" else 1.0)
+	_add_aptitude("support", delta * ESCORT_SUPPORT_PER_SEC * sup_pers)
 	_escort_exp_acc += delta * ESCORT_EXP_PER_SEC
 	if _escort_exp_acc >= 1.0:
 		var escort_ex: int = int(floor(_escort_exp_acc))
@@ -2354,6 +2490,15 @@ func _record_decision(action: String, reason: String, score: float, target: Vari
 	world.record_decision(d)
 
 func _on_arrived() -> void:
+	# Прибытие к «Флагу сбора»: проверка безопасности и короткая стоянка сбора у знамени.
+	if bool(get_meta("want_collect_flag", false)):
+		var fl_a: Node2D = _gather_target as Node2D if is_instance_valid(_gather_target) and _gather_target is Node2D else null
+		if fl_a != null and is_instance_valid(fl_a) and not (("taken" in fl_a) and bool(fl_a.taken)) \
+				and global_position.distance_to(fl_a.global_position) <= 85.0 and not _flag_node_unsafe(fl_a.global_position):
+			_enter_flag_hold(fl_a)
+		else:
+			_abort_collect_flag(fl_a, "arrive_unsafe_or_lost", false)
+		return
 	# Try to attach if wanted
 	if get_meta("want_carry", false) and king != null:
 		var slot: int = king.get_free_slot()
@@ -2432,15 +2577,33 @@ func _on_arrived() -> void:
 				_pick_wander_target(true)
 				return
 			if "stimulus_type" in _gather_target and int(_gather_target.stimulus_type) == int(Stimulus.StimulusType.STONE):
-				if _gather_target.has_method("take") and not _gather_target.take():
-					_gather_target = null
-				else:
-					if not _gather_target.has_method("take"):
-						_gather_target.queue_free()
-					stones += 1
-					_add_aptitude("gather", GATHER_STONE_APTITUDE)
-					gain_exp(2)
-					_gather_target = null
+				var stone_tgt: Node = _gather_target
+				var avail: int = maxi(1, int(stone_tgt.amount)) if "amount" in stone_tgt else 1
+				var take_n: int = mini(maxi(0, 5 - stones), mini(avail, 3))
+				if take_n > 0:
+					var remaining: int = avail - take_n
+					if "amount" in stone_tgt:
+						stone_tgt.amount = remaining
+					var consumed: bool = false
+					if remaining <= 0:
+						if stone_tgt.has_method("take"):
+							consumed = stone_tgt.take()
+						else:
+							stone_tgt.queue_free()
+							consumed = true
+					else:
+						# Кучка камней частично разобрана — остаток остаётся лежать на месте.
+						consumed = true
+						if stone_tgt is Node2D:
+							(stone_tgt as Node2D).queue_redraw()
+					if consumed:
+						stones += take_n
+						# Боеприпасный камень даёт совсем лёгкую долю склонности к сбору (не превращает пеонов в собирателей).
+						_add_aptitude("gather", GATHER_STONE_APTITUDE * 0.2 * float(take_n))
+						gain_exp(2)
+						_stat("stone_picked", take_n)
+						_record_decision("stone", "stones_taken", float(take_n), null, {"count": take_n, "stones_after": stones})
+				_gather_target = null
 				state = State.WANDER
 				_pick_wander_target()
 				return
@@ -2508,6 +2671,13 @@ func _calc_outgoing_damage(target: Variant, base_dmg: int) -> int:
 		if _has_talent("siege_ram"):
 			dmg *= 1.25
 	return maxi(1, int(round(dmg)))
+
+func _can_keep_raid_target() -> bool:
+	if _raid_village == null or not is_instance_valid(_raid_village) or _loot_target.is_empty():
+		return false
+	if not _raid_village.has_method("can_loot"):
+		return false
+	return bool(_raid_village.can_loot(str(_loot_target.get("kind", "")), int(_loot_target.get("index", 0))))
 
 func _can_complete_raid_target() -> bool:
 	if _raid_village == null or not is_instance_valid(_raid_village) or _loot_target.is_empty():
@@ -2723,11 +2893,13 @@ func _do_attack(delta: float) -> void:
 			_attack_cd = throw_cooldown
 			_combat_timer = 5.0
 			stones -= 1
+			_stat("stone_thrown")
+			_start_attack_anim(minf(0.40, throw_cooldown * 0.7), true)
 			if _attack_target.has_method("take_damage"):
 				var throw_dmg: int = _calc_outgoing_damage(_attack_target, maxi(2, attack_damage))
 				_attack_target.take_damage(throw_dmg, self)
 				var throw_killed: bool = _is_target_dead(_attack_target)
-				_add_aptitude("ranged", THROW_APTITUDE + (KILL_BONUS_APTITUDE if throw_killed else 0.0))
+				_add_aptitude("ranged", THROW_APTITUDE + (THROW_KILL_APTITUDE if throw_killed else 0.0))
 				if not ("is_camp_vermin" in _attack_target and bool(_attack_target.is_camp_vermin)) and not _is_villager_target(_attack_target):
 					gain_exp(1)
 				_record_decision("attack_hit", "throw_hit", float(throw_dmg), _attack_target, {"kind":"stone","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
@@ -2756,6 +2928,11 @@ func _do_attack(delta: float) -> void:
 			_attack_cd = attack_cooldown
 			_combat_timer = 5.0
 			if _attack_target.has_method("take_damage"):
+				# Синхронно с уроном: один цикл анимации удара/выстрела (округлённый под кадры клипа).
+				var clip_dur: float = 0.40
+				if attack_range > 60.0:
+					clip_dur = 0.667
+				_start_attack_anim(minf(clip_dur, attack_cooldown * 0.95), false)
 				var melee_dmg: int = _calc_outgoing_damage(_attack_target, attack_damage)
 				_attack_target.take_damage(melee_dmg, self)
 				var melee_killed: bool = _is_target_dead(_attack_target)
@@ -2893,15 +3070,28 @@ func _pick_wander_target(away_from_king: bool = false) -> void:
 		if _roam_timer > 0.0 and _roam_anchor != Vector2.ZERO:
 			center = _roam_anchor
 			radius = minf(180.0, leash * 0.7)
+	var ne: Node2D = _find_nearest_enemy() if not away_from_king else null
+	var fallback_target: Vector2 = Vector2.ZERO
+	var fallback_path: PackedVector2Array = PackedVector2Array()
+	var has_fallback: bool = false
 	for _i in range(10):
 		var offset: Vector2 = Vector2(randf_range(-radius, radius), randf_range(-radius, radius))
 		var cell: Vector2i = map.world_to_grid(center + offset)
 		if map.is_walkable(cell):
 			var target: Vector2 = map.grid_to_world(cell) + Vector2(map.tile_size / 2.0, map.tile_size / 2.0)
+			var pth: PackedVector2Array = PackedVector2Array()
 			if map.has_method("get_path_world"):
-				var pth: PackedVector2Array = map.get_path_world(global_position, target)
+				pth = map.get_path_world(global_position, target)
 				if pth.is_empty() and global_position.distance_to(target) > 16.0:
 					continue
+			if not has_fallback:
+				fallback_target = target
+				fallback_path = pth
+				has_fallback = true
+			# Не выбираем точку блуждания прямо под ноги ближайшему врагу.
+			if ne != null and is_instance_valid(ne) and target.distance_to(ne.global_position) < 120.0:
+				continue
+			if map.has_method("get_path_world"):
 				target_pos = target
 				path = pth
 				path_index = 0
@@ -2911,11 +3101,234 @@ func _pick_wander_target(away_from_king: bool = false) -> void:
 				_go_to(target)
 			state = State.WANDER
 			return
+	if has_fallback:
+		if map.has_method("get_path_world"):
+			target_pos = fallback_target
+			path = fallback_path
+			path_index = 0
+		else:
+			_go_to(fallback_target)
+		state = State.WANDER
+
+# --- Маршрут и поведение «Флага сбора» (без изменения map_generator/AStar весов) ---
+
+## Опасна ли точка для стоянки флага: живые враги в ~200 px (дальнобойные — с учётом дистанции) или живое логово в 185 px.
+func _flag_node_unsafe(pos: Vector2) -> bool:
+	for e: Variant in _hostile_targets():
+		if not is_instance_valid(e):
+			continue
+		if ("alive" in e) and not bool(e.alive):
+			continue
+		if not (e is Node2D):
+			continue
+		var r: float = maxf(200.0, _danger_radius(e as Node) + 70.0)
+		if pos.distance_to((e as Node2D).global_position) < r:
+			return true
+	if world != null and world.has_method("get_lairs"):
+		for l: Variant in world.get_lairs():
+			if is_instance_valid(l) and ("alive" in l) and bool(l.alive) and (l is Node2D):
+				if pos.distance_to((l as Node2D).global_position) < 185.0:
+					return true
+	return false
+
+func _flag_route_threats() -> Array:
+	var out: Array = []
+	for e: Variant in _hostile_targets():
+		if not is_instance_valid(e) or not (e is Node2D):
+			continue
+		if ("alive" in e) and not bool(e.alive):
+			continue
+		var clear_r: float = maxf(120.0, _danger_radius(e as Node) + 45.0)
+		out.append({"pos": (e as Node2D).global_position, "r": clear_r})
+	if world != null and world.has_method("get_lairs"):
+		for l: Variant in world.get_lairs():
+			if is_instance_valid(l) and ("alive" in l) and bool(l.alive) and (l is Node2D):
+				out.append({"pos": (l as Node2D).global_position, "r": 155.0})
+	return out
+
+## Число точек маршрута внутри жёстких радиусов угроз и мягкий штраф близости.
+func _eval_flag_route_safety(pts: PackedVector2Array, threats: Array) -> Dictionary:
+	var violations: int = 0
+	var penalty: float = 0.0
+	var cur: Vector2 = global_position
+	for p: Variant in pts:
+		var pv: Vector2 = p
+		var seg: Vector2 = pv - cur
+		var steps: int = maxi(1, int(ceil(seg.length() / 24.0)))
+		for k in range(1, steps + 1):
+			var sp: Vector2 = cur + seg * (float(k) / float(steps))
+			for t: Variant in threats:
+				var tp: Vector2 = (t as Dictionary)["pos"]
+				var tr: float = float((t as Dictionary)["r"])
+				var d: float = sp.distance_to(tp)
+				if d < tr:
+					violations += 1
+				penalty += maxf(0.0, tr + 50.0 - d) * 0.05
+		cur = pv
+	return {"violations": violations, "penalty": penalty}
+
+func _flag_poly_len(start_p: Vector2, pts: PackedVector2Array) -> float:
+	var total: float = 0.0
+	var prev: Vector2 = start_p
+	for p: Vector2 in pts:
+		total += prev.distance_to(p)
+		prev = p
+	return total
+
+func _flag_point_walkable(p: Vector2) -> bool:
+	if map == null or not map.has_method("world_to_grid") or not map.has_method("is_walkable"):
+		return true
+	return bool(map.is_walkable(map.world_to_grid(p)))
+
+func _flag_path_via(wps: Array, final_pos: Vector2) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	var cur: Vector2 = global_position
+	var targets: Array = wps.duplicate()
+	targets.append(final_pos)
+	for t: Variant in targets:
+		var target_p: Vector2 = t
+		var seg: PackedVector2Array = map.get_path_world(cur, target_p)
+		if seg.is_empty() and cur.distance_to(target_p) > 16.0:
+			return PackedVector2Array()
+		for j in range(seg.size()):
+			if out.is_empty() or out[out.size() - 1].distance_to(seg[j]) > 2.0:
+				out.append(seg[j])
+		if seg.size() > 0:
+			cur = seg[seg.size() - 1]
+		else:
+			cur = target_p
+	return out
+
+## Безопасный путь к флагу: прямой путь, если он не пересекает опасные радиусы; иначе перебор обходных
+## waypoint-ов с проверкой обеих частей пути. Если безопасного обхода нет — пустой путь (отказ от маршрута).
+func _build_safe_flag_path(final_pos: Vector2) -> PackedVector2Array:
+	if map == null or not map.has_method("get_path_world"):
+		return PackedVector2Array()
+	var threats: Array = _flag_route_threats()
+	var direct: PackedVector2Array = map.get_path_world(global_position, final_pos)
+	if direct.is_empty():
+		return direct if global_position.distance_to(final_pos) <= 16.0 else PackedVector2Array()
+	if threats.is_empty():
+		return direct
+	var d_eval: Dictionary = _eval_flag_route_safety(direct, threats)
+	if int(d_eval["violations"]) == 0:
+		return direct
+	var dir_v: Vector2 = final_pos - global_position
+	var base_dir: Vector2 = dir_v.normalized() if dir_v.length_squared() > 1.0 else Vector2.RIGHT
+	var perp: Vector2 = Vector2(-base_dir.y, base_dir.x)
+	var candidates: Array = []
+	for frac: float in [0.35, 0.5, 0.65]:
+		for off: float in [-180.0, 180.0, -260.0, 260.0, -360.0, 360.0]:
+			candidates.append(global_position + dir_v * frac + perp * off)
+	for t: Variant in threats:
+		var tp: Vector2 = (t as Dictionary)["pos"]
+		if global_position.distance_to(tp) < 520.0 or tp.distance_to(final_pos) < 520.0:
+			for side: float in [-1.0, 1.0]:
+				candidates.append(tp + perp * (float((t as Dictionary)["r"]) + 75.0) * side)
+	var best: PackedVector2Array = PackedVector2Array()
+	var best_score: float = 1.0e18
+	var direct_len: float = maxf(1.0, _flag_poly_len(global_position, direct))
+	for wp_v: Variant in candidates:
+		var wp: Vector2 = wp_v
+		if not _flag_point_walkable(wp):
+			continue
+		var cand_path: PackedVector2Array = _flag_path_via([wp], final_pos)
+		if cand_path.is_empty():
+			continue
+		var plen: float = _flag_poly_len(global_position, cand_path)
+		if plen > direct_len * 2.2 + 220.0:
+			continue
+		var ev: Dictionary = _eval_flag_route_safety(cand_path, threats)
+		if int(ev["violations"]) > 0:
+			continue
+		var sc: float = plen + float(ev["penalty"]) * 0.5
+		if sc < best_score:
+			best_score = sc
+			best = cand_path
+	return best
+
+func _flag_hold_spot(flag_pos: Vector2) -> Vector2:
+	var idx: int = int(abs(int(get_instance_id())) % 8)
+	var ang: float = TAU * float(idx) / 8.0
+	var cand: Vector2 = flag_pos + Vector2(cos(ang), sin(ang)) * FLAG_SPOT_RING_R
+	if _flag_point_walkable(cand):
+		return cand
+	return flag_pos
+
+func _start_collect_flag(flag_node: Node2D) -> void:
+	_clear_intents()
+	if flag_node == null or not is_instance_valid(flag_node):
+		state = State.WANDER
+		return
+	var flag_pos: Vector2 = flag_node.global_position
+	if _flag_revisit_cd > 0.0 or _flag_node_unsafe(flag_pos):
+		_abort_collect_flag(flag_node, "flag_unsafe_start", false)
+		return
+	var spot: Vector2 = _flag_hold_spot(flag_pos)
+	target_pos = spot
+	var safe_p: PackedVector2Array = _build_safe_flag_path(spot)
+	if safe_p.is_empty() and global_position.distance_to(spot) > 16.0:
+		_abort_collect_flag(flag_node, "no_safe_route", false)
+		return
+	set_meta("want_collect_flag", true)
+	_gather_target = flag_node
+	path = safe_p
+	path_index = NavigationScript.start_index(path, global_position, 4.0)
+	if global_position.distance_to(flag_pos) <= 60.0 and (path_index >= path.size() or _arrived_at_target()):
+		_enter_flag_hold(flag_node)
+		return
+	state = State.MOVE_TO_TARGET
+
+func _enter_flag_hold(flag_node: Node2D) -> void:
+	set_meta("want_collect_flag", false)
+	_flag_hold_timer = FLAG_HOLD_TIME
+	_flag_hold_node = flag_node
+	_gather_target = null
+	_attack_target = null
+	path = PackedVector2Array()
+	path_index = 0
+	target_pos = global_position
+	state = State.IDLE
+	_stat("collect_flag_arrived")
+	_record_decision("collect_flag", "flag_muster", 0.0, flag_node, {"hold_s": FLAG_HOLD_TIME, "chain": "collect_flag"})
+
+func _exit_flag_hold(revisit_cd: float = FLAG_REVISIT_CD) -> void:
+	_flag_hold_timer = 0.0
+	_flag_hold_node = null
+	_flag_revisit_cd = maxf(_flag_revisit_cd, revisit_cd)
+	set_meta("want_collect_flag", false)
+	if state == State.IDLE:
+		state = State.WANDER
+		_pick_wander_target()
+	_last_logged_action = ""
+
+func _abort_collect_flag(flag_node: Node2D, reason: String, flee_now: bool) -> void:
+	_flag_hold_timer = 0.0
+	_flag_hold_node = null
+	_flag_revisit_cd = 8.0
+	set_meta("want_collect_flag", false)
+	if flag_node != null and is_instance_valid(flag_node):
+		_unreachable_stimuli[int(flag_node.get_instance_id())] = 6.0
+	_gather_target = null
+	_needs_commit_action = ""
+	_needs_commit_cd = 0.0
+	_stat("collect_flag_abort")
+	_record_decision("collect_flag", reason, 0.0, flag_node, {"abort": true, "chain": "collect_flag"})
+	_last_logged_action = "collect_flag"
+	if flee_now:
+		_start_flee()
+	else:
+		state = State.WANDER
+		_pick_wander_target(true)
+		_last_logged_action = ""
 
 func _recalc_path() -> bool:
 	if map == null:
 		path = PackedVector2Array(); path_index = 0; return false
-	path = map.get_path_world(global_position, target_pos)
+	if bool(get_meta("want_collect_flag", false)):
+		path = _build_safe_flag_path(target_pos)
+	else:
+		path = map.get_path_world(global_position, target_pos)
 	path_index = NavigationScript.start_index(path, global_position, 4.0)
 	if path.is_empty() and global_position.distance_to(target_pos) > 16.0:
 		_last_failed_pos = target_pos
@@ -2940,6 +3353,7 @@ func _recalc_path() -> bool:
 			if state == State.ATTACKING:
 				state = State.WANDER
 				_pick_wander_target(true)
+		_stat("path_fail")
 		_log("NAV empty_path to=%s from=%s" % [str(target_pos), str(global_position)])
 		_record_decision("path_fail", "empty_path", 0.0, null, {"to_x": target_pos.x, "to_y": target_pos.y, "from_x": global_position.x, "from_y": global_position.y, "failed_id": failed_id})
 		return false
@@ -3119,6 +3533,8 @@ func _under_attack_now() -> bool:
 	return _combat_timer > 0.0 or _burst_damage > 0.0 or _recent_attacker(360.0) != null
 
 func _tick_combat_timers(delta: float) -> void:
+	_flag_hold_timer = maxf(0.0, _flag_hold_timer - delta)
+	_flag_revisit_cd = maxf(0.0, _flag_revisit_cd - delta)
 	_last_attacker_timer = maxf(0.0, _last_attacker_timer - delta)
 	if _last_attacker_timer <= 0.0:
 		_last_attacker = null
@@ -3405,8 +3821,8 @@ func _explore_eligible() -> float:
 		return 0.3 + 0.3 * _bravado()
 	if _has_talent("scout_light_step") or _has_talent("scout_keen_eye") or _has_talent("scout_shadow"):
 		return 0.6 + 0.3 * _bravado()
-	if level >= 3 and personality != "coward":
-		return 0.2 + 0.2 * _bravado()
+	if level >= 2 and personality != "coward":
+		return 0.25 + 0.25 * _bravado()
 	return 0.0
 
 func _bravado() -> float:
@@ -3420,20 +3836,30 @@ func _stone_motivation(stone_node: Node2D, carry_drive: float = 0.0) -> float:
 	if s_n >= 5:
 		return 0.0
 	var d: float = global_position.distance_to(stone_node.global_position)
-	var proximity: float = 1.0 - clampf(d / 500.0, 0.0, 1.0)
-	var need: float = 1.0 - float(s_n) / 5.0
-	var score: float = proximity * (0.18 + 0.22 * need)
+	var proximity: float = 1.0 - clampf(d / 650.0, 0.0, 1.0)
+	# Явная шкала пополнения: 0 камней — срочно, 1–2 — желательно, 3–4 — докупить рядом, 5 — не надо.
+	var urgency: float = 1.0 - 0.185 * float(s_n)
+	var score: float = proximity * (0.26 + 0.36 * urgency)
 	if not _free_for_self():
-		score *= 0.25
-	if carry_drive > 0.35:
-		score *= 0.35
-	if goblin_type == GoblinType.GATHERER:
-		score *= 1.25
+		score *= 0.55
+	# Сытость/мотивация переноски сама по себе не отменяет потребность в боеприпасах: штраф мягкий.
+	score *= lerpf(1.0, 0.78, clampf(carry_drive, 0.0, 1.0))
+	if goblin_type == GoblinType.PEON:
+		score *= 1.15
+	elif goblin_type == GoblinType.GATHERER:
+		score *= 1.20
 	elif goblin_type == GoblinType.WARRIOR or goblin_type == GoblinType.ARCHER:
 		score *= 0.75
+	elif goblin_type == GoblinType.DRUMMER:
+		score *= 0.75
 	if personality == "greedy":
-		score *= 0.8
-	return clampf(score, 0.0, 0.50)
+		score *= 0.85
+	elif personality == "brave":
+		score *= 1.05
+	if s_n >= 3:
+		# Докупка 3–4 камней — умеренная; основной поход за камнями идёт при 0–2.
+		score *= 0.72
+	return clampf(score, 0.0, 0.65)
 
 func _free_for_self() -> bool:
 	if state in [State.CARRYING, State.FLEEING, State.HEALING, State.ATTACKING, State.GUARDING]:
@@ -3525,7 +3951,9 @@ func _draw() -> void:
 		return
 	var bob := sin(_bob_t * 5.0) * 1.0
 	var is_moving := state in [State.WANDER, State.MOVE_TO_TARGET, State.GATHERING, State.GUARDING, State.FLEEING] and path_index < path.size()
-	var is_attacking := state == State.ATTACKING
+	if state == State.ATTACKING:
+		is_moving = _is_attacking_approach()
+	var is_attacking := _is_attack_strike_anim_active()
 	var move_lean := sin(_bob_t * 10.0) * 2.0 if is_moving else 0.0
 	var step := sin(_bob_t * 12.0) * 2.0 if is_moving else 0.0
 	if _is_debug_draw():
@@ -3621,8 +4049,8 @@ func _draw() -> void:
 		# hit spark
 		if int(_bob_t * 10.0) % 2 == 0:
 			draw_circle(Vector2(14, -8 + bob), 2.0, Color(1.0, 0.9, 0.4, 0.8))
-		# thrown stone indicator
-		if stones > 0 and _attack_target != null and is_instance_valid(_attack_target):
+		# thrown stone indicator — только во время броска, не во время сближения
+		if _last_attack_was_throw and _attack_target != null and is_instance_valid(_attack_target):
 			var dir: Vector2 = (_attack_target.global_position - global_position).normalized()
 			draw_circle(dir * 16 + Vector2(0, -6 + bob), 2.5, Color(0.7,0.7,0.72,0.9))
 	elif is_moving:

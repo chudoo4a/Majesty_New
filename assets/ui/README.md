@@ -7,14 +7,14 @@ assets/ui/
 ├── README.md
 ├── ui_manifest.json          # соответствие концептов, иконок, анимаций и фонов
 ├── preview.png               # контактный лист всех спрайтов и петель
-├── icons/                    # 8 статичных RGBA-иконок (64×64, корона 96×96, костёр 128×128)
-├── anim/                     # 8 полос анимаций: 8 кадров в ряд
+├── icons/                    # 10 статичных RGBA-иконок: 8 действий (включая флаг сбора и грабёж), корона 96×96, костёр 128×128
+├── anim/                     # 10 полос анимаций: 8 действий + корона/костёр, 8 кадров в ряд
 └── backgrounds/              # 2 фоновые пластины меню без текста
 ```
 
 ## Правила
 
-- Иконки действий (`action_food`, `action_drum`, `action_whip`, `action_gold_lure`, `action_bounty`, `action_explore`) — из `ingame_variant_b.png`; корона и фоновая пластина — из `menu_variant_a.png`; костёр и фоновая пластина — из `menu_variant_b.png`.
+- Иконки действий (`action_food`, `action_drum`, `action_whip`, `action_gold_lure`, `action_bounty`, `action_explore`, `action_collect_flag`, `action_village_raid`) — 64×64 RGBA в читаемом пиксель-стиле HUD B; перерисовываются скриптом `tools/art/make_action_icons_hudb.py` (концептные иконки из `ingame_variant_b.png` были частично нечитаемы). `action_whip` оставлен как fallback, `action_collect_flag` — «Флаг сбора» (id `WHIP=3`), `action_village_raid` — «Разорить деревню». Корона и фоновая пластина — из `menu_variant_a.png`; костёр и фоновая пластина — из `menu_variant_b.png`.
 - Все иконки и кадры анимаций — RGBA с прозрачным фоном, без текста и рамок. Рамку/подложку рисует интерфейс.
 - Полосы анимаций читаются слева направо: кадр `i` находится в `Rect2(i * cell_w, 0, cell_w, cell_h)`; число кадров, размер ячейки, fps и цикл — в `ui_manifest.json` (`animations.<name>`).
 - `backgrounds/*.png` — RGB-пластины без UI-панелей и текста, их можно ставить фоном меню, а панель и логотип рисовать поверх.

@@ -74,9 +74,9 @@
         64,
         64
       ],
-      "alt": "Еда (H) — окорок",
+      "alt": "Еда (H) — окорок на кости",
       "game_element": "Стимул «Еда» (H), покупной рацион; иконка кнопки/маркера еды",
-      "source": "ingame_variant_b.png"
+      "source": "ingame_variant_b.png → перерисовано в стиле HUD B (tools/art/make_action_icons_hudb.py)"
     },
     "action_drum": {
       "path": "icons/action_drum.png",
@@ -84,9 +84,9 @@
         64,
         64
       ],
-      "alt": "Барабан (B)",
+      "alt": "Барабан (B) — боевой барабан с киянками",
       "game_element": "Стимул «Барабан» (B), гоблинский боевой барабан; иконка кнопки/маркера",
-      "source": "ingame_variant_b.png"
+      "source": "ingame_variant_b.png → перерисовано в стиле HUD B (tools/art/make_action_icons_hudb.py)"
     },
     "action_whip": {
       "path": "icons/action_whip.png",
@@ -94,9 +94,9 @@
         64,
         64
       ],
-      "alt": "Кнут (V)",
-      "game_element": "Стимул «Кнут» (V); иконка кнопки/маркера",
-      "source": "ingame_variant_b.png"
+      "alt": "Кнут (V) — свёрнутый кнут (fallback)",
+      "game_element": "Стимул «Кнут» (V); запасная иконка, основная кнопка заменена на «Флаг сбора»",
+      "source": "ingame_variant_b.png → перерисовано в стиле HUD B (tools/art/make_action_icons_hudb.py)"
     },
     "action_gold_lure": {
       "path": "icons/action_gold_lure.png",
@@ -104,9 +104,9 @@
         64,
         64
       ],
-      "alt": "Золото-приманка (G)",
+      "alt": "Золото-приманка (G) — золотая монета",
       "game_element": "Стимул «Золото-приманка» (G), золотая монета; иконка кнопки/маркера",
-      "source": "ingame_variant_b.png"
+      "source": "ingame_variant_b.png → перерисовано в стиле HUD B (tools/art/make_action_icons_hudb.py)"
     },
     "action_bounty": {
       "path": "icons/action_bounty.png",
@@ -114,9 +114,9 @@
         64,
         64
       ],
-      "alt": "Награда (T)",
+      "alt": "Награда (T) — звезда награды",
       "game_element": "Награда/баунти (T), звезда награды; иконка кнопки/маркера",
-      "source": "ingame_variant_b.png"
+      "source": "ingame_variant_b.png → перерисовано в стиле HUD B (tools/art/make_action_icons_hudb.py)"
     },
     "action_explore": {
       "path": "icons/action_explore.png",
@@ -124,9 +124,9 @@
         64,
         64
       ],
-      "alt": "Разведка (E)",
-      "game_element": "Разведка/флаг разведки (E); иконка-глаз в HUD",
-      "source": "ingame_variant_b.png"
+      "alt": "Разведка (E) — глаз",
+      "game_element": "Разведка (E); глаз разведки в HUD — отличим от «Флага сбора»",
+      "source": "ingame_variant_b.png → перерисовано в стиле HUD B (tools/art/make_action_icons_hudb.py)"
     },
     "crown_emblem": {
       "path": "icons/crown_emblem.png",
@@ -147,6 +147,26 @@
       "alt": "Костёр гоблинского лагеря (меню B)",
       "game_element": "Костёр лагеря на экране меню (вариант B) и возможный декор стоянки",
       "source": "menu_variant_b.png"
+    },
+    "action_collect_flag": {
+      "path": "icons/action_collect_flag.png",
+      "size": [
+        64,
+        64
+      ],
+      "alt": "Флаг сбора — штандарт на древке",
+      "game_element": "Флаг сбора/сборный пункт; замена «Кнута» в нижнем меню, отличим от глаза разведки и золота",
+      "source": "новый ассет в стиле HUD B (tools/art/make_action_icons_hudb.py)"
+    },
+    "action_village_raid": {
+      "path": "icons/action_village_raid.png",
+      "size": [
+        64,
+        64
+      ],
+      "alt": "Разорить деревню — мешок добычи",
+      "game_element": "Разорение деревни/набег: кошелёк с добычей (по мотивам assets/textures/items/village_raid.png); отличим от золотой монеты по силуэту и цвету",
+      "source": "новый ассет в стиле HUD B (tools/art/make_action_icons_hudb.py)"
     }
   },
   "animations": {
@@ -160,7 +180,7 @@
       "fps": 6.0,
       "loop": true,
       "kind": "ui_hover_idle",
-      "game_element": "Стимул «Еда» (H), покупной рацион; иконка кнопки/маркера еды"
+      "game_element": "Окорок слегка покачивается вверх-вниз"
     },
     "action_drum_idle": {
       "strip": "anim/action_drum_idle_strip.png",
@@ -172,7 +192,7 @@
       "fps": 10.0,
       "loop": true,
       "kind": "ui_hover_idle",
-      "game_element": "Стимул «Барабан» (B), гоблинский боевой барабан; иконка кнопки/маркера"
+      "game_element": "Боевой барабан покачивается в такт ударам"
     },
     "action_whip_idle": {
       "strip": "anim/action_whip_idle_strip.png",
@@ -184,7 +204,7 @@
       "fps": 10.0,
       "loop": true,
       "kind": "ui_hover_idle",
-      "game_element": "Стимул «Кнут» (V); иконка кнопки/маркера"
+      "game_element": "Свёрнутый кнут покачивается (fallback-анимация)"
     },
     "action_gold_lure_idle": {
       "strip": "anim/action_gold_lure_idle_strip.png",
@@ -196,7 +216,7 @@
       "fps": 6.0,
       "loop": true,
       "kind": "ui_hover_idle",
-      "game_element": "Стимул «Золото-приманка» (G), золотая монета; иконка кнопки/маркера"
+      "game_element": "Монета крутится вокруг вертикальной оси с бликом"
     },
     "action_bounty_idle": {
       "strip": "anim/action_bounty_idle_strip.png",
@@ -208,7 +228,7 @@
       "fps": 6.0,
       "loop": true,
       "kind": "ui_hover_idle",
-      "game_element": "Награда/баунти (T), звезда награды; иконка кнопки/маркера"
+      "game_element": "Звезда награды пульсирует и переливается искрой"
     },
     "action_explore_idle": {
       "strip": "anim/action_explore_idle_strip.png",
@@ -220,7 +240,7 @@
       "fps": 6.0,
       "loop": true,
       "kind": "ui_hover_idle",
-      "game_element": "Разведка/флаг разведки (E); иконка-глаз в HUD"
+      "game_element": "Глаз разведки моргает"
     },
     "crown_idle": {
       "strip": "anim/crown_idle_strip.png",
@@ -245,6 +265,30 @@
       "loop": true,
       "kind": "prop_loop",
       "game_element": "Костёр лагеря в главном меню (вариант B)"
+    },
+    "action_collect_flag_idle": {
+      "strip": "anim/action_collect_flag_idle_strip.png",
+      "frames": 8,
+      "cell": [
+        64,
+        64
+      ],
+      "fps": 6.0,
+      "loop": true,
+      "kind": "ui_hover_idle",
+      "game_element": "Стяг флага сбора расходится волной"
+    },
+    "action_village_raid_idle": {
+      "strip": "anim/action_village_raid_idle_strip.png",
+      "frames": 8,
+      "cell": [
+        64,
+        64
+      ],
+      "fps": 6.0,
+      "loop": true,
+      "kind": "ui_hover_idle",
+      "game_element": "Мешок добычи слегка покачивается"
     }
   },
   "backgrounds": {
@@ -278,5 +322,15 @@
     "menu_variant_b.png": "19765eadd5740793",
     "menu_variant_c.png": "1a7a52db324530c9",
     "menu_variant_d.png": "c74cf6b33167aa58"
-  }
+  },
+  "icon_generator": "tools/art/make_action_icons_hudb.py",
+  "icon_style": "Все иконки действий — единый читаемый пиксель-стиль HUD B: 64×64 RGBA, прозрачный фон, тёмный контур, без текста и рамок",
+  "redrawn_from_concept": [
+    "action_bounty",
+    "action_drum",
+    "action_explore",
+    "action_food",
+    "action_gold_lure",
+    "action_whip"
+  ]
 }

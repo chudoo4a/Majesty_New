@@ -146,6 +146,9 @@ func handle_unhandled_input(event: InputEvent) -> void:
 				if main.is_sim_active(): main._place_attack_bounty_at(main.get_global_mouse_position())
 			KEY_E:
 				if main.is_sim_active(): main._place_explore_reward_at(main.get_global_mouse_position())
+			KEY_F:
+				if main.is_sim_active() and main.hud != null and main.hud.has_method("trigger_village_raid_at"):
+					main.hud.trigger_village_raid_at(main.get_global_mouse_position())
 			KEY_U:
 				if not main.is_sim_active():
 					main._show_note("Игра окончена (R - рестарт)")

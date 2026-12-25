@@ -98,6 +98,11 @@ static var _masked_edge_cache: Dictionary = {}
 var _biome_tex_set: Dictionary = {}
 var _rock_tex: Texture2D = null
 
+func _ready() -> void:
+	# Карта — самый нижний слой (z=-2): деревни (z=-1) и все юниты (z=0) рисуются
+	# поверх тайлов, старт/финиш-маркеры остаются на карте под артом деревень.
+	z_index = -2
+
 func _pick_biome_texture_set() -> void:
 	# Базовый набор для совместимости; при сборке карты используются оба mixed-варианта.
 	var use_v2: bool = int(map_seed) % 2 == 1

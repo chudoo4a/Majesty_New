@@ -54,12 +54,17 @@ static func class_potential(aptitude: Dictionary, kinds: Array, str_growth: int,
 	var agi_align: float = clampf(0.5 - 0.15 * float(diff), 0.0, 1.0)
 	var body_str: float = clampf(0.5 + 0.10 * float(diff), 0.0, 1.0)
 	var body_agi: float = clampf(0.5 - 0.10 * float(diff), 0.0, 1.0)
+	# Поддержка естественно смешана с переноской/сбором/боем: для барабанщика порог в 50% доли
+	# через общий dominance_score был недостижим. Своя мягкая кривая доли поддержки:
+	# ~15% -> 0.57, ~20% -> 0.67, ~21.5% -> 0.70, ~25% -> 0.77 (при общем пороге 0.70).
+	# Нужна именно заметная доля поддержки (~21.5%+), а не случайная примесь.
+	var support_ratio: float = aptitude_ratio(aptitude, kinds, "support")
 	return {
 		"warrior": clampf(0.35 + 0.50 * dominance_score(aptitude, kinds, "melee") + 0.25 * str_align, 0.0, 1.0),
 		"archer": clampf(0.35 + 0.50 * dominance_score(aptitude, kinds, "ranged") + 0.25 * agi_align, 0.0, 1.0),
 		"carrier": clampf(0.35 + 0.50 * dominance_score(aptitude, kinds, "carry") + 0.25 * body_str, 0.0, 1.0),
 		"gatherer": clampf(0.35 + 0.50 * dominance_score(aptitude, kinds, "gather") + 0.25 * body_agi, 0.0, 1.0),
-		"drummer": clampf(0.40 + 0.60 * dominance_score(aptitude, kinds, "support"), 0.0, 1.0),
+		"drummer": clampf(0.26 + 2.05 * support_ratio, 0.0, 1.0),
 	}
 
 static func evolution_candidate(
@@ -73,7 +78,8 @@ static func evolution_candidate(
 		targets: Array,
 		potential_min: float,
 		profile_min: float,
-		potential_aptitude: Dictionary
+		potential_aptitude: Dictionary,
+		profile_min_overrides: Dictionary = {}
 	) -> String:
 	if is_leader or level < level_min or goblin_type != peon_type:
 		return ""
@@ -87,7 +93,8 @@ static func evolution_candidate(
 	if best == "" or best_v < potential_min:
 		return ""
 	var apt_kind: String = str(potential_aptitude.get(best, ""))
-	if float(aptitude.get(apt_kind, 0.0)) < profile_min:
+	var req_profile: float = float(profile_min_overrides.get(best, profile_min))
+	if float(aptitude.get(apt_kind, 0.0)) < req_profile:
 		return ""
 	return best
 

@@ -90,13 +90,31 @@ func _build_units() -> void:
 	if world != null and ("world_pressure_level" in world):
 		level += int(float(world.world_pressure_level) / 6.0)
 	level = clampi(level, 2, 8)
-	var count: int = roles.size()
-	for i in range(count):
-		var role_name: String = str(roles[i])
-		var off: Vector2 = Vector2.ZERO
-		if role_name != "captain":
-			var ang: float = TAU * float(i) / float(maxi(1, count - 1))
-			off = Vector2(cos(ang), sin(ang)) * 26.0
+	# Читаемое построение (шаг 44–92 px, без наложений): капитан в центре,
+	# копейщики дугой впереди, арбалетчики сзади по флангам, знамя позади капитана.
+	# «Фронт» = +Y, как и у походного порядка; строй сохраняется возвратом в
+	# formation_offset после боя (см. human_soldier.gd).
+	var captain_off: Vector2 = Vector2.ZERO
+	var spear_offsets: Array[Vector2] = [
+		Vector2(-46, 30), Vector2(0, 48), Vector2(46, 30), # первая дуга
+		Vector2(-92, 6), Vector2(92, 6),                  # волна 3+: вторая дуга
+	]
+	var cross_offsets: Array[Vector2] = [Vector2(-44, -40), Vector2(44, -40)]
+	var standard_off: Vector2 = Vector2(0, -58)
+	var spear_i: int = 0
+	var cross_i: int = 0
+	for _i in range(roles.size()):
+		var role_name: String = str(roles[_i])
+		var off: Vector2 = captain_off
+		match role_name:
+			"spearman":
+				off = spear_offsets[mini(spear_i, spear_offsets.size() - 1)]
+				spear_i += 1
+			"crossbowman":
+				off = cross_offsets[mini(cross_i, cross_offsets.size() - 1)]
+				cross_i += 1
+			"standard":
+				off = standard_off
 		var u = SoldierScript.new()
 		add_child(u)
 		u.setup(self, role_name, level, off)

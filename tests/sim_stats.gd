@@ -12,7 +12,25 @@ var sim_seconds: float = 60.0
 var sim_seed: int = 12345
 var scenario: String = "escort"
 
+const CHOICE_ACTIONS := [
+	"carry", "gold", "stone", "eat_food", "explore", "raid_village", "attack",
+	"attack_lair", "escort", "follow_pack", "follow_warrior", "seek_ally", "rally",
+	"wander", "idle", "collect_flag",
+]
+
 var _action_counts := {}
+var _choice_action_counts := {}
+var _peon_choice_action_counts := {}
+var _intent_state_counts := {}
+var _last_decision_total_seen: int = 0
+var _throw_hits: int = 0
+var _melee_hits: int = 0
+var _path_fail_decisions: int = 0
+var _anim_attack_range_violations: int = 0
+var _attacking_anim_walk: int = 0
+var _attacking_anim_strike: int = 0
+var _peon_stones_sum: float = 0.0
+var _peon_stone_samples: int = 0
 var _state_counts := {}
 var _enemy_state_counts := {}
 var _samples := 0
@@ -107,6 +125,7 @@ func _init() -> void:
 		if not _sim_playing(main):
 			ended_reason = "won" if int(main.phase) == 1 else "lost"
 			break
+		_collect_new_decisions(main)
 		elapsed += dt
 		sample_acc += dt
 		if elapsed >= next_event:
@@ -181,6 +200,12 @@ func _assert_metrics(main: Node, _elapsed: float) -> bool:
 			ok = false
 		if arrived < 1:
 			push_error("[SIM_ASSERT] punitive_squad_arrived < 1")
+			ok = false
+	if scenario == "collection_flag" and sim_seconds >= 60.0:
+		var cf_arr: int = int(st.get("collect_flag_arrived", 0))
+		print("[SIM_ASSERT] collect_flag_arrived=%d (need>=5)" % cf_arr)
+		if cf_arr < 5:
+			push_error("[SIM_ASSERT] collect_flag_arrived < 5")
 			ok = false
 	print("[SIM_ASSERT] %s" % ("PASS" if ok else "FAIL"))
 	return ok
@@ -278,6 +303,19 @@ func _apply_scenario(main: Node) -> void:
 			main.king.clear_target()
 			if main.has_method("record_world_event"):
 				main.record_world_event("sim_gold_lure", {"source": "sim", "dist": gold_lure_dist})
+		"collection_flag":
+			# Проверка «Флага сбора» (WHIP id=3): король стоит, флаг ставится рядом и затем переносится.
+			main.king.clear_target()
+			main.gold += 20
+			main._place_stimulus_at(start + Vector2(280, -90), Stimulus.StimulusType.WHIP)
+			if main.has_method("record_world_event"):
+				main.record_world_event("sim_collection_flag", {"source": "sim"})
+		"explore_reward":
+			# Проверка разведки: король стоит, игрок ставит наградные флаги разведки рядом с лагерем.
+			main.king.clear_target()
+			main.gold += 30
+			if main.has_method("record_world_event"):
+				main.record_world_event("sim_explore_reward", {"source": "sim"})
 		_:
 			main.king.set_target(target)
 			if main.has_method("record_world_event"):
@@ -327,10 +365,49 @@ func _scenario_events(main: Node, elapsed: float) -> void:
 		var camp_lair: Node = _nearest_lair_of_type(main, main.king.global_position, "bandit_camp")
 		if camp_lair != null:
 			main._place_stimulus_at(camp_lair.global_position + Vector2(70, 0), Stimulus.StimulusType.FOOD)
+	if scenario == "explore_reward" and elapsed >= 5.0 and int(get_meta("exp_placed_n", 0)) < 3 and elapsed >= 5.0 * float(int(get_meta("exp_placed_n", 0)) + 1):
+		var ep_n: int = int(get_meta("exp_placed_n", 0))
+		set_meta("exp_placed_n", ep_n + 1)
+		var offsets: Array = [Vector2(230, 120), Vector2(-230, 130), Vector2(110, -230)]
+		main._place_explore_reward_at(main.king.global_position + (offsets[ep_n] as Vector2))
+	if scenario == "collection_flag" and elapsed >= 25.0 and not has_meta("flag_repositioned"):
+		set_meta("flag_repositioned", true)
+		main._place_stimulus_at(main.king.global_position + Vector2(-250, 110), Stimulus.StimulusType.WHIP)
 	if scenario == "gold_lure" and elapsed >= _next_lure_at and _next_lure_at < 1.0e8:
 		_next_lure_at = 1.0e9
 		var lure_target: Vector2 = main.king.global_position + Vector2(gold_lure_dist, 0)
 		main._place_stimulus_at(lure_target, Stimulus.StimulusType.GOLD)
+
+func _collect_new_decisions(main: Node) -> void:
+	if not ("decision_log" in main):
+		return
+	var arr: Array = main.decision_log
+	var total_now: int = int(main.total_decisions_recorded) if "total_decisions_recorded" in main else arr.size()
+	if total_now <= _last_decision_total_seen:
+		return
+	# Индексация без потерь при кольцевой обрезке telemetry_log (1-based global index).
+	var global_first: int = total_now - arr.size() + 1
+	var start_i: int = maxi(0, _last_decision_total_seen + 1 - global_first)
+	for i in range(start_i, arr.size()):
+		var d: Variant = arr[i]
+		if not (d is Dictionary):
+			continue
+		var dd: Dictionary = d
+		if str(dd.get("team", "")) != "goblin":
+			continue
+		var a: String = str(dd.get("action", ""))
+		if CHOICE_ACTIONS.has(a):
+			_choice_action_counts[a] = int(_choice_action_counts.get(a, 0)) + 1
+			if str(dd.get("unit_type", "")) == "0":
+				_peon_choice_action_counts[a] = int(_peon_choice_action_counts.get(a, 0)) + 1
+		elif a == "attack_hit":
+			if str(dd.get("reason", "")) == "throw_hit":
+				_throw_hits += 1
+			elif str(dd.get("reason", "")) == "melee_hit":
+				_melee_hits += 1
+		elif a == "path_fail":
+			_path_fail_decisions += 1
+	_last_decision_total_seen = total_now
 
 func _sample(main: Node, elapsed: float) -> void:
 	_samples += 1
@@ -338,6 +415,23 @@ func _sample(main: Node, elapsed: float) -> void:
 	var g_states := {}
 	for g in goblins:
 		if not is_instance_valid(g): continue
+		if "_current_choice" in g and str(g._current_choice) != "":
+			var ch: String = str(g._current_choice)
+			_intent_state_counts[ch] = int(_intent_state_counts.get(ch, 0)) + 1
+		if int(g.goblin_type) == 0 and "stones" in g:
+			_peon_stones_sum += float(g.stones)
+			_peon_stone_samples += 1
+		if int(g.state) == 6 and "_warrior_anim" in g:
+			var an: String = str(g._warrior_anim)
+			if an in ["attack", "shoot"]:
+				_attacking_anim_strike += 1
+				if "_attack_target" in g and g._attack_target != null and is_instance_valid(g._attack_target):
+					var is_throw: bool = bool(g._last_attack_was_throw) if "_last_attack_was_throw" in g else false
+					var reach: float = (float(g.throw_range) + 8.0) if is_throw else (float(g.attack_range) + 6.0)
+					if (g as Node2D).global_position.distance_to((g._attack_target as Node2D).global_position) > reach:
+						_anim_attack_range_violations += 1
+			elif an in ["walk", "march"]:
+				_attacking_anim_walk += 1
 		var st_name := "?"
 		if "state" in g:
 			st_name = str(g.state)
@@ -362,6 +456,10 @@ func _print_report(main: Node, elapsed: float) -> void:
 	print("[SIM] goblins_alive=%d enemies_alive=%d gold=%d phase=%s" % [
 		main.get_goblins().size(), main.get_enemies().size(), main.gold, str(main.phase)
 	])
+	print("[SIM] choice_actions=" + JSON.stringify(_choice_action_counts))
+	print("[SIM] peon_choice_actions=" + JSON.stringify(_peon_choice_action_counts))
+	print("[SIM] intent_samples=" + JSON.stringify(_intent_state_counts))
+	print("[SIM] combat_hits throw=%d melee=%d path_fail=%d peon_avg_stones=%.2f anim_violations=%d anim_attack=%d anim_walk=%d" % [_throw_hits, _melee_hits, _path_fail_decisions, _peon_stones_sum / maxf(1.0, float(_peon_stone_samples)), _anim_attack_range_violations, _attacking_anim_strike, _attacking_anim_walk])
 	print("[SIM] goblin_state_samples:")
 	for k in _state_counts.keys():
 		print("  %s: %d" % [str(k), int(_state_counts[k])])
@@ -459,6 +557,13 @@ func _print_report(main: Node, elapsed: float) -> void:
 		"gold": int(main.gold),
 		"phase": str(main.phase),
 		"counters": main.sim_stats if "sim_stats" in main else {},
+		"choice_action_counts": _choice_action_counts.duplicate(true),
+		"peon_choice_action_counts": _peon_choice_action_counts.duplicate(true),
+		"intent_state_samples": _intent_state_counts.duplicate(true),
+		"combat_hit_counts": {"throw": _throw_hits, "melee": _melee_hits},
+		"path_fail_decisions": _path_fail_decisions,
+		"combat_anim": {"out_of_range_attack": _anim_attack_range_violations, "attack_samples": _attacking_anim_strike, "walk_samples": _attacking_anim_walk},
+		"peon_avg_stones": _peon_stones_sum / maxf(1.0, float(_peon_stone_samples)),
 		"state_samples": {"goblin": _state_counts, "enemy": _enemy_state_counts},
 		"goblins": goblin_rows,
 		"decisions": decisions,

@@ -14,6 +14,9 @@ const HudMinimapScript = preload("res://scripts/hud_minimap.gd")
 
 const SKIN := "res://assets/ui/skin/"
 const ICONS := "res://assets/ui/icons/"
+const ANIM := "res://assets/ui/anim/"
+const ANIM_CELL_PX := 64
+const ACTION_ICON_PX := 40.0
 
 const COL_GOLD := Color(0.90, 0.78, 0.47)
 const COL_GOLD_BRIGHT := Color(0.98, 0.88, 0.58)
@@ -103,10 +106,64 @@ var _last_events_map_key: String = ""
 # Панель действий.
 var _action_icon_atlases: Dictionary = {}
 var _action_anim_fps: Dictionary = {}
+var _action_anim_frames: Dictionary = {}
 var _last_anim_frame: Dictionary = {}
 var _action_cd_labels: Dictionary = {}
+var _action_buttons: Dictionary = {}
 var _anim_time: float = 0.0
 var _last_map_mouse: Vector2 = Vector2.ZERO
+
+## Процедурный значок-фолбэк для кнопки действия, если нет ни полосы анимации,
+## ни статичной иконки (чтобы кнопка никогда не оставалась «пустой»).
+class ActionGlyph extends Control:
+	var kind: String = "flag"
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		queue_redraw()
+
+	func _draw() -> void:
+		var s: float = maxf(1.0, minf(size.x, size.y))
+		var c: Vector2 = size * 0.5
+		# Тёмная подложка с золотой окантовкой — читаемость на кнопке.
+		draw_circle(c, s * 0.44, Color(0.10, 0.07, 0.04, 0.85))
+		draw_arc(c, s * 0.44, 0.0, TAU, 28, Color(0.72, 0.55, 0.25, 0.9), 1.6)
+		match kind:
+			"food":
+				draw_line(c + Vector2(-s * 0.24, s * 0.22), c + Vector2(s * 0.18, -s * 0.18), Color(0.93, 0.88, 0.76), s * 0.08)
+				draw_circle(c + Vector2(-s * 0.26, s * 0.24), s * 0.06, Color(0.93, 0.88, 0.76))
+				draw_circle(c + Vector2(-s * 0.06, -s * 0.06), s * 0.22, Color(0.72, 0.36, 0.25))
+				draw_arc(c + Vector2(-s * 0.06, -s * 0.06), s * 0.22, 0.0, TAU, 24, Color(0.45, 0.20, 0.14), 1.6)
+			"drum":
+				draw_circle(c, s * 0.22, Color(0.62, 0.40, 0.24))
+				draw_arc(c, s * 0.22, 0.0, TAU, 24, Color(0.35, 0.20, 0.10), 2.0)
+				draw_line(c + Vector2(-s * 0.14, -s * 0.14), c + Vector2(s * 0.14, s * 0.14), Color(0.90, 0.82, 0.62), 2.0)
+				draw_line(c + Vector2(s * 0.14, -s * 0.14), c + Vector2(-s * 0.14, s * 0.14), Color(0.90, 0.82, 0.62), 2.0)
+			"gold":
+				draw_circle(c, s * 0.24, Color(0.95, 0.78, 0.25))
+				draw_arc(c, s * 0.24, 0.0, TAU, 24, Color(0.62, 0.42, 0.08), 2.0)
+				draw_circle(c, s * 0.13, Color(0.99, 0.88, 0.45))
+			"bounty":
+				var pts := PackedVector2Array()
+				for i in range(10):
+					var r: float = s * (0.27 if i % 2 == 0 else 0.12)
+					var a: float = -PI * 0.5 + float(i) * PI / 5.0
+					pts.append(c + Vector2(cos(a), sin(a)) * r)
+				draw_colored_polygon(pts, Color(0.97, 0.80, 0.28))
+				draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[4], pts[5], pts[6], pts[7], pts[8], pts[9], pts[0]]), Color(0.55, 0.36, 0.08), 1.5)
+			"explore":
+				draw_line(c + Vector2(-s * 0.12, s * 0.32), c + Vector2(-s * 0.12, -s * 0.32), Color(0.80, 0.74, 0.58), 2.5)
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.12, -s * 0.32), c + Vector2(s * 0.30, -s * 0.20), c + Vector2(-s * 0.12, -s * 0.06)]), Color(0.32, 0.66, 1.0))
+				draw_circle(c + Vector2(-s * 0.12, s * 0.32), s * 0.06, Color(0.56, 0.46, 0.34))
+			"raid":
+				draw_rect(Rect2(c + Vector2(-s * 0.20, -s * 0.04), Vector2(s * 0.40, s * 0.30)), Color(0.84, 0.72, 0.52))
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.30, -s * 0.04), c + Vector2(0.0, -s * 0.30), c + Vector2(s * 0.30, -s * 0.04)]), Color(0.82, 0.28, 0.20))
+				draw_rect(Rect2(c + Vector2(-s * 0.06, s * 0.08), Vector2(s * 0.12, s * 0.18)), Color(0.24, 0.14, 0.08))
+				draw_line(c + Vector2(-s * 0.28, s * 0.30), c + Vector2(s * 0.28, s * 0.30), Color(0.95, 0.78, 0.32), 2.0)
+			_:  # "flag" — флаг сбора
+				draw_line(c + Vector2(-s * 0.10, s * 0.32), c + Vector2(-s * 0.10, -s * 0.32), Color(0.82, 0.70, 0.48), 2.5)
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.10, -s * 0.32), c + Vector2(s * 0.32, -s * 0.20), c + Vector2(-s * 0.10, -s * 0.06)]), Color(0.30, 0.82, 0.36))
+				draw_circle(c + Vector2(-s * 0.10, s * 0.32), s * 0.06, Color(0.56, 0.46, 0.34))
 
 func setup(main_ref) -> void:
 	main = main_ref
@@ -138,12 +195,36 @@ func _tex(path: String) -> Texture2D:
 		var res: Variant = load(path)
 		if res is Texture2D:
 			t = res
+	if t == null and path.to_lower().ends_with(".png") and FileAccess.file_exists(path):
+		# Фолбэк для запуска без предварительного импорта Godot: читаем PNG напрямую.
+		var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path)
+		if bytes.size() > 0:
+			var img := Image.new()
+			if img.load_png_from_buffer(bytes) == OK:
+				t = ImageTexture.create_from_image(img)
 	_tex_cache[path] = t
 	return t
 
 func _panel_bg(x: float, y: float, w: float, h: float, parent: Node = null) -> NinePatchRect:
 	var bg := NinePatchRect.new()
-	bg.texture = _tex(SKIN + "panel.png")
+	var panel_tex: Texture2D = _tex(SKIN + "panel.png")
+	if panel_tex == null:
+		# Фолбэк, если текстура скина недоступна: тёмная панель с золотой рамкой.
+		var fb := Panel.new()
+		var fb_sb := StyleBoxFlat.new()
+		fb_sb.bg_color = Color(0.10, 0.075, 0.05, 0.94)
+		fb_sb.border_color = Color(0.55, 0.42, 0.20)
+		fb_sb.set_border_width_all(2)
+		fb_sb.set_corner_radius_all(4)
+		fb.add_theme_stylebox_override("panel", fb_sb)
+		fb.position = Vector2(x, y)
+		fb.size = Vector2(w, h)
+		fb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if parent != null:
+			parent.add_child(fb)
+		else:
+			add_child(fb)
+	bg.texture = panel_tex
 	bg.patch_margin_left = 28
 	bg.patch_margin_right = 28
 	bg.patch_margin_top = 28
@@ -157,9 +238,18 @@ func _panel_bg(x: float, y: float, w: float, h: float, parent: Node = null) -> N
 		add_child(bg)
 	return bg
 
-func _make_panel_style(content_margin: float = 14.0) -> StyleBoxTexture:
+func _make_panel_style(content_margin: float = 14.0) -> StyleBox:
+	var tex: Texture2D = _tex(SKIN + "panel.png")
+	if tex == null:
+		var fb := StyleBoxFlat.new()
+		fb.bg_color = Color(0.10, 0.075, 0.05, 0.96)
+		fb.border_color = Color(0.55, 0.42, 0.20)
+		fb.set_border_width_all(2)
+		fb.set_corner_radius_all(4)
+		fb.set_content_margin_all(content_margin)
+		return fb
 	var sb := StyleBoxTexture.new()
-	sb.texture = _tex(SKIN + "panel.png")
+	sb.texture = tex
 	sb.texture_margin_left = 28.0
 	sb.texture_margin_right = 28.0
 	sb.texture_margin_top = 28.0
@@ -170,9 +260,21 @@ func _make_panel_style(content_margin: float = 14.0) -> StyleBoxTexture:
 	sb.content_margin_bottom = content_margin
 	return sb
 
-func _make_button_style(tex_name: String, content_h: float = 6.0) -> StyleBoxTexture:
+func _make_button_style(tex_name: String, content_h: float = 6.0) -> StyleBox:
+	var tex: Texture2D = _tex(SKIN + tex_name)
+	if tex == null:
+		var fb := StyleBoxFlat.new()
+		fb.bg_color = Color(0.27, 0.19, 0.10) if tex_name != "button_disabled.png" else Color(0.16, 0.13, 0.10)
+		fb.border_color = Color(0.62, 0.47, 0.23)
+		fb.set_border_width_all(2)
+		fb.set_corner_radius_all(4)
+		fb.content_margin_left = 10.0
+		fb.content_margin_right = 10.0
+		fb.content_margin_top = content_h
+		fb.content_margin_bottom = content_h
+		return fb
 	var sb := StyleBoxTexture.new()
-	sb.texture = _tex(SKIN + tex_name)
+	sb.texture = tex
 	sb.texture_margin_left = 24.0
 	sb.texture_margin_right = 24.0
 	sb.texture_margin_top = 24.0
@@ -355,32 +457,42 @@ func _build_squad_panel() -> void:
 		_squad_count_labels.append(cnt)
 
 	var btn_revive := Button.new()
-	btn_revive.text = "+ Лазарет (Z)"
+	btn_revive.text = "Лазарет (Z)"
+	btn_revive.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	btn_revive.position = Vector2(16, 138)
 	btn_revive.size = Vector2(136, 48)
 	_style_action_button(btn_revive)
-	btn_revive.add_theme_font_size_override("font_size", 11)
+	btn_revive.add_theme_font_size_override("font_size", 10)
 	btn_revive.add_theme_color_override("font_color", COL_CREAM)
 	btn_revive.add_theme_color_override("font_hover_color", COL_GOLD_BRIGHT)
 	btn_revive.add_theme_color_override("font_pressed_color", COL_GOLD)
 	btn_revive.add_theme_color_override("font_outline_color", COL_INK)
 	btn_revive.add_theme_constant_override("outline_size", 2)
+	btn_revive.tooltip_text = "Лазарет: оживление павших (Z)"
 	btn_revive.pressed.connect(func(): _on_revive_button())
 	bg.add_child(btn_revive)
+	var camp_tex: Texture2D = _tex(ICONS + "campfire.png")
+	if camp_tex != null:
+		_icon_rect(btn_revive, camp_tex, 4, 4, 40, 40)
 
 	var btn_up := Button.new()
-	btn_up.text = "^ Улучшения (U)"
+	btn_up.text = "Улучшения (U)"
+	btn_up.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	btn_up.position = Vector2(160, 138)
 	btn_up.size = Vector2(138, 48)
 	_style_action_button(btn_up)
-	btn_up.add_theme_font_size_override("font_size", 11)
+	btn_up.add_theme_font_size_override("font_size", 10)
 	btn_up.add_theme_color_override("font_color", COL_CREAM)
 	btn_up.add_theme_color_override("font_hover_color", COL_GOLD_BRIGHT)
 	btn_up.add_theme_color_override("font_pressed_color", COL_GOLD)
 	btn_up.add_theme_color_override("font_outline_color", COL_INK)
 	btn_up.add_theme_constant_override("outline_size", 2)
+	btn_up.tooltip_text = "Прокачка короля (U)"
 	btn_up.pressed.connect(func(): _on_upgrades_button())
 	bg.add_child(btn_up)
+	var crown_tex: Texture2D = _tex(ICONS + "crown_emblem.png")
+	if crown_tex != null:
+		_icon_rect(btn_up, crown_tex, 4, 8, 32, 32)
 
 func _build_goals_panel() -> void:
 	var bg := _panel_bg(8, 290, 314, 196)
@@ -521,57 +633,137 @@ func _build_events_panel() -> void:
 
 func _action_defs() -> Array:
 	return [
-		{"type": Stimulus.StimulusType.FOOD, "label": "Еда", "hotkey": "H", "icon": "action_food", "anim": "action_food_idle", "fps": 6.0},
-		{"type": Stimulus.StimulusType.DRUM, "label": "Барабан", "hotkey": "B", "icon": "action_drum", "anim": "action_drum_idle", "fps": 10.0},
-		{"type": Stimulus.StimulusType.WHIP, "label": "Кнут", "hotkey": "V", "icon": "action_whip", "anim": "action_whip_idle", "fps": 10.0},
-		{"type": Stimulus.StimulusType.GOLD, "label": "Золото\nприманка", "hotkey": "G", "icon": "action_gold_lure", "anim": "action_gold_lure_idle", "fps": 6.0},
-		{"type": Stimulus.StimulusType.BOUNTY, "label": "Награда", "hotkey": "T", "icon": "action_bounty", "anim": "action_bounty_idle", "fps": 6.0},
-		{"type": Stimulus.StimulusType.EXPLORE, "label": "Разведка", "hotkey": "E", "icon": "action_explore", "anim": "action_explore_idle", "fps": 6.0},
+		{
+			"type": Stimulus.StimulusType.FOOD, "label": "Еда", "hotkey": "H",
+			"icon": "action_food", "anim": "action_food_idle", "fps": 6.0,
+			"fallback_textures": ["res://assets/textures/items/ration.png"], "glyph": "food",
+		},
+		{
+			"type": Stimulus.StimulusType.DRUM, "label": "Барабан", "hotkey": "B",
+			"icon": "action_drum", "anim": "action_drum_idle", "fps": 10.0,
+			"fallback_textures": ["res://assets/textures/items/drum.png"], "glyph": "drum",
+		},
+		# id WHIP (3) сохранён; UI-подпись — «Флаг сбора» (механика флага в main/stimulus).
+		{
+			"type": Stimulus.StimulusType.WHIP, "label": "Флаг сбора", "hotkey": "V",
+			"icon": "action_collect_flag", "anim": "action_collect_flag_idle", "fps": 8.0,
+			"fallback_textures": [
+				"res://assets/textures/items/explore_flag.png",
+				"res://assets/ui/icons/action_whip.png",
+			],
+			"glyph": "flag",
+		},
+		{
+			"type": Stimulus.StimulusType.GOLD, "label": "Золото\nприманка", "hotkey": "G",
+			"icon": "action_gold_lure", "anim": "action_gold_lure_idle", "fps": 6.0,
+			"fallback_textures": ["res://assets/textures/items/gold_coin.png"], "glyph": "gold",
+		},
+		{
+			"type": Stimulus.StimulusType.BOUNTY, "label": "Награда", "hotkey": "T",
+			"icon": "action_bounty", "anim": "action_bounty_idle", "fps": 6.0,
+			"fallback_textures": ["res://assets/textures/items/bounty.png"], "glyph": "bounty",
+		},
+		{
+			"type": Stimulus.StimulusType.EXPLORE, "label": "Разведка", "hotkey": "E",
+			"icon": "action_explore", "anim": "action_explore_idle", "fps": 6.0,
+			"fallback_textures": ["res://assets/textures/items/explore_flag.png"], "glyph": "explore",
+		},
+		{
+			"type": Stimulus.StimulusType.VILLAGE_RAID, "label": "Разорить\nдеревню", "hotkey": "F",
+			"icon": "action_village_raid", "anim": "action_village_raid_idle", "fps": 6.0,
+			"fallback_textures": ["res://assets/textures/items/village_raid.png"], "glyph": "raid",
+		},
 	]
+
+func _action_tooltip(d: Dictionary) -> String:
+	var txt: String = str(d.get("label", "")).replace("\n", " ")
+	var hk: String = str(d.get("hotkey", ""))
+	if hk != "":
+		txt += " (" + hk + ")"
+	if int(d.get("type", -1)) == int(Stimulus.StimulusType.VILLAGE_RAID):
+		txt += " — наведи мышь на деревню на карте"
+	return txt
+
+func _action_static_texture(d: Dictionary) -> Texture2D:
+	var icon_name: String = str(d.get("icon", ""))
+	if icon_name != "":
+		var t: Texture2D = _tex(ICONS + icon_name + ".png")
+		if t != null:
+			return t
+	var fallbacks: Array = d.get("fallback_textures", [])
+	for p: Variant in fallbacks:
+		var ft: Texture2D = _tex(str(p))
+		if ft != null:
+			return ft
+	return null
+
+func _build_action_icon(btn: Button, d: Dictionary, type_id: int, btn_w: float) -> void:
+	var icon_px: float = ACTION_ICON_PX
+	var icon_pos := Vector2((btn_w - icon_px) * 0.5, 0.0)
+	var anim_name: String = str(d.get("anim", ""))
+	var strip_tex: Texture2D = _tex(ANIM + anim_name + "_strip.png") if anim_name != "" else null
+	if strip_tex != null and strip_tex.get_width() >= ANIM_CELL_PX and strip_tex.get_height() >= ANIM_CELL_PX:
+		# Анимированная иконка: AtlasTexture по кадрам 64×64 из горизонтальной полосы.
+		var icon_node := TextureRect.new()
+		icon_node.position = icon_pos
+		icon_node.size = Vector2(icon_px, icon_px)
+		icon_node.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_node.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var at := AtlasTexture.new()
+		at.atlas = strip_tex
+		at.region = Rect2(0, 0, ANIM_CELL_PX, ANIM_CELL_PX)
+		at.filter_clip = true
+		icon_node.texture = at
+		btn.add_child(icon_node)
+		_action_icon_atlases[type_id] = at
+		_action_anim_fps[type_id] = float(d.get("fps", 6.0))
+		_action_anim_frames[type_id] = maxi(1, int(strip_tex.get_width() / ANIM_CELL_PX))
+		_last_anim_frame[type_id] = 0
+		return
+	var static_tex: Texture2D = _action_static_texture(d)
+	if static_tex != null:
+		_icon_rect(btn, static_tex, icon_pos.x, icon_pos.y, icon_px, icon_px)
+		return
+	# Последний фолбэк: процедурный значок, чтобы на кнопке всегда была читаемая иконка.
+	var glyph := ActionGlyph.new()
+	glyph.kind = str(d.get("glyph", "flag"))
+	glyph.position = icon_pos
+	glyph.size = Vector2(icon_px, icon_px)
+	btn.add_child(glyph)
 
 func _build_action_bar() -> void:
 	var defs: Array = _action_defs()
-	var btn_w: float = 101.0
+	var n: int = defs.size()
 	var btn_h: float = 69.0
-	var gap: float = 5.0
-	var total_w: float = float(defs.size()) * btn_w + float(defs.size() - 1) * gap
+	var gap: float = 4.0 if n > 6 else 5.0
+	# Держим панель в центральной зоне между боковыми колонками (x≈322..970):
+	# 7 кнопок по 86 px + 6 зазоров по 4 px = 626 px → x=327..953.
+	var max_total: float = 628.0
+	var btn_w: float = floorf(minf(101.0, (max_total - gap * float(maxi(0, n - 1))) / float(maxi(1, n))))
+	var total_w: float = float(n) * btn_w + float(maxi(0, n - 1)) * gap
 	var start_x: float = (1280.0 - total_w) * 0.5
 	var y: float = 631.0
-	for i in range(defs.size()):
+	for i in range(n):
 		var d: Dictionary = defs[i]
 		var type_id: int = int(d["type"])
 		var btn := Button.new()
 		btn.position = Vector2(start_x + float(i) * (btn_w + gap), y)
 		btn.size = Vector2(btn_w, btn_h)
 		btn.text = ""
+		btn.tooltip_text = _action_tooltip(d)
 		_style_action_button(btn)
 		btn.pressed.connect(func(): _on_action_button(type_id))
 		add_child(btn)
-		# Анимированная иконка (полоса из 8 кадров) либо статичная иконка-фолбэк.
-		var icon_node := TextureRect.new()
-		icon_node.position = Vector2((btn_w - 38.0) * 0.5, 1)
-		icon_node.size = Vector2(38, 38)
-		icon_node.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon_node.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var strip_tex: Texture2D = _tex("res://assets/ui/anim/" + str(d["anim"]) + "_strip.png")
-		if strip_tex != null:
-			var at := AtlasTexture.new()
-			at.atlas = strip_tex
-			at.region = Rect2(0, 0, 64, 64)
-			at.filter_clip = true
-			icon_node.texture = at
-			_action_icon_atlases[type_id] = at
-			_action_anim_fps[type_id] = float(d["fps"])
-			_last_anim_frame[type_id] = 0
-		else:
-			icon_node.texture = _tex(ICONS + str(d["icon"]) + ".png")
-		btn.add_child(icon_node)
-		_label(btn, str(d["label"]), 2, 39, btn_w - 4, 27, 10, COL_CREAM, 2, HORIZONTAL_ALIGNMENT_CENTER)
+		_action_buttons[type_id] = btn
+		_build_action_icon(btn, d, type_id, btn_w)
+		var label_text: String = str(d["label"])
+		var label_fs: int = 9 if label_text.contains("\n") else 10
+		_label(btn, label_text, 2, 40, btn_w - 4, btn_h - 42, label_fs, COL_CREAM, 2, HORIZONTAL_ALIGNMENT_CENTER)
 		var hk := Label.new()
 		hk.text = str(d["hotkey"])
-		hk.position = Vector2(btn_w - 27, 4)
-		hk.size = Vector2(22, 22)
+		hk.position = Vector2(btn_w - 25, 3)
+		hk.size = Vector2(21, 21)
 		hk.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		hk.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -579,15 +771,15 @@ func _build_action_bar() -> void:
 		hk_sb.bg_color = Color(0.11, 0.08, 0.05)
 		hk_sb.border_color = Color(0.62, 0.48, 0.24)
 		hk_sb.set_border_width_all(2)
-		hk_sb.set_corner_radius_all(11)
+		hk_sb.set_corner_radius_all(10)
 		hk.add_theme_stylebox_override("normal", hk_sb)
 		hk.add_theme_font_size_override("font_size", 10)
 		hk.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
 		btn.add_child(hk)
-		_action_cd_labels[type_id] = _label(btn, "", 8, 4, 42, 18, 10, COL_GOLD_BRIGHT, 2)
+		_action_cd_labels[type_id] = _label(btn, "", 5, 3, 38, 18, 9, COL_GOLD_BRIGHT, 2)
 
 func _build_hint() -> void:
-	_label(self, "ПКМ — цель · ЛКМ — выбрать · H/B/V/G/T/E — стимулы · U/Z — панели · Пробел — отладка", 230, 701, 820, 18, 11, COL_CREAM, 2, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(self, "ПКМ — цель · ЛКМ — выбрать · H/B/V/G/T/E/F — действия · U/Z — панели · Пробел — отладка", 210, 701, 860, 18, 11, COL_CREAM, 2, HORIZONTAL_ALIGNMENT_CENTER)
 
 # ---------------------------------------------------------------------------
 # Модальные панели (лазарет, улучшения, статус)
@@ -830,7 +1022,7 @@ func _reset_event_history() -> void:
 	_event_history.clear()
 	_event_history.append("Отряд готов к походу!")
 	_event_history.append("ПКМ — укажи цель для носилок")
-	_event_history.append("H/B/V/G/T/E — стимулы и награды")
+	_event_history.append("H/B/V/G/T/E/F — действия и награды")
 	_last_note_seen = ""
 
 func _refresh_events() -> void:
@@ -890,6 +1082,7 @@ func _on_action_button(type_id: int) -> void:
 		Stimulus.StimulusType.DRUM:
 			main._place_stimulus_at(pos, Stimulus.StimulusType.DRUM)
 		Stimulus.StimulusType.WHIP:
+			# id WHIP (3) — UI-кнопка «Флаг сбора»; поведение определяет main/stimulus.
 			main._place_stimulus_at(pos, Stimulus.StimulusType.WHIP)
 		Stimulus.StimulusType.GOLD:
 			main._place_stimulus_at(pos, Stimulus.StimulusType.GOLD)
@@ -899,6 +1092,45 @@ func _on_action_button(type_id: int) -> void:
 		Stimulus.StimulusType.EXPLORE:
 			if main.has_method("_place_explore_reward_at"):
 				main._place_explore_reward_at(pos)
+		Stimulus.StimulusType.VILLAGE_RAID:
+			_trigger_village_raid_at(pos)
+
+## Публичная точка входа для хоткея F (game_input.gd) и кнопки «Разорить деревню».
+func trigger_village_raid_at(pos: Vector2) -> void:
+	if main == null or not main.is_sim_active():
+		return
+	_trigger_village_raid_at(pos)
+
+func _find_village_for_raid(pos: Vector2, radius: float = 120.0) -> Node:
+	if main == null:
+		return null
+	if main.has_method("_find_village_near_point"):
+		return main._find_village_near_point(pos, radius)
+	# Фолбэк, если в main нет helper-метода: перебор деревень в радиусе.
+	var best: Node = null
+	var best_d: float = radius
+	if main.has_method("get_villages"):
+		for v: Variant in main.get_villages():
+			if not is_instance_valid(v) or not (v is Node2D):
+				continue
+			var d: float = pos.distance_to((v as Node2D).global_position)
+			if d <= best_d:
+				best_d = d
+				best = v
+	return best
+
+func _trigger_village_raid_at(pos: Vector2) -> void:
+	if main == null:
+		return
+	var village: Node = _find_village_for_raid(pos, 120.0)
+	if village != null:
+		if main.has_method("_place_village_raid_marker"):
+			main._place_village_raid_marker(village)
+		elif main.has_method("_show_note"):
+			main._show_note("Механика разорения деревни недоступна")
+		return
+	if main.has_method("_show_note"):
+		main._show_note("Рядом с курсором нет деревни — наведи мышь на деревню и нажми «Разорить деревню» (F)")
 
 func _on_revive_button() -> void:
 	if main != null and main.has_method("_toggle_revive_panel"):
@@ -923,10 +1155,11 @@ func _process(delta: float) -> void:
 	for type_id: Variant in _action_icon_atlases.keys():
 		var at: AtlasTexture = _action_icon_atlases[type_id]
 		var fps: float = float(_action_anim_fps.get(type_id, 6.0))
-		var frame: int = int(floor(_anim_time * fps)) % 8
+		var frames: int = maxi(1, int(_action_anim_frames.get(type_id, 8)))
+		var frame: int = int(floor(_anim_time * fps)) % frames
 		if frame != int(_last_anim_frame.get(type_id, -1)):
 			_last_anim_frame[type_id] = frame
-			at.region = Rect2(frame * 64, 0, 64, 64)
+			at.region = Rect2(frame * ANIM_CELL_PX, 0, ANIM_CELL_PX, ANIM_CELL_PX)
 
 # ---------------------------------------------------------------------------
 # Публичные методы/совместимость
@@ -1096,13 +1329,17 @@ func _ru_stim_name(t: int) -> String:
 		Stimulus.StimulusType.GOLD: return "Золото"
 		Stimulus.StimulusType.FOOD: return "Еда"
 		Stimulus.StimulusType.DRUM: return "Барабан"
-		Stimulus.StimulusType.WHIP: return "Кнут"
+		Stimulus.StimulusType.WHIP: return "Флаг сбора"
 		Stimulus.StimulusType.FLAG: return "Флаг"
 		Stimulus.StimulusType.BOUNTY: return "Награда за врага или логово"
 		Stimulus.StimulusType.STONE: return "Камни"
 		Stimulus.StimulusType.EXPLORE: return "Флаг разведки"
 		Stimulus.StimulusType.VILLAGE_RAID: return "Метка грабежа деревни"
 		_: return "Стимул"
+
+## Совместимый алиас (в задаче упоминалось имя _stimulus_name_ru).
+func _stimulus_name_ru(t: int) -> String:
+	return _ru_stim_name(t)
 
 func update_goblin_info() -> void:
 	if main == null or goblin_info_label == null:

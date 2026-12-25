@@ -72,6 +72,12 @@ var initial_has_elder: bool = true
 var initial_villager_count: int = 0
 var _last_visual_stage: int = -1
 
+func _ready() -> void:
+	# Деревня ниже юнитов (z=0: гоблины, король, враги, солдаты, стимулы, логова),
+	# но выше карты (z=-2). Жители — дети деревни с z=0 (relative) и рисуются
+	# поверх её арта (родитель рисуется раньше детей на том же z).
+	z_index = -1
+
 static func get_config_all() -> Dictionary:
 	return {
 		"alert_radius": ALERT_RADIUS, "stand_down_radius": STAND_DOWN_RADIUS, "fight_radius": FIGHT_RADIUS,

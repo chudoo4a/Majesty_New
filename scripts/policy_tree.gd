@@ -118,6 +118,7 @@ static func _build_context(g: Node) -> Dictionary:
 		"explore_eligible": float(g._explore_eligible()) if g.has_method("_explore_eligible") else 1.0,
 		"stone_dist": _stim_dist(g, "stone"),
 		"stones": int(g.stones) if "stones" in g else 0,
+		"collect_flag_dist": _stim_dist(g, "collection_flag"),
 	}
 
 static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
@@ -203,8 +204,8 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 	# wander получает небольшой бонус, чтобы дерево точнее отражало «нечего срочного».
 	var no_stimulus_near: bool = food_dist >= 300.0 and gold_dist >= 260.0 and stone_dist >= 260.0 \
 		and explore_dist >= 500.0 and not bool(ctx.get("village_raid_marked", false)) and not has_lair_bounty
-	var wander_base: float = 0.20 + d_bravado * 0.05 + d_greed * 0.05 + (0.12 if no_stimulus_near else 0.0)
-	var idle_base: float = 0.08 + d_fatigue * 0.04
+	var wander_base: float = 0.18 + d_bravado * 0.04 + d_greed * 0.04 + (0.135 if no_stimulus_near else 0.0)
+	var idle_base: float = 0.07 + d_fatigue * 0.04
 	var scores: Dictionary = {"wander": wander_base, "idle": idle_base}
 	var reasons: Dictionary = {
 		"carry": "Нужно нести носилки и есть мотивация",
@@ -215,6 +216,7 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 		"gold": "Рядом золото",
 		"explore": "Рядом флаг разведки",
 		"stone": "Нужны камни для бросков",
+		"collect_flag": "Флаг сбора — безопасная точка сбора",
 		"wander": "Нет срочных потребностей — бродить",
 		"idle": "Устал и ждёт удобного момента",
 	}
@@ -235,11 +237,14 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 	if motivation < 0.25 and food_dist < 250.0:
 		scores["eat_food"] = (1.0 - motivation) * 0.5 + (1.0 - food_dist / 250.0) * 0.4 + 0.1 + d_hunger * 0.15 + d_fatigue * 0.10
 	if gold_dist < 180.0:
-		scores["gold"] = 0.15 + (1.0 - gold_dist / 180.0) * 0.55 + d_greed * 0.15
+		scores["gold"] = 0.14 + (1.0 - gold_dist / 180.0) * 0.62 + d_greed * 0.15
 	if explore_dist < 400.0 and explore_eligible > 0.0:
-		scores["explore"] = (0.12 + (1.0 - explore_dist / 400.0) * 0.45 + d_greed * 0.10 + d_bravado * 0.05 + (1.0 - d_fear) * 0.03) * explore_eligible
-	if stone_dist < 200.0 and stones < 3 and (nearest_enemy_dist < 250.0 or stones <= 2):
-		scores["stone"] = 0.15 + (1.0 - stone_dist / 200.0) * 0.25 + (1.0 - float(stones) / 5.0) * 0.12 + d_safety * 0.05
+		scores["explore"] = (0.18 + (1.0 - explore_dist / 400.0) * 0.50 + d_greed * 0.10 + d_bravado * 0.05 + (1.0 - d_fear) * 0.03) * explore_eligible
+	if stone_dist < 220.0 and stones < 5 and (stones <= 2 or stone_dist < 130.0):
+		scores["stone"] = 0.22 + (1.0 - stone_dist / 220.0) * 0.35 + (1.0 - float(stones) / 5.0) * 0.15 + d_safety * 0.05
+	var collect_flag_dist: float = float(ctx.get("collect_flag_dist", 9999.0))
+	if collect_flag_dist < 500.0 and hp_ratio >= 0.45 and nearest_enemy_dist >= 180.0 and not (carry_need > 0.3 and motivation > 0.4):
+		scores["collect_flag"] = 0.42 + (1.0 - collect_flag_dist / 500.0) * 0.30 + d_loyalty * 0.05
 
 	var best_action: String = "wander"
 	var best_score: float = wander_base

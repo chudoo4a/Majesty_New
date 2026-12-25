@@ -2,6 +2,7 @@ extends Node2D
 
 class_name Stimulus
 
+# WHIP (id=3) сохранён для совместимости ввода/сейвов, но сейчас это «Флаг сбора» (collection flag).
 enum StimulusType { GOLD, FOOD, DRUM, WHIP, FLAG, BOUNTY, STONE, EXPLORE, VILLAGE_RAID }
 
 const ART_GOLD_PILE := preload("res://assets/textures/items/gold_pile.png")
@@ -196,13 +197,24 @@ func _draw() -> void:
 			draw_arc(Vector2(0, 0), 16 + sin(_t * 6.0) * 2.0, -0.8, 0.8, 8, Color(1, 0.9, 0.5, 0.5), 1.5)
 			draw_arc(Vector2(0, 0), 16 + sin(_t * 6.0) * 2.0, PI - 0.8, PI + 0.8, 8, Color(1, 0.9, 0.5, 0.5), 1.5)
 		StimulusType.WHIP:
-			var bob := sin(_t * 8.0) * 2.0
-			# whip icon
-			draw_line(Vector2(-6, 10), Vector2(2, -2), Color(0.5, 0.3, 0.15), 2.0)
-			draw_line(Vector2(2, -2), Vector2(10, -10 + bob), Color(0.6, 0.35, 0.15), 1.8)
-			draw_line(Vector2(10, -10 + bob), Vector2(14, -16 + bob), Color(0.7, 0.4, 0.2), 1.2)
-			# danger ring
-			draw_arc(Vector2(0, 0), 14, 0, TAU, 18, Color(0.9, 0.3, 0.2, 0.35), 1.5)
+			# «Флаг сбора» (внутренний id WHIP=3): янтарное знамя и спокойное кольцо сбора, без мотива страха.
+			var wave := sin(_t * 4.0) * 2.0
+			var pulse := 0.5 + 0.5 * sin(_t * 3.0)
+			draw_circle(Vector2(0, 6), 34.0 + pulse * 3.0, Color(1.0, 0.78, 0.25, 0.08))
+			draw_arc(Vector2(0, 6), 34.0 + pulse * 3.0, 0, TAU, 32, Color(1.0, 0.78, 0.25, 0.42), 1.5)
+			draw_circle(Vector2(0, 11), 4.5, Color(0.45, 0.34, 0.2, 0.85))
+			# древко
+			draw_line(Vector2(0, 11), Vector2(0, -28), Color(0.78, 0.68, 0.5), 2.2)
+			draw_circle(Vector2(0, -28), 2.2, Color(1.0, 0.88, 0.45))
+			# развевающееся полотнище
+			var pts := PackedVector2Array([
+				Vector2(1, -26), Vector2(15, -24 + wave * 0.5), Vector2(23, -20 + wave),
+				Vector2(14, -15 + wave * 0.4), Vector2(1, -14),
+			])
+			draw_colored_polygon(pts, Color(0.96, 0.73, 0.2, 0.96))
+			pts.append(pts[0])
+			draw_polyline(pts, Color(0.42, 0.27, 0.08, 0.95), 1.3)
+			draw_circle(Vector2(9, -20 + wave * 0.4), 2.5, Color(1.0, 0.95, 0.75, 0.95))
 		StimulusType.FLAG:
 			draw_line(Vector2(0, 10), Vector2(0, -22), Color(0.7, 0.6, 0.45), 2.0)
 			var pts := PackedVector2Array([Vector2(0, -22), Vector2(18, -16), Vector2(0, -10)])

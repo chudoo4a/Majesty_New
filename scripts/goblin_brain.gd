@@ -4,10 +4,11 @@ extends RefCounted
 
 
 const NEEDS_COMMIT_TIME := 2.5
-const NEEDS_SWITCH_MARGIN := 0.05
+const NEEDS_SWITCH_MARGIN := 0.08
+const WANDER_BASE_SCORE := 0.16
 const POLICY_CONFIDENCE_MIN := 0.65
 const POLICY_BONUS_MAX := 0.40
-const NEEDS_COMMIT_ACTIONS := ["carry", "gold", "eat_food", "stone", "explore", "raid_village"]
+const NEEDS_COMMIT_ACTIONS := ["carry", "gold", "eat_food", "stone", "explore", "raid_village", "collect_flag"]
 const NEEDS_COMMIT_OVERRIDES := ["attack", "attack_lair", "seek_ally"]
 
 var current_choice: String = ""
@@ -48,10 +49,13 @@ func pick_action_with_hysteresis(candidates: Array, raw_best_action: String, raw
 	var chosen_score: float = raw_best_score
 	if by_action.has(chosen):
 		chosen_score = float((by_action[chosen] as Dictionary).get("score", chosen_score))
-	# 1. Инерция/маржа: не дёргаться, если текущее действие почти не уступает лучшему.
-	if current_choice != "" and current_choice != chosen and by_action.has(current_choice):
+	# 1. Инерция/маржа: не дёргаться, если текущее полезное действие почти не уступает лучшему.
+	# Но блуждание — фоновый fallback, а атака/защита/flee — override (они важнее маржи инерции).
+	var override_chosen: bool = NEEDS_COMMIT_OVERRIDES.has(chosen) or chosen in ["flee", "defend_king"]
+	if not override_chosen and current_choice != "" and current_choice != chosen and by_action.has(current_choice):
 		var cur_sc: float = float((by_action[current_choice] as Dictionary).get("score", 0.0))
-		if cur_sc > 0.0 and raw_best_score < cur_sc + NEEDS_SWITCH_MARGIN:
+		var leave_wander: bool = current_choice == "wander" and chosen != "wander"
+		if not leave_wander and cur_sc > 0.0 and raw_best_score < cur_sc + NEEDS_SWITCH_MARGIN:
 			chosen = current_choice
 			chosen_score = cur_sc
 	# 2. Commit-окно needs-действий: не переключаться, кроме override (атака/защита/помощь).
@@ -72,17 +76,23 @@ func evaluate_needs(g: Variant, policy_pref: String) -> Dictionary:
 	var out: Array = []
 	var motiv: float = clampf(float(g.carry_motivation) / 100.0, 0.0, 1.0)
 	var drum_inf: float = g._stimulus_influence("drum")
-	var whip_inf: float = g._stimulus_influence("whip")
-	var carry_drive_now: float = motiv * 1.0 + drum_inf * 0.6 + whip_inf * 0.8
+	# Кнут (id WHIP) больше не даёт мотивации страхом — это теперь сборный флаг.
+	var carry_drive_now: float = motiv * 1.0 + drum_inf * 0.6
 	var path_locked: bool = float(g._path_fail_cd) > 0.0
+
+	# --- WANDER: явный fallback-кандидат (для телеметрии, гистерезиса и восстановления после path_fail) ---
+	var wander_score: float = WANDER_BASE_SCORE
+	if path_locked or int(g._path_fail_streak) >= 2:
+		wander_score += minf(0.24, 0.06 * float(maxi(2, int(g._path_fail_streak))))
+	out.append({"action":"wander","score":wander_score,"reason":"path_fail_recovery" if wander_score > WANDER_BASE_SCORE else "default"})
 
 	# --- CARRY (only when destination/target is designated) ---
 	var carry_score: float = 0.0
 	if g.king.has_target:
-		var carry_drive: float = motiv * 1.0 + drum_inf * 0.6 + whip_inf * 0.8
+		var carry_drive: float = motiv * 1.0 + drum_inf * 0.6
 		carry_score = carry_drive * g._carry_need_factor()
 		if g.king.has_free_slot() and float(g.carry_motivation) > 5.0:
-			carry_score = maxf(carry_score, 0.35 + motiv * 0.4)
+			carry_score = maxf(carry_score, 0.38 + motiv * 0.40)
 		if g.goblin_type == g.GoblinType.WARRIOR:
 			carry_score *= 0.75
 		elif g.goblin_type == g.GoblinType.CARRIER:
@@ -95,43 +105,58 @@ func evaluate_needs(g: Variant, policy_pref: String) -> Dictionary:
 		carry_score += g._policy_bonus_for("carry", 0.25, g.POLICY_BONUS_MAX)
 		out.append({"action":"carry","score":carry_score,"reason":"carry_target"})
 
-	# --- Pick up stone if not scared by enemies (обычный ресурс, не главная цель) ---
+	# --- Камни для метания: на старте и после трат пеон пополняет запас в безопасной обстановке ---
 	var stone_node: Node2D = g._find_nearest_stimulus("stone")
 	if stone_node != null and int(g.stones) < 5 and not path_locked:
 		var near_enemy: Node2D = g._find_nearest_enemy()
 		var scared: bool = false
 		if near_enemy != null and is_instance_valid(near_enemy):
 			var de: float = g.global_position.distance_to(near_enemy.global_position)
-			scared = de < 90.0 and float(g.hp) / float(maxi(1, int(g.max_hp))) < 0.5
-		if not scared:
-			var stone_leash: float = g._personal_leash()
-			var stone_home_d: float = stone_node.global_position.distance_to(g._home_pos())
-			if stone_home_d <= stone_leash * 2.2:
-				var stone_score: float = g._stone_motivation(stone_node, carry_drive_now)
-				stone_score += g._policy_bonus_for("stone", 0.25, g.POLICY_BONUS_MAX)
-				if stone_home_d > stone_leash * 1.2:
-					stone_score *= 0.15
-				out.append({"action":"stone","score":stone_score,"reason":"gather_stone","target":stone_node})
+			# Не бежим за камнем прямо на врага/под огонь; камень у самого врага тоже опасен.
+			if de < 150.0 or (g.global_position.distance_to(stone_node.global_position) < de and de < 210.0):
+				scared = true
+		if g._king_in_danger() or g._under_attack_now():
+			scared = true
+		var stone_leash: float = g._personal_leash()
+		var stone_home_d: float = stone_node.global_position.distance_to(g._home_pos())
+		if stone_home_d <= stone_leash * 2.4:
+			var stone_score: float = g._stone_motivation(stone_node, carry_drive_now)
+			if stone_home_d > stone_leash * 1.2:
+				var t_far: float = clampf((stone_home_d - stone_leash * 1.2) / maxf(stone_leash * 1.2, 1.0), 0.0, 1.0)
+				stone_score *= lerpf(1.0, 0.40, t_far)
+			if scared:
+				stone_score = minf(stone_score, 0.06)
+			# Переноска короля важнее пополнения камней, если есть свободный слот и мотивация.
+			var king_needs_c: bool = g.king.has_target and g.king.has_free_slot() and float(g.carry_motivation) > 5.0
+			if king_needs_c and not scared:
+				stone_score = minf(stone_score, carry_score * 0.80)
+			stone_score += g._policy_bonus_for("stone", 0.25, g.POLICY_BONUS_MAX)
+			if scared:
+				stone_score = minf(stone_score, 0.06)
+			out.append({"action":"stone","score":stone_score,"reason":"gather_stone","target":stone_node})
 
 	# --- Go eat food (to get carry motivation buff / self care) ---
+	# Плавная потребность до 65 мотивации вместо обрыва на 20 и почти нулевого бонуса для не-носильщиков.
 	var food_node: Node2D = g._find_nearest_stimulus("food")
 	if food_node != null and not path_locked:
 		var dfood: float = g.global_position.distance_to(food_node.global_position)
+		var prox_food: float = 1.0 - clampf(dfood / 600.0, 0.0, 1.0)
+		var motiv_pct: float = float(g.carry_motivation)
+		var food_need: float = clampf((65.0 - motiv_pct) / 65.0, 0.0, 1.0)
 		var food_seek: float = 0.0
-		if float(g.carry_motivation) < 20.0:
-			food_seek = (1.0 - clampf(dfood / 450.0, 0.0, 1.0))
-			if g.goblin_type == g.GoblinType.CARRIER:
-				food_seek *= 0.9
-			elif g.goblin_type == g.GoblinType.GATHERER:
-				food_seek *= 0.3
-			else:
-				food_seek *= 0.2
-		# idle goblins may also grab food to be ready
-		if g._free_for_self() and float(g.carry_motivation) < 60.0:
-			food_seek = maxf(food_seek, (1.0 - clampf(dfood / 600.0, 0.0, 1.0)) * 0.35)
-		food_seek += float(g.drives.get("hunger", 0.0)) * 0.25 + float(g.drives.get("fatigue", 0.0)) * 0.15
+		if food_need > 0.0 and prox_food > 0.0:
+			var role_food: float = 1.15
+			if g.goblin_type == g.GoblinType.GATHERER:
+				role_food = 0.85
+			elif g.goblin_type != g.GoblinType.CARRIER:
+				role_food = 0.95
+			food_seek = (0.22 + 0.50 * food_need) * prox_food * role_food
+		elif g._free_for_self() and motiv_pct < 85.0 and prox_food > 0.0:
+			food_seek = prox_food * 0.22
+		food_seek += float(g.drives.get("hunger", 0.0)) * 0.20 + float(g.drives.get("fatigue", 0.0)) * 0.06
 		food_seek += g._policy_bonus_for("eat_food", 0.25, g.POLICY_BONUS_MAX)
-		out.append({"action":"eat_food","score":food_seek,"reason":"food_or_motivation","target":food_node})
+		if food_seek > 0.10:
+			out.append({"action":"eat_food","score":food_seek,"reason":"food_or_motivation","target":food_node})
 
 	# --- GOLD activities ---
 	# Выбираем не «ближайшее» золото, а лучшую цель по всем видимым кучам/приманкам:
@@ -160,19 +185,26 @@ func evaluate_needs(g: Variant, policy_pref: String) -> Dictionary:
 		var reward_mult := 1.0
 		if "power" in explore_node: reward_mult += float(explore_node.power) * 0.25
 		if "reward_gold" in explore_node: reward_mult += clampf(float(explore_node.reward_gold) / 20.0, 0.0, 0.6)
-		var explore_score: float = (1.0 - clampf(dexp / effective_range, 0.0, 1.0)) * (0.35 + 0.20 * g._bravado()) * reward_mult
+		# Близость + награда дают самостоятельный вес; допуск eligibility не зануляет его повторно.
+		var prox_exp: float = 1.0 - clampf(dexp / effective_range, 0.0, 1.0)
+		var elig_factor: float = 0.65 + 0.35 * clampf(explore_elig, 0.0, 1.0)
+		var explore_score: float = (0.30 + 0.35 * prox_exp + 0.12 * g._bravado()) * reward_mult * elig_factor
 		# less tempting when carrying motivation is high and king needs carriers
 		if carry_score > 0.4:
-			explore_score *= 0.5
+			explore_score *= 0.55
 		# don't wander into exploration when unsafe
 		if not g._free_for_self() and dexp > 120.0:
-			explore_score *= 0.1
-		explore_score += float(g.drives.get("greed", 0.0)) * 0.15 + float(g.drives.get("bravado", 0.0)) * 0.10 + (1.0 - float(g.drives.get("fear", 0.0))) * 0.05
-		explore_score *= explore_elig
+			explore_score *= 0.15
+		explore_score += float(g.drives.get("greed", 0.0)) * 0.12 + float(g.drives.get("bravado", 0.0)) * 0.10 + (1.0 - float(g.drives.get("fear", 0.0))) * 0.04
 		if float(g._roam_timer) > 0.0 and dexp < 400.0:
 			explore_score *= 1.5
 		explore_score += g._policy_bonus_for("explore", 0.25, g.POLICY_BONUS_MAX)
 		out.append({"action":"explore","score":explore_score,"reason":"explore_reward","target":explore_node})
+
+	# --- Флаг сбора (StimulusType.WHIP id=3): тактический сбор в безопасной обстановке ---
+	var flag_cand: Dictionary = evaluate_collection_flag(g, carry_score, path_locked)
+	if not flag_cand.is_empty():
+		out.append(flag_cand)
 
 	# --- Грабёж деревни (P0): по метке «награда за грабёж» или по жадности ---
 	var raid_cand_reason: String = ""
@@ -188,6 +220,51 @@ func evaluate_needs(g: Variant, policy_pref: String) -> Dictionary:
 				raid_score *= 0.45
 			out.append({"action":"raid_village","score":raid_score,"reason":str(raid_cand.get("reason","village_loot")),"ratio":float(raid_cand.get("ratio",0.0)),"required":float(raid_cand.get("required",0.6)),"village":raid_cand.get("village", null),"loot_target":raid_cand.get("target", {})})
 	return {"candidates": out, "raid_reason": raid_cand_reason}
+
+## Притяжение к «Флагу сбора»: явный сигнал игрока, но только для здорового и не занятого гоблина.
+## Носильщики на носилках сюда не попадают (CARRYING обрабатывается раньше в _decide); если королю
+## нужны носильщики — вес флага жёстко ниже carry. Опасный флаг/путь не привлекает.
+func evaluate_collection_flag(g: Variant, carry_score: float = 0.0, path_locked: bool = false) -> Dictionary:
+	if path_locked:
+		return {}
+	if ("_flag_revisit_cd" in g) and float(g._flag_revisit_cd) > 0.0:
+		return {}
+	var flag_node: Node2D = g._find_nearest_stimulus("collection_flag")
+	if flag_node == null or not is_instance_valid(flag_node):
+		return {}
+	if ("taken" in flag_node) and bool(flag_node.taken):
+		return {}
+	var reason: String = "collection_flag"
+	var hp_r: float = float(g.hp) / float(maxi(1, int(g.max_hp)))
+	var ne: Node2D = g._find_nearest_enemy()
+	var enemy_d: float = 9999.0
+	if ne != null and is_instance_valid(ne):
+		enemy_d = g.global_position.distance_to(ne.global_position)
+	var flag_unsafe: bool = bool(g._flag_node_unsafe(flag_node.global_position)) if g.has_method("_flag_node_unsafe") else false
+	var low_score: bool = flag_unsafe or hp_r < 0.45 or enemy_d < 170.0 or g._king_in_danger() or g._under_attack_now()
+	if flag_unsafe:
+		reason = "flag_dangerous"
+	elif low_score:
+		reason = "flag_unsafe_self"
+	var d: float = g.global_position.distance_to(flag_node.global_position)
+	if d > 900.0:
+		return {}
+	var sc: float = 0.05
+	if not low_score:
+		var prox: float = 1.0 - clampf(d / 900.0, 0.0, 1.0)
+		sc = (0.48 + 0.30 * prox) * (0.92 + 0.16 * g._bravado()) \
+			+ float(g.drives.get("loyalty", 0.0)) * 0.06 + float(g.drives.get("pack", 0.0)) * 0.04
+		if g.personality == "coward":
+			sc *= 0.90
+		elif g.personality == "brave":
+			sc *= 1.05
+		if not g._free_for_self():
+			# Королю нужны носильщики или гоблин занят — флаг не отрывает от более важного дела.
+			sc = minf(sc * 0.30, minf(0.24, maxf(0.05, carry_score * 0.55)))
+		sc += g._policy_bonus_for("collect_flag", 0.25, g.POLICY_BONUS_MAX)
+	if low_score:
+		sc = minf(sc, 0.05)
+	return {"action":"collect_flag","score":sc,"reason":reason,"target":flag_node}
 
 ## Безопасность для сбора золота: под боем/ранен/враг рядом/король в опасности
 ## гоблин не отвлекается на золото. Это не «запрет» действия, а сильное подавление:
@@ -261,7 +338,7 @@ func evaluate_gold(g: Variant, free_self: bool) -> Dictionary:
 			continue
 		var gold_pos: Vector2 = (s as Node2D).global_position
 		var d: float = g.global_position.distance_to(gold_pos)
-		var prox: float = 1.0 - clampf(d / 500.0, 0.0, 1.0)
+		var prox: float = 1.0 - clampf(d / 600.0, 0.0, 1.0)
 		if prox <= 0.0:
 			continue
 		var home_d: float = gold_pos.distance_to(home_pos)
@@ -271,17 +348,17 @@ func evaluate_gold(g: Variant, free_self: bool) -> Dictionary:
 		if home_d > leash * 1.2:
 			var t_home: float = clampf((home_d - leash * 1.2) / maxf(reach - leash * 1.2, 1.0), 0.0, 1.0)
 			home_factor = lerpf(0.85, 0.55, t_home)
-		var sc: float = prox * 0.85 * home_factor
+		var sc: float = prox * 0.95 * home_factor
 		var is_lure: bool = ("is_lure" in s) and bool(s.is_lure)
 		if is_lure:
-			# Приманка игрока (G) — явный сигнал «иди сюда»: чуть выше обычной кучи.
-			sc *= 1.15
+			# Приманка игрока (G) — явный сигнал «иди сюда»: выше обычной кучи.
+			sc *= 1.22
 		# Роли: собиратель — лучший добытчик, воин/барабанщик/носильщик менее склонны.
 		match int(g.goblin_type):
 			3: # GATHERER
 				sc *= 1.35
 			2: # WARRIOR
-				sc *= 0.45
+				sc *= 0.42
 			1: # CARRIER
 				sc *= 0.75
 			4: # ARCHER
@@ -315,7 +392,7 @@ func evaluate_gold(g: Variant, free_self: bool) -> Dictionary:
 		if blocked:
 			sc = minf(sc, 0.05)
 		elif not free_self:
-			sc = minf(sc, 0.25)
+			sc = minf(sc, 0.22 if king_needs_carrier else 0.30)
 		if sc > best_score:
 			best_score = sc
 			best = {
@@ -345,7 +422,10 @@ func evaluate_social(g: Variant) -> Array:
 		out.append({"action":"follow_warrior","score":follow_score,"reason":"drum_support","target":g._assigned_warrior})
 	if g.goblin_type != g.GoblinType.ARCHER and g.goblin_type != g.GoblinType.DRUMMER and g._pack_follow_needed():
 		var ld: float = g.global_position.distance_to((g._pack_leader as Node2D).global_position)
-		var pack_score: float = 0.12 + float(g.drives.get("pack", 0.0)) * 0.22
+		var pack_score: float = 0.08 + float(g.drives.get("pack", 0.0)) * 0.14
+		# Не раздуваем цепочку «бежать за блуждающим лидером» выше реальных ресурсов рядом.
+		if "_current_choice" in g._pack_leader and str(g._pack_leader._current_choice) in ["wander", "follow_pack", "idle"]:
+			pack_score *= 0.65
 		if ld > 200.0:
 			pack_score *= 0.6
 		pack_score += g._policy_bonus_for("follow_pack", 0.15, 0.30)

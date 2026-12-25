@@ -5,7 +5,7 @@ extends Node2D
 ## - G: place GOLD lure (no treasury/XP)
 ## - H: place FOOD (motivates carriers to carry)
 ## - B: place DRUM (motivates carriers to carry / rally)
-## - V: place WHIP (motivates carriers by fear)
+## - V: place collection flag (StimulusType.WHIP id=3, безопасный сбор свободных гоблинов)
 ## - 1/2/3: spawn Carrier/Warrior/Gatherer near king
 ## - WASD: camera, Wheel: zoom, R: regenerate, Space: debug, C/X: debug carrier
 
@@ -154,7 +154,7 @@ var status_label: Label:
 var stim_costs := {
 	Stimulus.StimulusType.FOOD: 4,
 	Stimulus.StimulusType.DRUM: 6,
-	Stimulus.StimulusType.WHIP: 5,
+	Stimulus.StimulusType.WHIP: 3, # «Флаг сбора»: тактическая точка без стата/награды, дешевле еды и барабана
 	Stimulus.StimulusType.BOUNTY: 8,
 	Stimulus.StimulusType.GOLD: 0,
 	Stimulus.StimulusType.FLAG: 0,
@@ -164,7 +164,7 @@ var stim_costs := {
 var stim_cooldowns := {
 	Stimulus.StimulusType.FOOD: 2.0,
 	Stimulus.StimulusType.DRUM: 4.0,
-	Stimulus.StimulusType.WHIP: 3.0,
+	Stimulus.StimulusType.WHIP: 5.0, # кулдаун от дёргания точки сбора
 	Stimulus.StimulusType.BOUNTY: 2.0,
 	Stimulus.StimulusType.GOLD: 1.0,
 	Stimulus.StimulusType.FLAG: 0.0,
@@ -175,7 +175,7 @@ var stim_cd_left := {}
 var stim_max_active := {
 	Stimulus.StimulusType.FOOD: 3,
 	Stimulus.StimulusType.DRUM: 2,
-	Stimulus.StimulusType.WHIP: 2,
+	Stimulus.StimulusType.WHIP: 1, # один активный флаг сбора (повторная установка переносит его)
 	Stimulus.StimulusType.BOUNTY: 4,
 	Stimulus.StimulusType.GOLD: 8,
 	Stimulus.StimulusType.EXPLORE: 4,
@@ -183,6 +183,10 @@ var stim_max_active := {
 }
 var hud_note: String = ""
 var hud_note_timer: float = 0.0
+const STONE_RESPAWN_INTERVAL: float = 40.0
+const STONE_STACK_AMOUNT: int = 2
+var _stone_respawn_timer: float = STONE_RESPAWN_INTERVAL
+var _stone_target_nodes: int = 60
 
 var goblin_name_pool: Array[String] = [
 	"Кусака","Ломозуб","Кривух","Грызло","Хрипун","Шмыг","Тупорыл","Костолом",
@@ -218,6 +222,11 @@ var sim_stats := {
 	"attack_started": 0,
 	"flee_started": 0,
 	"no_attack": 0,
+	"path_fail": 0,
+	"collect_flag_arrived": 0,
+	"collect_flag_abort": 0,
+	"stone_picked": 0,
+	"stone_thrown": 0,
 	"carry_attached": 0,
 	"carry_detached": 0,
 	"reward_claimed": 0,
@@ -1653,7 +1662,7 @@ func _stretcher_blocker_reason(avg_mot: float) -> String:
 	if king.attached_carriers < king.carriers_needed:
 		return "не хватает носильщиков (%d/%d)" % [king.attached_carriers, king.carriers_needed]
 	if avg_mot < 5.0:
-		return "мало мотивации (дай еду/барабан/кнут)"
+		return "мало мотивации (дай еду/барабан)"
 	if king.path.is_empty() and king.global_position.distance_to(king.target_position) > 8.0:
 		return "нет пути к цели"
 	if king.can_move():
@@ -1753,6 +1762,25 @@ func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> void
 	if cd > 0.0:
 		_show_note("Кулдаун: %.1fс" % cd)
 		return
+	# Флаг сбора — единая точка сбора: повторная установка переносит существующий флаг на новое место.
+	if type == Stimulus.StimulusType.WHIP:
+		var existing_flag: Stimulus = _find_active_collection_flag()
+		if existing_flag != null:
+			if not economy.can_afford(cost):
+				_show_note("Не хватает золота (%d)" % cost)
+				return
+			var snapped_re: Vector2 = _snap_world_pos(world_pos)
+			existing_flag.global_position = snapped_re
+			existing_flag.lifetime = 45.0
+			existing_flag.radius = 300.0
+			existing_flag.paid_gold = int(existing_flag.paid_gold) + cost
+			economy.spend(cost)
+			stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
+			record_noise(snapped_re, 120.0, "collection_flag")
+			record_world_event("place_stimulus", {"type": str(type), "x": snapped_re.x, "y": snapped_re.y, "cost": cost, "id": existing_flag.name, "lure": false, "moved": true})
+			_log("Collection flag moved to %s" % str(snapped_re))
+			_poke_goblins()
+			return
 	if stim_max_active.has(type):
 		var max_active: int = int(stim_max_active[type])
 		if _count_active_stimuli(type) >= max_active:
@@ -1768,8 +1796,9 @@ func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> void
 	# Some stimuli expire
 	match type:
 		Stimulus.StimulusType.WHIP:
-			s.lifetime = 6.0
-			s.radius = 220.0
+			# «Флаг сбора»: живёт 45 с (время добраться + постоять на сборе), радиус кольца 300 px.
+			s.lifetime = 45.0
+			s.radius = 300.0
 		Stimulus.StimulusType.DRUM:
 			s.lifetime = 12.0
 			s.radius = 260.0
@@ -1794,11 +1823,24 @@ func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> void
 	s.world = self
 	add_child(s)
 	stimuli.append(s)
-	record_noise(snapped, 350.0, "stimulus")
+	# Флаг — тихий визуальный ориентир, а не шумный барабан/кнут: не приманивает врагов с 350 px.
+	record_noise(snapped, 120.0 if type == Stimulus.StimulusType.WHIP else 350.0, "collection_flag" if type == Stimulus.StimulusType.WHIP else "stimulus")
 	record_world_event("place_stimulus", {"type": str(type), "x": snapped.x, "y": snapped.y, "cost": cost, "id": s.name, "lure": s.is_lure})
 	economy.spend(cost)
 	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
 	_poke_goblins()
+
+func _find_active_collection_flag() -> Stimulus:
+	for s: Variant in stimuli:
+		if not is_instance_valid(s):
+			continue
+		if ("taken" in s) and bool(s.taken):
+			continue
+		if ("stimulus_type" in s) and int(s.stimulus_type) == int(Stimulus.StimulusType.WHIP):
+			if ("is_loot" in s) and bool(s.is_loot):
+				continue
+			return s as Stimulus
+	return null
 
 func _count_active_stimuli(type: Stimulus.StimulusType) -> int:
 	var n: int = 0
@@ -2108,6 +2150,7 @@ func _process(delta: float) -> void:
 		_update_human_anger(delta)
 		_update_punitive(delta)
 		_update_world_automation(delta)
+		_update_stone_respawn(delta)
 		_check_win_lose(delta)
 	# Debug-оверлеи перерисовываются только по явному переключению/изменению состояния,
 	# а не каждый кадр: постоянный queue_redraw всех юнитов был главным источником лагов.
@@ -2527,6 +2570,7 @@ func get_stimuli(kind: String) -> Array:
 			"food": if s.stimulus_type == Stimulus.StimulusType.FOOD: out.append(s)
 			"drum": if s.stimulus_type == Stimulus.StimulusType.DRUM: out.append(s)
 			"whip": if s.stimulus_type == Stimulus.StimulusType.WHIP: out.append(s)
+			"collection_flag": if s.stimulus_type == Stimulus.StimulusType.WHIP: out.append(s)
 			"flag": if s.stimulus_type == Stimulus.StimulusType.FLAG: out.append(s)
 			"bounty": if s.stimulus_type == Stimulus.StimulusType.BOUNTY: out.append(s)
 			"explore": if s.stimulus_type == Stimulus.StimulusType.EXPLORE: out.append(s)
@@ -2917,13 +2961,27 @@ func get_drum_power_bonus() -> float:
 
 
 func _spawn_stones() -> void:
-	# Scatter stones on walkable tiles
+	# Scatter stone piles on walkable tiles: часть вокруг старта (стартовое пополнение), часть по карте.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = map.map_seed + 555
 	var sc := _world_scale()
-	var count: int = mini(160, int(round(30.0 * sc)))
+	var count: int = mini(140, int(round(34.0 * sc)))
 	var placed: int = 0
-	for _i in range(mini(2400, int(round(400.0 * sc)))):
+	var start_pos: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size/2.0, tile_size/2.0)
+	# Небольшое каменистое кольцо вокруг старта, чтобы пеоны сразу видели доступные камни в 180–520 px.
+	for i in range(10):
+		var ang: float = TAU * float(i) / 10.0 + rng.randf_range(-0.2, 0.2)
+		var rad: float = rng.randf_range(180.0, 520.0)
+		var p: Vector2 = start_pos + Vector2(cos(ang), sin(ang)) * rad
+		var cell_ring: Vector2i = map.world_to_grid(p)
+		if not map.is_walkable(cell_ring):
+			cell_ring = map.find_nearest_walkable(cell_ring)
+		if cell_ring != Vector2i(-1, -1):
+			var pos_ring: Vector2 = map.grid_to_world(cell_ring) + Vector2(tile_size/2.0, tile_size/2.0)
+			if pos_ring.distance_to(start_pos) >= 150.0 and pos_ring.distance_to(map.grid_to_world(map.finish_cell)) >= 80.0:
+				_spawn_stone_node(pos_ring, STONE_STACK_AMOUNT)
+				placed += 1
+	for _i in range(mini(6000, count * 40)):
 		if placed >= count:
 			break
 		var x: int = rng.randi_range(2, map.map_width - 3)
@@ -2933,15 +2991,51 @@ func _spawn_stones() -> void:
 			continue
 		var pos: Vector2 = map.grid_to_world(cell) + Vector2(tile_size/2.0, tile_size/2.0)
 		# avoid start/finish
-		if pos.distance_to(map.grid_to_world(map.start_cell)) < 80: continue
+		if pos.distance_to(start_pos) < 80: continue
 		if pos.distance_to(map.grid_to_world(map.finish_cell)) < 80: continue
-		var s: Stimulus = Stimulus.new()
-		s.stimulus_type = Stimulus.StimulusType.STONE
-		s.global_position = pos
-		s.amount = 1
-		add_child(s)
-		stimuli.append(s)
+		_spawn_stone_node(pos, STONE_STACK_AMOUNT)
 		placed += 1
+	_stone_target_nodes = maxi(placed, count)
+	_stone_respawn_timer = STONE_RESPAWN_INTERVAL
+
+func _spawn_stone_node(pos: Vector2, amount: int) -> void:
+	var s: Stimulus = Stimulus.new()
+	s.stimulus_type = Stimulus.StimulusType.STONE
+	s.global_position = pos
+	s.amount = maxi(1, amount)
+	s.lifetime = -1.0
+	add_child(s)
+	stimuli.append(s)
+
+func _update_stone_respawn(delta: float) -> void:
+	_stone_respawn_timer -= delta
+	if _stone_respawn_timer > 0.0:
+		return
+	_stone_respawn_timer = STONE_RESPAWN_INTERVAL
+	if map == null or king == null or not is_instance_valid(king):
+		return
+	var active_nodes: int = _count_active_stimuli(Stimulus.StimulusType.STONE)
+	var missing: int = mini(5, _stone_target_nodes - active_nodes)
+	if missing <= 0:
+		return
+	# Природное обновление россыпей в доступных окрестностях лагеря/короля (не под ногами врага).
+	var center: Vector2 = king.global_position
+	var camp: Variant = get_camp() if has_method("get_camp") else null
+	if camp != null and is_instance_valid(camp) and ("active" in camp) and bool(camp.active) and ("global_position" in camp):
+		center = (camp as Node2D).global_position
+	for _i in range(mini(30, missing * 6)):
+		if missing <= 0:
+			break
+		var ang: float = randf() * TAU
+		var rad: float = randf_range(200.0, 520.0)
+		var cell: Vector2i = map.world_to_grid(center + Vector2(cos(ang), sin(ang)) * rad)
+		if not map.is_walkable(cell):
+			continue
+		var pos: Vector2 = map.grid_to_world(cell) + Vector2(tile_size/2.0, tile_size/2.0)
+		if _find_enemy_near_point(pos, 150.0) != null:
+			continue
+		_spawn_stone_node(pos, STONE_STACK_AMOUNT)
+		missing -= 1
 
 
 func _king_rally_boost() -> void:

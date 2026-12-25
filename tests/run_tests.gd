@@ -23,6 +23,7 @@ class StubWorld extends Node:
 	var king: Node = null
 	var sim_active: bool = true
 	var filter_stimuli_by_kind: bool = false
+	var recorded_decisions: Array = []
 	func is_sim_active() -> bool:
 		return sim_active
 	func get_enemies() -> Array:
@@ -42,7 +43,12 @@ class StubWorld extends Node:
 			if kind == "food" and st == int(s.StimulusType.FOOD): out.append(s)
 			elif kind == "gold" and st == int(s.StimulusType.GOLD): out.append(s)
 			elif kind == "drum" and st == int(s.StimulusType.DRUM): out.append(s)
-			elif kind == "whip" and st == int(s.StimulusType.WHIP): out.append(s)
+			elif kind in ["whip", "collection_flag"] and st == int(s.StimulusType.WHIP): out.append(s)
+			elif kind == "stone" and st == int(s.StimulusType.STONE): out.append(s)
+			elif kind == "explore" and st == int(s.StimulusType.EXPLORE): out.append(s)
+			elif kind == "flag" and st == int(s.StimulusType.FLAG): out.append(s)
+			elif kind == "bounty" and st == int(s.StimulusType.BOUNTY): out.append(s)
+			elif kind == "village_raid" and st == int(s.StimulusType.VILLAGE_RAID): out.append(s)
 		return out
 	func get_food_upgrade_multiplier() -> float:
 		return 1.4 if king_upgrades.has("hearty_stew_pot") else 1.0
@@ -56,8 +62,8 @@ class StubWorld extends Node:
 		return king_upgrades.has(id)
 	func record_world_event(_event: String, _meta: Dictionary = {}) -> void:
 		pass
-	func record_decision(_d: Dictionary) -> void:
-		pass
+	func record_decision(d: Dictionary) -> void:
+		recorded_decisions.append(d)
 	func add_gold(amount: int) -> void:
 		gold += amount
 	func add_human_anger(amount: int, reason: String = "") -> void:
@@ -114,8 +120,15 @@ class StubKing extends Node2D:
 		hp = maxi(0, hp - maxi(1, amount))
 
 class StubSquadMap extends Node:
+	const tile_size: int = 32
 	func get_path_world(_from: Vector2, to: Vector2) -> PackedVector2Array:
 		return PackedVector2Array([to])
+	func world_to_grid(p: Vector2) -> Vector2i:
+		return Vector2i(floori(p.x / 32.0), floori(p.y / 32.0))
+	func grid_to_world(c: Vector2i) -> Vector2:
+		return Vector2(c.x * 32.0, c.y * 32.0)
+	func is_walkable(_c: Vector2i) -> bool:
+		return true
 
 class StubNoPathSquadMap extends Node:
 	func get_path_world(_from: Vector2, _to: Vector2) -> PackedVector2Array:
@@ -139,6 +152,30 @@ class DummyEnemy extends Node2D:
 	var max_hp: int = 20
 	var level: int = 1
 	var armor: int = 0
+
+class StraightLineMap extends Node:
+	const tile_size: int = 32
+	func get_path_world(from_p: Vector2, to_p: Vector2) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		var steps: int = maxi(1, int(ceil(from_p.distance_to(to_p) / 32.0)))
+		for i in range(1, steps + 1):
+			out.append(from_p.lerp(to_p, float(i) / float(steps)))
+		return out
+	func world_to_grid(p: Vector2) -> Vector2i:
+		return Vector2i(floori(p.x / 32.0), floori(p.y / 32.0))
+	func grid_to_world(c: Vector2i) -> Vector2:
+		return Vector2(c.x * 32.0, c.y * 32.0)
+	func is_walkable(c: Vector2i) -> bool:
+		# Прямоугольная «стена» по бокам, сверху/снизу свободно для обхода.
+		return c.y >= -20 and c.y <= 20 and c.x >= -5 and c.x <= 30
+
+class FakeLootVillage extends Node2D:
+	var village_id: int = 99
+	var loot_left: int = 2
+	func has_loot() -> bool:
+		return loot_left > 0
+	func can_loot(kind: String, index: int) -> bool:
+		return loot_left > 0 and kind == "barn" and index == 0
 
 class StubLair extends Node2D:
 	var lair_id: int = 1
@@ -172,6 +209,7 @@ func _init() -> void:
 	_test_peon_sheet_asset()
 	_test_sprite_storage_layout()
 	_test_goblin_warrior_ai_assets()
+	_test_melee_attack_animation_sync()
 	_test_goblin_peon_ai_assets()
 	_test_goblin_gatherer_and_carrier_ai_assets()
 	_test_enemy_king_textures()
@@ -182,6 +220,9 @@ func _init() -> void:
 	_test_policy_tree()
 	_test_policy_hysteresis_p0()
 	_test_gold_motivation_p0()
+	_test_ai_motivation_rebalance_p0()
+	_test_stone_replenishment_p0()
+	_test_collection_flag_replaces_whip()
 	_test_world_scavenging_p0()
 	_test_hostile_cache_p0()
 	_test_run_metrics_helper()
@@ -510,6 +551,127 @@ func _test_goblin_warrior_ai_assets() -> void:
 	_assert(g._warrior_ai_desired_anim(false, false) == "death", "warrior AI death mapping")
 	g.free()
 
+
+func _test_melee_attack_animation_sync() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var stub = StubWorld.new()
+	stub.filter_stimuli_by_kind = true
+	var sk = StubKing.new()
+	sk.has_target = false
+	sk.global_position = Vector2.ZERO
+
+	# 1) Ближний воин: в ATTACKING, но далеко от цели — идёт шагом, без замаха/удара.
+	var g = G.new()
+	g.alive = true
+	g.goblin_type = G.GoblinType.WARRIOR
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	g.hp = g.max_hp
+	g.stones = 0
+	g.global_position = Vector2.ZERO
+	g.world = stub
+	g.king = sk
+	g.map = StubSquadMap.new()
+	g.state = G.State.ATTACKING
+	g._warrior_ai_ready = g._load_ai_frames()
+	_assert(g._warrior_ai_ready, "anim sync: warrior AI frames ready")
+	var foe = DummyTarget.new()
+	foe.global_position = Vector2(160, 0)
+	g._attack_target = foe
+	g._attack_commit_cd = 2.0
+	g._do_attack(0.016)
+	g._update_warrior_ai_anim(0.016)
+	_assert(g._warrior_anim == "walk" and not g._is_attack_strike_anim_active(), "anim sync: warrior far from target plays walk, not attack")
+	_assert(g._sprite_action_row(true, g._is_attack_strike_anim_active()) == 1, "anim sync: sheet sprite uses walk row while closing in")
+	_assert(foe.hp == foe.max_hp and g._attack_anim_t <= 0.0, "anim sync: no damage and no attack timer during approach")
+
+	# Продолжаем сближение до радиуса удара — анимация остаётся ходьбой.
+	foe.global_position = Vector2(60, 0)
+	g.path = PackedVector2Array([foe.global_position])
+	g.path_index = 0
+	g.target_pos = foe.global_position
+	g._do_attack(0.016)
+	g._update_warrior_ai_anim(0.016)
+	_assert(g._warrior_anim == "walk" and foe.hp == foe.max_hp, "anim sync: still approaching at 60px -> walk")
+
+	# 2) Реальный удар в радиусе: урон нанесён в этом же тике, attack-анимация стартует с 0-го кадра.
+	foe.global_position = Vector2(g.attack_range - 2.0, 0)
+	g.path = PackedVector2Array()
+	g.path_index = 0
+	g._attack_cd = 0.0
+	g._do_attack(0.016)
+	_assert(foe.hp < foe.max_hp and g._attack_anim_t > 0.0 and g._attack_cd > 0.0, "anim sync: in-range attack deals damage and starts swing timer")
+	g._update_warrior_ai_anim(0.016)
+	_assert(g._warrior_anim == "attack" and g._is_attack_strike_anim_active(), "anim sync: strike anim active on hit frame")
+	_assert(g._warrior_ai_current_frame() == (g._warrior_ai_frames["attack"] as Array)[0], "anim sync: attack frame 0 on damage frame")
+	# Фаза продолжается следующие кадры, а не сбрасывается каждый тик.
+	g._update_warrior_ai_anim(0.11)
+	_assert(g._warrior_anim == "attack" and g._warrior_ai_current_frame() == (g._warrior_ai_frames["attack"] as Array)[1], "anim sync: attack animation advances phase")
+
+	# После окна удара в радиусе (пока кулдаун) — стойка, а не бесконечный удар.
+	g._attack_anim_t = 0.0
+	g._update_warrior_ai_anim(0.016)
+	_assert(g._warrior_anim == "idle" and not g._is_attack_strike_anim_active(), "anim sync: between swings at close range plays idle recovery")
+
+	# 3) Метание камня: урон/расход камня синхронны с throw/attack-анимацией и рядом throw листа.
+	var thr = G.new()
+	thr.alive = true
+	thr.goblin_type = G.GoblinType.WARRIOR
+	thr._apply_type_base_stats()
+	thr._recalc_stats()
+	thr.hp = thr.max_hp
+	thr.global_position = Vector2.ZERO
+	thr.world = stub
+	thr.king = sk
+	thr.map = StubSquadMap.new()
+	thr.state = G.State.ATTACKING
+	thr._warrior_ai_ready = thr._load_ai_frames()
+	thr.stones = 2
+	var foe2 = DummyTarget.new()
+	foe2.global_position = Vector2(90, 0)
+	thr._attack_target = foe2
+	thr._attack_cd = 0.0
+	thr._do_attack(0.016)
+	_assert(thr.stones == 1 and foe2.hp < foe2.max_hp and thr._last_attack_was_throw, "anim sync: stone thrown in throw range deals damage")
+	thr._update_warrior_ai_anim(0.016)
+	_assert(thr._is_attack_strike_anim_active() and thr._warrior_anim == "attack" and thr._sprite_action_row(false, true) == 4, "anim sync: throw triggers throw animation/sheet row only on throw")
+	# Бросок на кулдауне не крутит удар безостановочно после окна анимации.
+	thr._attack_anim_t = 0.0
+	thr._update_warrior_ai_anim(0.016)
+	_assert(thr._warrior_anim == "idle", "anim sync: throw recovery uses idle between throws")
+
+	# 4) Лучник: при приближении вне 150px идёт шагом/прицелом, стрельба идёт с shoot-анимацией в момент выстрела.
+	var ar = G.new()
+	ar.alive = true
+	ar.goblin_type = G.GoblinType.ARCHER
+	ar._apply_type_base_stats()
+	ar._recalc_stats()
+	ar.hp = ar.max_hp
+	ar.stones = 0
+	ar.global_position = Vector2.ZERO
+	ar.world = stub
+	ar.king = sk
+	ar.map = StubSquadMap.new()
+	ar.state = G.State.ATTACKING
+	ar._warrior_ai_ready = ar._load_ai_frames()
+	var foe3 = DummyTarget.new()
+	foe3.global_position = Vector2(220, 0)
+	ar._attack_target = foe3
+	ar.path = PackedVector2Array([Vector2(150, 0)])
+	ar.path_index = 0
+	ar._do_attack(0.016)
+	ar._update_warrior_ai_anim(0.016)
+	_assert(ar._warrior_anim != "shoot" and not ar._is_attack_strike_anim_active(), "anim sync: archer does not shoot while out of range")
+	foe3.global_position = Vector2(130, 0)
+	ar.path = PackedVector2Array()
+	ar._attack_cd = 0.0
+	ar._do_attack(0.016)
+	ar._update_warrior_ai_anim(0.016)
+	_assert(foe3.hp < foe3.max_hp and ar._warrior_anim == "shoot", "anim sync: archer shoot anim plays on shot")
+
+	g.free(); thr.free(); ar.free()
+	foe.free(); foe2.free(); foe3.free()
+	sk.free(); stub.free()
 
 func _test_goblin_peon_ai_assets() -> void:
 	var anims: Array = ["idle", "walk", "carry", "rest"]
@@ -938,6 +1100,449 @@ func _test_gold_motivation_p0() -> void:
 		if is_instance_valid(s):
 			s.free()
 
+func _test_ai_motivation_rebalance_p0() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var S = load("res://scripts/stimulus.gd")
+	var BrainScript = load("res://scripts/goblin_brain.gd")
+	var brain = BrainScript.new()
+
+	# 1) Гистерезис: маржа 0.08 удерживает полезное действие, но не «залипает» на wander.
+	brain.current_choice = "gold"
+	var keep_res: Dictionary = brain.pick_action_with_hysteresis(
+		[{"action":"gold","score":0.40},{"action":"eat_food","score":0.45}], "eat_food", 0.45)
+	_assert(str(keep_res.get("action", "")) == "gold", "ai rebalance: hysteresis margin 0.08 keeps close needs action")
+	brain.current_choice = "wander"
+	var leave_wander: Dictionary = brain.pick_action_with_hysteresis(
+		[{"action":"wander","score":0.16},{"action":"gold","score":0.20}], "gold", 0.20)
+	_assert(str(leave_wander.get("action", "")) == "gold", "ai rebalance: wander does not inertia-block better needs action")
+
+	# 2) В безопасной обстановке близкие золото, еда (при голоде) и флаг разведки перебивают wander.
+	var stub = StubWorld.new()
+	stub.filter_stimuli_by_kind = true
+	var sk = StubKing.new()
+	sk.has_target = false
+	sk.free_slot_available = false
+	sk.global_position = Vector2.ZERO
+	var g = G.new()
+	g.alive = true
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g.personality = "normal"
+	g._recalc_stats()
+	g.hp = g.max_hp
+	g.global_position = Vector2.ZERO
+	g.world = stub
+	g.king = sk
+	g.map = StubSquadMap.new()
+	g.state = G.State.WANDER
+	g.carry_motivation = 40.0
+	stub.goblins_list = [g]
+	g._update_drives(0.1)
+
+	var gold_node = _gold_stim(S, Vector2(120, 0), false)
+	stub.stimuli_list = [gold_node]
+	g._current_choice = ""
+	g._needs_commit_cd = 0.0
+	g._decide()
+	_assert(str(g._current_choice) == "gold", "ai rebalance: nearby gold beats wander in _decide")
+	g.brain.needs_commit_action = ""
+	g.brain.needs_commit_cd = 0.0
+
+	stub.stimuli_list.clear()
+	var food_node = S.new()
+	food_node.stimulus_type = S.StimulusType.FOOD
+	food_node.food_kind = "ration"
+	food_node.nutrition = 70.0
+	food_node.global_position = Vector2(90, 0)
+	stub.stimuli_list = [food_node]
+	g.carry_motivation = 30.0
+	g._update_drives(0.1)
+	g._current_choice = ""
+	g._needs_commit_cd = 0.0
+	g._decide()
+	_assert(str(g._current_choice) == "eat_food", "ai rebalance: hungry goblin near food chooses eat_food over wander")
+
+	# При сытости ненужная еда не засоряет кандидатов микро-весом.
+	g.carry_motivation = 100.0
+	g._update_drives(0.1)
+	var full_needs: Dictionary = brain.evaluate_needs(g, "")
+	var full_has_food: bool = false
+	for c: Variant in full_needs.get("candidates", []):
+		if str((c as Dictionary).get("action", "")) == "eat_food":
+			full_has_food = true
+	_assert(not full_has_food, "ai rebalance: full-motivation goblin skips negligible food candidate")
+
+	# Разведка: eligible lv3 пеон идёт к флагу награды, а не бродит просто так.
+	stub.stimuli_list.clear()
+	var exp_node = S.new()
+	exp_node.stimulus_type = S.StimulusType.EXPLORE
+	exp_node.reward_gold = 7
+	exp_node.reward_exp = 14
+	exp_node.global_position = Vector2(130, 0)
+	stub.stimuli_list = [exp_node]
+	g.level = 3
+	g.personality = "normal"
+	g.carry_motivation = 70.0
+	g._update_drives(0.1)
+	g._current_choice = ""
+	g._needs_commit_cd = 0.0
+	g._decide()
+	_assert(str(g._current_choice) == "explore", "ai rebalance: eligible peon near explore flag chooses explore over wander")
+
+	# 3) Приоритеты: carry при свободном слоте и мотивации >5 держит пол >=0.35 и бьёт золото.
+	stub.stimuli_list = [_gold_stim(S, Vector2(40, 0), false)]
+	sk.has_target = true
+	sk.free_slot_available = true
+	g.level = 1
+	g.carry_motivation = 40.0
+	var carry_needs: Array = brain.evaluate_needs(g, "").get("candidates", [])
+	var c_sc: float = -1.0
+	var g_sc: float = -1.0
+	for nc: Variant in carry_needs:
+		var a: String = str((nc as Dictionary).get("action", ""))
+		if a == "carry": c_sc = float((nc as Dictionary).get("score", 0.0))
+		elif a == "gold": g_sc = float((nc as Dictionary).get("score", 0.0))
+	_assert(c_sc >= 0.35 and c_sc > g_sc, "ai rebalance: carry floor >=0.35 and carry beats nearby gold")
+
+	# 4) После серии path_fail needs заблокированы, а wander получает recovery-бонус.
+	sk.has_target = false
+	sk.free_slot_available = false
+	stub.stimuli_list = [food_node]
+	g._path_fail_cd = 4.0
+	g._path_fail_streak = 3
+	var pf_needs: Array = brain.evaluate_needs(g, "").get("candidates", [])
+	var pf_wander: float = -1.0
+	var pf_has_food: bool = false
+	for pc: Variant in pf_needs:
+		var a: String = str((pc as Dictionary).get("action", ""))
+		if a == "wander": pf_wander = float((pc as Dictionary).get("score", 0.0))
+		elif a == "eat_food": pf_has_food = true
+	_assert(pf_wander > BrainScript.WANDER_BASE_SCORE and not pf_has_food, "ai rebalance: path_fail recovery boosts wander and suppresses locked needs")
+	g._path_fail_cd = 0.0
+	g._path_fail_streak = 0
+
+	# 5) Путь к деревне держится: повторный think не перезапускает _start_loot и не спамит решения.
+	var fv = FakeLootVillage.new()
+	fv.global_position = Vector2(260, 0)
+	stub.villages_list = [fv]
+	stub.recorded_decisions.clear()
+	g.global_position = Vector2.ZERO
+	g.state = G.State.MOVE_TO_TARGET
+	g.target_pos = fv.global_position
+	g.path = PackedVector2Array([Vector2(32, 0), fv.global_position])
+	g.path_index = 0
+	g._raid_village = fv
+	g._loot_target = {"kind":"barn", "index":0, "pos":fv.global_position}
+	g.set_meta("want_loot", true)
+	g._current_choice = "raid_village"
+	g._decide()
+	g._decide()
+	var raid_logs: int = 0
+	for rd: Variant in stub.recorded_decisions:
+		if str((rd as Dictionary).get("action", "")) == "raid_village":
+			raid_logs += 1
+	_assert(g.state == G.State.MOVE_TO_TARGET and g._raid_village == fv and raid_logs == 0, "ai rebalance: raid transit keeps path and does not restart loot")
+
+	g.free(); sk.free(); stub.free(); fv.free()
+	food_node.free(); exp_node.free()
+	if is_instance_valid(gold_node): gold_node.free()
+
+func _test_stone_replenishment_p0() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var S = load("res://scripts/stimulus.gd")
+	var BrainScript = load("res://scripts/goblin_brain.gd")
+	var brain = BrainScript.new()
+	var stub = StubWorld.new()
+	stub.filter_stimuli_by_kind = true
+	var sk = StubKing.new()
+	sk.has_target = false
+	sk.free_slot_available = false
+	sk.global_position = Vector2.ZERO
+	var g = G.new()
+	g.alive = true
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g.personality = "normal"
+	g._recalc_stats()
+	g.hp = g.max_hp
+	g.global_position = Vector2.ZERO
+	g.world = stub
+	g.king = sk
+	g.map = StubSquadMap.new()
+	g.state = G.State.WANDER
+	g.carry_motivation = 80.0
+	g.stones = 2
+	g._update_drives(0.1)
+	stub.goblins_list = [g]
+
+	var pile = S.new()
+	pile.stimulus_type = S.StimulusType.STONE
+	pile.amount = 3
+	pile.global_position = Vector2(100, 0)
+	stub.stimuli_list = [pile]
+	g._current_choice = ""
+	g._needs_commit_cd = 0.0
+	g._decide()
+	_assert(str(g._current_choice) == "stone", "stone P0: peon with 2 stones seeks nearby stone pile over wander even at high carry motivation")
+
+	# Лимит 5: при 5 камнях кандидата сбора нет.
+	g.stones = 5
+	g.brain.needs_commit_action = ""
+	g.brain.needs_commit_cd = 0.0
+	var cap_needs: Array = brain.evaluate_needs(g, "").get("candidates", [])
+	var has_stone_at_cap: bool = false
+	for nc: Variant in cap_needs:
+		if str((nc as Dictionary).get("action", "")) == "stone": has_stone_at_cap = true
+	_assert(not has_stone_at_cap, "stone P0: no stone candidate at cap 5")
+
+	# Переноска короля приоритетнее камней.
+	g.stones = 0
+	sk.has_target = true
+	sk.free_slot_available = true
+	g.carry_motivation = 60.0
+	var cr_needs: Array = brain.evaluate_needs(g, "").get("candidates", [])
+	var c_score: float = -1.0
+	var st_score: float = -1.0
+	for nc2: Variant in cr_needs:
+		var a: String = str((nc2 as Dictionary).get("action", ""))
+		if a == "carry": c_score = float((nc2 as Dictionary).get("score", 0.0))
+		elif a == "stone": st_score = float((nc2 as Dictionary).get("score", 0.0))
+	_assert(c_score > 0.35 and st_score >= 0.0 and st_score < c_score, "stone P0: carry beats stone replenishment when king needs carriers")
+	sk.has_target = false
+	sk.free_slot_available = false
+
+	# Опасность рядом подавляет сбор камней ниже wander.
+	var foe = DummyEnemy.new()
+	foe.global_position = Vector2(110, 0)
+	stub.enemies_list = [foe]
+	g.stones = 0
+	g._needs_commit_action = ""
+	g._needs_commit_cd = 0.0
+	g._current_choice = "wander"
+	g._decide()
+	_assert(str(g._current_choice) != "stone", "stone P0: nearby enemy suppresses stone run")
+	var unsafe_needs: Array = brain.evaluate_needs(g, "").get("candidates", [])
+	for un: Variant in unsafe_needs:
+		if str((un as Dictionary).get("action", "")) == "stone":
+			_assert(float((un as Dictionary).get("score", 1.0)) <= 0.06, "stone P0: unsafe stone candidate capped at 0.06")
+	stub.enemies_list.clear()
+	foe.free()
+
+	# Частичный разбор кучи: 4 -> 5 камней, в куче остаётся 2, куча не исчезает.
+	g.stones = 4
+	g.state = G.State.GATHERING
+	g._gather_target = pile
+	g.global_position = pile.global_position
+	pile.global_position = Vector2(50, 0)
+	g.global_position = pile.global_position
+	g._on_arrived()
+	_assert(g.stones == 5 and not pile.taken and int(pile.amount) == 2, "stone P0: partial stack pickup tops to 5 and leaves remainder")
+	_assert(int(stub.stats.get("stone_picked", 0)) == 1, "stone P0: stone_picked counter increments by stones taken")
+
+	# Полный разбор: 0 -> 3 камня, пустая куча убрана.
+	g.stones = 0
+	var pile2 = S.new()
+	pile2.stimulus_type = S.StimulusType.STONE
+	pile2.amount = 3
+	pile2.global_position = Vector2(30, 0)
+	g.state = G.State.GATHERING
+	g._gather_target = pile2
+	g.global_position = pile2.global_position
+	g._on_arrived()
+	_assert(g.stones == 3 and pile2.taken and int(stub.stats.get("stone_picked", 0)) == 4, "stone P0: full stack pickup gives 3 stones and consumes pile")
+
+	# Commit сбора камня не мешает override атаки.
+	g.brain.current_choice = "stone"
+	g.brain.needs_commit_action = "stone"
+	g.brain.needs_commit_cd = 2.0
+	var ov: Dictionary = brain.pick_action_with_hysteresis(
+		[{"action":"stone","score":0.50},{"action":"attack","score":0.62}], "attack", 0.62)
+	_assert(str(ov.get("action", "")) == "attack", "stone P0: attack overrides stone commit")
+
+	g.free(); sk.free(); stub.free()
+	pile.free()
+	pile2.free()
+
+func _test_collection_flag_replaces_whip() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var S = load("res://scripts/stimulus.gd")
+	var M = load("res://scripts/map_generator.gd")
+	var MainScript = load("res://scripts/main.gd")
+	var BrainScript = load("res://scripts/goblin_brain.gd")
+
+	# 1) Enum id и экономика: WHIP=3 сохранён, это флаг сбора с параметрами точки сбора и переносом лимит 1.
+	_assert(int(S.StimulusType.WHIP) == 3, "collect flag: StimulusType.WHIP keeps id 3 for compatibility")
+	var m = MainScript.new()
+	m.map = M.new()
+	m.map.map_width = 24
+	m.map.map_height = 24
+	m.map.map_seed = 11
+	m.map.generate()
+	m.tile_size = 32
+	m.gold = 50
+	var pos1: Vector2 = m.map.grid_to_world(Vector2i(8, 8)) + Vector2(16, 16)
+	var pos2: Vector2 = m.map.grid_to_world(Vector2i(12, 10)) + Vector2(16, 16)
+	_assert(int(m.stim_costs[S.StimulusType.WHIP]) == 3 and absf(float(m.stim_cooldowns[S.StimulusType.WHIP]) - 5.0) < 0.01 and int(m.stim_max_active[S.StimulusType.WHIP]) == 1, "collect flag: cost 3, cd 5s, max active 1")
+	m._place_stimulus_at(pos1, S.StimulusType.WHIP)
+	var fl1: Node = m._find_active_collection_flag()
+	_assert(fl1 != null and int(fl1.stimulus_type) == 3 and m.gold == 47, "collect flag: placed via WHIP type for 3 gold")
+	_assert(absf(float(fl1.lifetime) - 45.0) < 0.01 and absf(float(fl1.radius) - 300.0) < 0.01, "collect flag: lifetime 45s and radius 300px")
+	# Второй флаг сразу (кулдаун) не ставится; после сброса кулдауна — переносит тот же узел, а не создаёт второй.
+	m._place_stimulus_at(pos2, S.StimulusType.WHIP)
+	_assert(m.gold == 47 and is_same(m._find_active_collection_flag(), fl1), "collect flag: cooldown blocks immediate second placement")
+	m.stim_cd_left[S.StimulusType.WHIP] = 0.0
+	m._place_stimulus_at(pos2, S.StimulusType.WHIP)
+	_assert(is_same(m._find_active_collection_flag(), fl1) and m.get_stimuli("collection_flag").size() == 1 and m.gold == 44, "collect flag: second placement moves single flag and charges cost")
+	_assert(float(fl1.lifetime) > 44.0 and absf(float(fl1.lifetime) - 45.0) < 0.01, "collect flag: moved flag refreshes lifetime")
+	# Эффекта страха/мотивации больше нет.
+	m.free()
+
+	# 2) Мотивация переноски от флага не растёт, influence("whip") = 0.
+	var stub = StubWorld.new()
+	stub.filter_stimuli_by_kind = true
+	var sk = StubKing.new()
+	sk.has_target = false
+	sk.free_slot_available = false
+	sk.global_position = Vector2.ZERO
+	var g = G.new()
+	g.alive = true
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g.personality = "normal"
+	g._recalc_stats()
+	g.hp = g.max_hp
+	g.global_position = Vector2.ZERO
+	g.world = stub
+	g.king = sk
+	g.map = StraightLineMap.new()
+	g.state = G.State.WANDER
+	g.carry_motivation = 50.0
+	stub.goblins_list = [g]
+	var flag_stim = S.new()
+	flag_stim.stimulus_type = S.StimulusType.WHIP
+	flag_stim.lifetime = 45.0
+	flag_stim.radius = 300.0
+	flag_stim.global_position = Vector2(240, 0)
+	stub.stimuli_list = [flag_stim]
+	g._update_carry_motivation(1.0)
+	_assert(absf(g.carry_motivation - 50.0) < 0.01 and g._stimulus_influence("whip") == 0.0, "collect flag: WHIP gives no fear/motivation influence")
+
+	# 3) Свободный пеон в безопасности идёт к флагу, доходит и стоит на сборе (IDLE + collect_flag), затем отвязывается.
+	g._current_choice = ""
+	g._needs_commit_cd = 0.0
+	g._decide()
+	_assert(str(g._current_choice) == "collect_flag" and bool(g.get_meta("want_collect_flag", false)), "collect flag: free safe peon chooses collect_flag over wander")
+	# Доводим до флага шагами (моделируем движение по пути).
+	for _i in range(30):
+		if int(g.state) != int(G.State.MOVE_TO_TARGET):
+			break
+		g._move_along_path(0.2)
+		if g._arrived_at_target():
+			g._on_arrived()
+	_assert(int(g.state) == int(G.State.IDLE) and g._flag_hold_timer > 0.0 and int(stub.stats.get("collect_flag_arrived", 0)) == 1, "collect flag: goblin arrives and enters muster hold")
+	g._decide()
+	_assert(str(g._current_choice) == "collect_flag" and int(g.state) == int(G.State.IDLE), "collect flag: goblin stays on muster hold while timer runs")
+	g._flag_hold_timer = 0.0
+	g._decide()
+	_assert(str(g._current_choice) != "collect_flag" and g._flag_revisit_cd > 0.0, "collect flag: after muster hold goblin resumes other needs with revisit cooldown")
+
+	# 4) Приоритет короля: несущий пеон не сходит с носилок; нужный носильщик не уходит к флагу.
+	g._flag_revisit_cd = 0.0
+	g.state = G.State.CARRYING
+	g.carry_motivation = 60.0
+	sk.has_target = true
+	g._current_choice = "carry"
+	g._decide()
+	_assert(int(g.state) == int(G.State.CARRYING) and str(g._current_choice) == "carry", "collect flag: carrying peon stays on stretcher")
+	g.state = G.State.WANDER
+	sk.free_slot_available = true
+	g.carry_motivation = 60.0
+	var needs_cf: Dictionary = g.brain.evaluate_needs(g, "")
+	var cf_sc: float = 0.0
+	for nc_f: Variant in needs_cf.get("candidates", []):
+		if str((nc_f as Dictionary).get("action", "")) == "collect_flag":
+			cf_sc = float((nc_f as Dictionary).get("score", 0.0))
+	# Используем настоящий KingStretcher: can_move()=false при пустых носилках (не эскорт, а выбор carry).
+	var K = load("res://scripts/king_stretcher.gd")
+	var rk = K.new()
+	rk.global_position = Vector2.ZERO
+	rk.has_target = true
+	rk.carriers_needed = 4
+	rk.attached_carriers = 0
+	g.king = rk
+	g._needs_commit_action = ""
+	g._needs_commit_cd = 0.0
+	g._current_choice = ""
+	g._decide()
+	_assert(str(g._current_choice) == "carry" and cf_sc < 0.30, "collect flag: carry beats flag when king needs carriers")
+	g.king = sk
+	rk.free()
+	sk.has_target = false
+	sk.free_slot_available = false
+
+	# 5) Отказ/отступление: опасность у самого флага или ранение гоблина -> флаг не притягивает.
+	g.state = G.State.WANDER
+	g._current_choice = ""
+	g._gather_target = null
+	g.set_meta("want_collect_flag", false)
+	var bad_foe = DummyEnemy.new()
+	bad_foe.global_position = flag_stim.global_position + Vector2(10, 0)
+	stub.enemies_list = [bad_foe]
+	g._flag_node_unsafe(flag_stim.global_position)
+	var fcand_bad: Dictionary = g.brain.evaluate_collection_flag(g, 0.0, false)
+	_assert(g._flag_node_unsafe(flag_stim.global_position) and (fcand_bad.is_empty() or float(fcand_bad.get("score", 1.0)) <= 0.05), "collect flag: flag next to enemy is suppressed in candidates")
+	g._decide()
+	_assert(str(g._current_choice) != "collect_flag", "collect flag: goblin refuses flag in enemy danger zone")
+	stub.enemies_list = []
+	bad_foe.free()
+
+	# 6) Обход опасного маршрута через waypoint и отказ при невозможности обхода.
+	var lg = G.new()
+	lg.alive = true
+	lg.goblin_type = G.GoblinType.PEON
+	lg._apply_type_base_stats()
+	lg.hp = lg.max_hp
+	lg.global_position = Vector2.ZERO
+	lg.world = stub
+	lg.king = sk
+	lg.map = StraightLineMap.new()
+	lg.state = G.State.WANDER
+	var mid_foe = DummyEnemy.new()
+	mid_foe.global_position = Vector2(200, 0)
+	stub.enemies_list = [mid_foe]
+	var f2 = S.new()
+	f2.stimulus_type = S.StimulusType.WHIP
+	f2.global_position = Vector2(400, 0)
+	stub.stimuli_list = [f2]
+	var safe_route: PackedVector2Array = lg._build_safe_flag_path(Vector2(378, 0))
+	_assert(safe_route.size() > 0, "collect flag: finds detour waypoint route around enemy on direct path")
+	var route_threats: Array = lg._flag_route_threats()
+	_assert(int(lg._eval_flag_route_safety(safe_route, route_threats)["violations"]) == 0, "collect flag: detour route avoids enemy danger radii")
+	# Когда безопасного обхода нет (флаг насыщен угрозами/у логова), _start_collect_flag отказывается и не идёт вперёд.
+	f2.global_position = Vector2(400, 0)
+	var bad_foe2 = DummyEnemy.new()
+	bad_foe2.global_position = Vector2(390, 0)
+	stub.enemies_list = [mid_foe, bad_foe2]
+	lg._start_collect_flag(f2)
+	_assert(not bool(lg.get_meta("want_collect_flag", false)) and int(lg.state) == int(G.State.WANDER), "collect flag: refuses trip when flag is dangerous / route unsafe")
+	stub.enemies_list.clear()
+	mid_foe.free(); bad_foe2.free()
+
+	# Низкий HP отменяет флаг и ведёт к побегу/отступлению.
+	f2.global_position = Vector2(220, 0)
+	stub.stimuli_list = [f2]
+	lg.global_position = Vector2.ZERO
+	lg.hp = int(lg.max_hp * 0.40)
+	lg.state = G.State.WANDER
+	lg._flag_revisit_cd = 0.0
+	lg._needs_commit_cd = 0.0
+	lg._decide()
+	_assert(str(lg._current_choice) != "collect_flag", "collect flag: low HP goblin does not chase flag")
+
+	lg.free(); g.free(); sk.free(); stub.free()
+	if is_instance_valid(flag_stim): flag_stim.free()
+	if is_instance_valid(f2): f2.free()
+
 func _test_world_scavenging_p0() -> void:
 	var E = load("res://scripts/enemy.gd")
 	var S = load("res://scripts/stimulus.gd")
@@ -1135,7 +1740,8 @@ func _test_policy_tree() -> void:
 	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "gold_dist": 100.0}).get("action", "") == "gold", "policy: gold nearby -> gold")
 	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "explore_dist": 200.0}).get("action", "") == "explore", "policy: explore nearby -> explore")
 	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "stone_dist": 100.0, "stones": 0}).get("action", "") == "stone", "policy: stone nearby -> stone")
-	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "stone_dist": 100.0, "stones": 4, "nearest_enemy_dist": 9999.0}).get("action", "") == "wander", "policy: no stone when stocked and calm")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "stone_dist": 100.0, "stones": 4, "nearest_enemy_dist": 9999.0}).get("action", "") == "stone", "policy: peon tops up from 4 stones when stone is close and calm")
+	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "stone_dist": 100.0, "stones": 5, "nearest_enemy_dist": 9999.0}).get("action", "") == "wander", "policy: no stone when stocked at cap 5 and calm")
 	_assert(PT.evaluate_ctx({"hp_ratio": 0.9}).get("action", "") == "wander", "policy: default -> wander")
 	var G = load("res://scripts/goblin.gd")
 	var g = G.new()
@@ -1474,10 +2080,12 @@ func _test_flee_escort_and_party() -> void:
 	gs.king.has_target = false
 	gs.stones = 0
 	var s0: float = gs._stone_motivation(stone, 0.0)
-	_assert(s0 <= 0.50 and s0 > 0.2, "stone motivation is moderate at zero stones")
+	_assert(s0 <= 0.65 and s0 > 0.2, "stone motivation is solid at zero stones")
+	gs.stones = 2
+	var s2: float = gs._stone_motivation(stone, 0.0)
 	gs.stones = 4
 	var s4: float = gs._stone_motivation(stone, 0.0)
-	_assert(s4 < s0, "stone motivation drops when already carrying stones")
+	_assert(s4 < s2 and s2 < s0, "stone motivation drops monotonically from 0 to 4 stones")
 	gs.stones = 0
 	var sc: float = gs._stone_motivation(stone, 0.5)
 	_assert(sc < s0, "stone motivation drops when carry drive is high")
@@ -1942,7 +2550,10 @@ func _test_local_life_leash() -> void:
 	p.level = 1
 	p.personality = "normal"
 	p.talents.clear()
-	_assert(p._explore_eligible() == 0.0, "explore: lv1 peon is not eligible")
+	_assert(p._explore_eligible() == 0.0, "explore: lv1 normal peon is not eligible")
+	p.level = 2
+	_assert(p._explore_eligible() > 0.0, "explore: lv2 non-coward peon is eligible")
+	p.level = 1
 	p.talents.append("scout_light_step")
 	_assert(p._explore_eligible() > 0.0, "explore: scout talent makes eligible")
 	p.talents.clear()
@@ -2051,6 +2662,48 @@ func _test_goblin_development() -> void:
 	_assert(dr.evolution_candidate() == "drummer" and dr._evolve_to("drummer"), "dev: support aptitude -> drummer")
 	_assert(dr.stones >= 5, "dev: evolved drummer receives stones for throws")
 	dr.free()
+	# Смешанный ритм с явным перевесом поддержки (~25% support, остальное переноска/сбор/бой) даёт барабанщика.
+	var dm = G.new()
+	dm.alive = true
+	dm.goblin_type = dm.GoblinType.PEON
+	dm._apply_type_base_stats()
+	dm.personality = "normal"
+	dm.aptitude = {"melee": 2.0, "ranged": 1.5, "carry": 6.0, "gather": 4.5, "support": 4.5}
+	dm.level = 2
+	dm.str_growth = 1
+	dm.agi_growth = 1
+	_assert(float(dm.class_potential()["drummer"]) >= 0.70 and dm.evolution_candidate() == "drummer", "dev: 25% support mix becomes drummer candidate")
+	# Но небольшая примесь support (5%) не перебивает боевую/сборную профессию.
+	dm.aptitude = {"melee": 8.0, "ranged": 1.0, "carry": 3.0, "gather": 1.0, "support": 1.8}
+	dm.str_growth = 2
+	# Ровно 10% поддержки (~0.43 потенциала) и даже 18% (~0.60) не перебивают выраженного воина.
+	_assert(float(dm.class_potential()["drummer"]) < 0.62 and dm.evolution_candidate() != "drummer", "dev: moderate support admixture does not displace warrior")
+	dm.free()
+
+	# Мягкий потолок барабанщиков (~20% живого отряда): 2 барабанщика из 9 уже закрывают слот третьему.
+	var cstub = StubWorld.new()
+	var cparty: Array = []
+	for i in range(9):
+		var cgp = G.new()
+		cgp.alive = true
+		cgp.goblin_type = G.GoblinType.DRUMMER if i < 2 else G.GoblinType.PEON
+		cstub.goblins_list.append(cgp)
+		cparty.append(cgp)
+	var cdr = G.new()
+	cdr.alive = true
+	cdr.goblin_type = G.GoblinType.PEON
+	cdr._apply_type_base_stats()
+	cdr.personality = "normal"
+	cdr.level = 2
+	cdr.aptitude["support"] = 10.0
+	cdr.world = cstub
+	cstub.goblins_list.append(cdr)
+	_assert(not cdr._drummer_cap_available() and cdr.evolution_candidate() != "drummer", "dev: drummer party cap prevents >20% drummer clump")
+	(cparty[1] as Node2D).goblin_type = G.GoblinType.PEON
+	_assert(cdr._drummer_cap_available() and cdr.evolution_candidate() == "drummer", "dev: drummer slot reopens when party share drops below cap")
+	cdr.free()
+	for cp: Variant in cparty: (cp as Node).free()
+	cstub.free()
 	# 7) Ветки 4 уровня: выбор по второй склонности/характеру, а не по тому же стату, что дал рост.
 	var v = G.new()
 	v.alive = true
@@ -2136,13 +2789,26 @@ func _test_balance_p0_p1_round() -> void:
 	eg._recalc_stats()
 	eg.state = eg.State.GUARDING
 	eg.king = sk
+	eg.personality = "greedy"
 	eg.aptitude["support"] = 0.0
 	eg._escort_exp_acc = 0.0
 	eg.exp_to_next = 1000
 	sk.global_position = Vector2.ZERO
 	eg._update_escort(2.0)
+	var greedy_2s: float = float(eg.aptitude["support"])
 	eg._update_escort(4.0)
-	_assert(absf(float(eg.aptitude["support"]) - 1.8) < 0.01, "P2: escorting the king trains support aptitude (0.30/s)")
+	_assert(absf(float(eg.aptitude["support"]) - 6.0 * G.ESCORT_SUPPORT_PER_SEC) < 0.01 and absf(G.ESCORT_SUPPORT_PER_SEC - 0.65) < 0.001, "P2: escorting the king trains support aptitude (0.65/s base)")
+	var eg2 = G.new()
+	eg2.alive = true
+	eg2.goblin_type = G.GoblinType.PEON
+	eg2._apply_type_base_stats()
+	eg2.personality = "coward"
+	eg2.king = sk
+	eg2.state = eg2.State.GUARDING
+	eg2.aptitude["support"] = 0.0
+	eg2._update_escort(2.0)
+	_assert(float(eg2.aptitude["support"]) > greedy_2s, "P2: coward learns support from escort faster than greedy baseline")
+	eg2.free()
 	_assert(eg.exp_points == 1, "P2: escorting the king gives carry-style exp (0.20/s)")
 	eg.free()
 	# P0: ближний бой — 1.0 за удар и +1.0 за добивание.
@@ -2169,7 +2835,7 @@ func _test_balance_p0_p1_round() -> void:
 	_assert(dummy.alive == false and absf(float(atk.aptitude["melee"]) - 4.0) < 0.001, "P0: killing blow gives +1.0 hit and +1.0 kill bonus")
 	atk.free()
 	dummy.free()
-	# P0: добивание броском камня тоже даёт бонус к дальней склонности.
+	# Бросок камня — мягкий прирост ranged (меньше лука): 0.35 за бросок + 0.35 за добивание = 0.70.
 	var thr = G.new()
 	thr.alive = true
 	thr.goblin_type = G.GoblinType.PEON
@@ -2188,7 +2854,7 @@ func _test_balance_p0_p1_round() -> void:
 	thr._attack_target = tdummy
 	thr._attack_cd = 0.0
 	thr._do_attack(0.1)
-	_assert(absf(float(thr.aptitude["ranged"]) - 2.0) < 0.001, "P0: thrown stone kill gives 1.0 + 1.0 kill aptitude")
+	_assert(absf(float(thr.aptitude["ranged"]) - 0.7) < 0.001 and absf(G.THROW_APTITUDE - 0.35) < 0.001, "P0: thrown stone kill gives soft ranged aptitude 0.35 + 0.35 (not full bow 1.0 + 1.0)")
 	thr.free()
 	tdummy.free()
 	# P1: ветки специализации выбираются по второй склонности/характеру, а не по основному стату.
@@ -2995,6 +3661,9 @@ func _test_architecture_modules() -> void:
 	_assert(ProgScript.pick_specialization("drummer", "", "normal", 0.7) == "shaman", "progression: support drummer -> shaman")
 	_assert(ProgScript.pick_specialization("drummer", "melee", "normal", 0.1) == "chieftain", "progression: combat drummer -> chieftain")
 	_assert(ProgScript.drummer_aura_bonus(5, 5, 100.0, 0.001, 0.30) == 0.1, "progression: drummer aura bonus from support")
+	var dm_pot: Dictionary = ProgScript.class_potential({"melee": 4.0, "ranged": 1.0, "carry": 6.0, "gather": 4.0, "support": 5.0}, kinds_p, 1, 1)
+	_assert(absf(float(dm_pot.get("drummer", 0.0)) - 0.7725) < 0.001, "progression: 25% support ratio maps to ~0.7725 drummer potential")
+	_assert(ProgScript.evolution_candidate(0, false, 2, {"support": 2.2}, {"drummer": 0.80}, 0, 2, ["drummer"], 0.70, 3.0, {"drummer": "support"}, {"drummer": 2.0}) == "drummer", "progression: drummer profile_min override 2.0 works")
 	_assert(ProgScript.drummer_aura_bonus(0, 5, 100.0, 0.001, 0.30) == 0.0, "progression: aura bonus only for drummer")
 
 	# --- GoblinCombatPlanner: сила, пороги и выбор цели ---
