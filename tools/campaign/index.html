@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Атлас похода — Король гоблинов</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f2e6;color:#203c34;font:16px/1.45 system-ui,sans-serif}
+main{max-width:1420px;margin:auto;padding:3vw}header,form,.actions,.stats{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}
+h1,h2,h3,p{margin:0 0 12px}h1,h2,h3{font: bold 32px/1.1 Georgia,serif}h1{font-size:clamp(30px,4vw,54px)}h3{font-size:23px}
+small,button,label,input{font:600 14px system-ui}small{color:#80512a}input,button{padding:10px 13px;border:1px solid #94a399;border-radius:7px;background:#fffdf5;color:inherit}input{width:125px}
+button{cursor:pointer}button:hover,button:focus-visible{outline:2px solid #9b5b20}button:disabled{opacity:.4;cursor:default}
+.primary{background:#1d5143;color:white}.raid{color:#873d20}#intro{max-width:84ch;font:20px/1.45 Georgia;margin:8px 0 22px}
+section{display:grid;grid-template-columns:minmax(0,2.7fr) minmax(290px,1fr);gap:20px}svg{display:block;width:100%;border-radius:12px;background:#e7dcbf}
+aside{background:#fffdf6;padding:22px;border-radius:12px;border:1px solid #d7d0b8}aside small{display:block;margin-bottom:10px}
+.stats{justify-content:space-between;margin:16px 0;padding:12px 0;border-block:1px solid #d7d0b8;font-size:14px}
+#choices{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}#choices [aria-pressed=true]{border-color:#80512a;background:#f7e5b5}
+#log{padding-left:22px}li{margin-bottom:6px}footer{border-top:1px solid #d7d0b8;padding-top:14px;color:#50635a;font-size:14px}
+g[role=button]{cursor:pointer}g[role=button]:hover circle,g[role=button]:focus circle{stroke:#fff;stroke-width:5}
+@media(max-width:940px){section{grid-template-columns:1fr}main{padding:18px}header{margin-bottom:16px}}
+</style>
+<main>
+<header><div><small>КОРОЛЬ ГОБЛИНОВ / АТЛАС ПОХОДА</small><h1 id="title"></h1></div>
+<form id="form"><label for="seed">Сид</label><input id="seed" type="number" min="1" max="2147483647" required value="101"><button>Сначала</button><button type="button" id="new">Новый мир</button></form></header>
+<p id="intro"></p>
+<section><div>
+<svg viewBox="0 0 920 460" id="map" aria-label="Области похода и дороги на восток"></svg>
+<div class="stats" id="stats"></div>
+<h3>Летопись</h3><ol id="log"></ol><small>Возврата нет. Чтобы пройти другой дорогой, начните тот же сид сначала.</small>
+</div><aside id="card" aria-live="polite"></aside></section>
+<p></p><footer>Эскиз кампании. Золотое кольцо отмечает выбранную область, пунктир — возможные пути, сплошная линия — пройденные земли. Результат вылазки выбираете вы. Бои и движение носилок здесь не симулируются.</footer>
+</main>
+<script src="world.js"></script>
+<script>
+const el = id => document.getElementById(id);
+let world, historySteps, selected;
+function start(seed) {
+  el('seed').value = seed;
+  world = generate(seed);
+  historySteps = [{id:0,raid:false}];
+  el('title').textContent = world.story.title;
+  el('intro').textContent = world.story.intro;
+  focusNext();
+}
+function focusNext() {
+  const {current} = outcome(world,historySteps);
+  selected = current.next[0] ?? current.id;
+  render();
+}
+function travel(raid) {
+  const {current} = outcome(world,historySteps);
+  if (!current.next.includes(selected)) return;
+  historySteps.push({id:selected,raid:raid && selected !== 7});
+  focusNext();
+}
+// Warp the entire mesh, including paths and river, through the same field.
+function point(x,y) {
+  const phase = world.seed % 37;
+  return [x+Math.sin(x*Math.PI/920)*(18*Math.sin(y/57+phase)+6*Math.sin(y/13)),
+    y+Math.sin(y*Math.PI/460)*(19*Math.sin(x/68+phase)+5*Math.sin(x/12))];
+}
+function line(a,b) {
+  const steps = Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/6);
+  return Array.from({length:steps},(_,i)=>point(a[0]+(b[0]-a[0])*i/steps,a[1]+(b[1]-a[1])*i/steps)).join(' ');
+}
+function atlas(current) {
+  const {nodes, x, river, high} = world;
+  let land='', roads='', pins='';
+  const visited = historySteps.map(s=>s.id);
+  for(const n of nodes) {
+    const {id,a,b,top,bottom,biome,cx,cy} = n;
+    const corners = [[a,top],[b,top],[b,bottom],[a,bottom]];
+    const shape = corners.map((p,i)=>line(p,corners[(i+1)%4])).join(' ');
+    land += `<polygon points="${shape}" fill="${terrain[biome][1]}" stroke="#656d51" stroke-width="1.5"/>`;
+    const rng = stream(world.seed,'decor/'+id);
+    const mark = {rocky_ridge:'M-11 6 L0 -10 L10 6 M-3 -5 L0 -2 L3 -5',dark_forest:'M0 9V3 M-7 4L0 -9L7 4Z',meadow:'M-5 -3L-2 4 M0 3L3 -6',bog:'M-9 1Q-5 -3 0 1T9 1 M-6 6H6'}[biome];
+    for(let i=0;i<26;i++){
+      const p=point(a+15+rng()*(b-a-30),top+16+rng()*(bottom-top-32));
+      land+=`<path transform="translate(${p})" d="${mark}" fill="none" stroke="#264c38" opacity=".32" stroke-width="1.8"/>`;
+    }
+    const [px,py]=point(cx,cy);
+    const labelX = Math.max(84, Math.min(836, px)) - px;
+    for(const next of n.next){
+      const m=nodes[next], cross=(Math.max(top,m.top)+Math.min(bottom,m.bottom))/2;
+      const used=visited.includes(id)&&visited.includes(next);
+      roads+=`<polyline points="${line([cx,cy],[b,cross])} ${line([b,cross],[m.cx,m.cy])} ${point(m.cx,m.cy)}" fill="none" stroke="${used?'#8c3c20':'#fef2c8'}" stroke-width="${used?6:4}" stroke-dasharray="${used?'none':'7 6'}"/>`;
+    }
+    const active=current.next.includes(id);
+    const attrs=active?`role="button" tabindex="0" data-id="${id}" aria-label="${n.name}"`:'';
+    pins+=`<g transform="translate(${px},${py})" ${attrs}>
+      <circle r="19" fill="${visited.includes(id)?'#8c3c20':active?'#19483a':'#4b6255'}" stroke="${id===selected?'#ffc349':'#fff4cf'}" stroke-width="${id===selected?6:2}"/>
+      <text y="6" font-size="18" fill="white">${id===current.id?'♛':visited.includes(id)?'✓':n.col}</text>
+      <text x="${labelX}" y="43" font-size="16" font-weight="bold" stroke="#fcf5de" stroke-width="4" paint-order="stroke">${n.name}</text>
+      <text y="-31" font-size="14" stroke="#fcf5de" stroke-width="3" paint-order="stroke">${terrain[biome][0]}</text></g>`;
+  }
+  const rx=(x[2]+x[3])/2;
+  const water=line([rx,0],[rx,460])+' '+point(rx,460);
+  el('map').innerHTML=land+`<polyline points="${water}" fill="none" stroke="#397c91" stroke-width="13"/><polyline points="${water}" fill="none" stroke="#96d9df" stroke-width="7"/>`+roads+
+    `<g text-anchor="middle" font-family="Georgia, serif" fill="#16382c">${pins}<text x="${rx}" y="${high?25:447}" font-style="italic" stroke="#fdf7df" stroke-width="4" paint-order="stroke">р. ${river}</text></g>`;
+  el('map').querySelectorAll('[data-id]').forEach(g=>{
+    g.onclick=()=>choose(Number(g.dataset.id));
+    g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();g.onclick()}};
+  });
+}
+function choose(id){selected=id;render()}
+function render(){
+  const {current,alarm,raids,ending}=outcome(world,historySteps);
+  const n=world.nodes[selected];
+  atlas(current);
+  el('stats').innerHTML=`<b>Переходы ${current.col} из 4</b><span>Тревога земель ${alarm}/100</span><span>Разорено селений ${raids}</span>`;
+  el('log').innerHTML=historySteps.map(({id,raid})=>`<li><b>${world.nodes[id].name}.</b> ${id===0?'Двор отправился в путь.':id===7?'Поход завершён.':raid?'Гонец ушёл на восток. Отряд забрал припасы.':'Дома уцелели. Жители оставили еду у дороги.'}</li>`).join('');
+  if(ending){
+    el('card').innerHTML=`<small>ЭПИЛОГ</small><h2>${n.name}</h2><p>${ending}</p><p>${raids===3?'На обратном пути отряд ждёт королевская стража.':''}</p><button onclick="start(world.seed)">Другой путь по этой карте</button>`;
+    return;
+  }
+  const danger=alarm===100?'Каратели уже собираются. После входа начнётся отсчёт до их прибытия.':alarm>=70?'Люди выставили дозор у выхода.':alarm?'Слухи об ограблении дошли до следующего двора.':'Гонцов нет. Дорога пока спокойна.';
+  const previous=historySteps.at(-1);
+  const supply=current.id===0?'В казне 30 золотых.':previous.raid?'С добычей вы начнёте переход с 38 золотыми.':'У входа вас ждёт корзина еды и 30 золотых.';
+  el('card').innerHTML=`<small>ПЕРЕХОД ${n.col} ИЗ 4</small><div id="choices">${current.next.map(id=>`<button aria-pressed="${id===selected}" onclick="choose(${id})">${world.nodes[id].name}</button>`).join('')}</div>
+  <h2>${n.name}</h2><p><i>${encounter(world,historySteps,n)}</i></p><p>${n.task}</p><p>${terrain[n.biome][2]}</p><p>${danger} ${supply}</p>
+  <small>Сид вылазки ${n.mapSeed}</small><p></p><div class="actions"><button class="primary" onclick="travel(false)">${n.id===7?'Завершить поход':'Пройти мирно'}</button>
+  ${n.id===7?'':'<button class="raid" onclick="travel(true)">Разорить селение</button>'}</div>`;
+}
+el('form').onsubmit=e=>{e.preventDefault();start(Number(el('seed').value))};
+el('new').onclick=()=>start(1+Math.floor(Math.random()*2147483646));
+start(101);
+</script>
+</html>
