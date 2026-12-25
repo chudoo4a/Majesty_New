@@ -1,0 +1,131 @@
+extends Control
+## Мини-карта в стиле панели «Карта» из HUD-концепта B:
+## текстура биомов, маршрут, логова, деревни, король и гоблины.
+## Preload-only модуль (без class_name).
+
+var main = null
+var _map_tex: ImageTexture = null
+var _cached_map_id: int = 0
+var _cached_seed: int = -1
+var _cached_w: int = 0
+var _cached_h: int = 0
+
+const BIOME_COLORS := {
+	"meadow": Color(0.28, 0.39, 0.25),
+	"dark_forest": Color(0.18, 0.29, 0.21),
+	"bog": Color(0.23, 0.34, 0.33),
+	"rocky_ridge": Color(0.39, 0.37, 0.31),
+	"old_road": Color(0.49, 0.43, 0.31),
+	"rock_cliff": Color(0.15, 0.17, 0.16),
+}
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	clip_contents = true
+
+func refresh() -> void:
+	if main == null or main.map == null or not is_instance_valid(main.map):
+		queue_redraw()
+		return
+	var m = main.map
+	var mid: int = int(m.get_instance_id())
+	var seed_v: int = int(m.map_seed) if "map_seed" in m else 0
+	if _map_tex == null or mid != _cached_map_id or seed_v != _cached_seed or int(m.map_width) != _cached_w or int(m.map_height) != _cached_h:
+		_build_map_texture(m)
+	queue_redraw()
+
+func _build_map_texture(m) -> void:
+	var w: int = int(m.map_width)
+	var h: int = int(m.map_height)
+	var img := Image.create(w, h, false, Image.FORMAT_RGB8)
+	if "biome_grid" in m and "grid" in m:
+		for y in range(h):
+			for x in range(w):
+				var col: Color = Color(0.16, 0.18, 0.15)
+				if y < (m.grid as Array).size() and x < (m.grid[y] as Array).size():
+					var is_wall: bool = int(m.grid[y][x]) != 0
+					if is_wall:
+						col = Color(0.12, 0.14, 0.12)
+					else:
+						var biome: String = "meadow"
+						if y < (m.biome_grid as Array).size() and x < (m.biome_grid[y] as Array).size():
+							biome = str(m.biome_grid[y][x])
+						col = BIOME_COLORS.get(biome, Color(0.24, 0.32, 0.22))
+				img.set_pixel(x, y, col)
+	_map_tex = ImageTexture.create_from_image(img)
+	_cached_map_id = int(m.get_instance_id())
+	_cached_seed = int(m.map_seed) if "map_seed" in m else 0
+	_cached_w = w
+	_cached_h = h
+
+func _to_mini(world_pos: Vector2, m) -> Vector2:
+	var ww: float = float(maxi(1, int(m.map_width) * int(m.tile_size)))
+	var wh: float = float(maxi(1, int(m.map_height) * int(m.tile_size)))
+	return Vector2(clampf(world_pos.x / ww, 0.0, 1.0) * size.x, clampf(world_pos.y / wh, 0.0, 1.0) * size.y)
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.10, 0.14, 0.12, 1.0))
+	if main == null or main.map == null or not is_instance_valid(main.map):
+		return
+	var m = main.map
+	if _map_tex == null:
+		_build_map_texture(m)
+	if _map_tex != null:
+		draw_texture_rect(_map_tex, Rect2(Vector2.ZERO, size), false, Color(1.0, 1.0, 1.0, 0.92))
+	# Лёгкое затемнение по краям для читаемости маркеров.
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.09, 0.07, 0.12))
+
+	# Маршрут похода.
+	var route_pts: PackedVector2Array = PackedVector2Array()
+	if "route_world" in m and (m.route_world as PackedVector2Array).size() >= 2:
+		for p: Vector2 in m.route_world:
+			route_pts.append(_to_mini(p, m))
+	else:
+		var s_world: Vector2 = m.grid_to_world(m.start_cell) + Vector2(m.tile_size * 0.5, m.tile_size * 0.5)
+		var f_world: Vector2 = m.grid_to_world(m.finish_cell) + Vector2(m.tile_size * 0.5, m.tile_size * 0.5)
+		route_pts.append(_to_mini(s_world, m))
+		route_pts.append(_to_mini(f_world, m))
+	if route_pts.size() >= 2:
+		draw_polyline(route_pts, Color(0.16, 0.11, 0.06, 0.8), 4.0, true)
+		draw_polyline(route_pts, Color(0.72, 0.61, 0.41, 0.95), 2.2, true)
+
+	# Деревни — красные треугольники (разграбленные — серые).
+	for v: Variant in main.get_villages():
+		if not is_instance_valid(v) or not (v is Node2D):
+			continue
+		var vp: Vector2 = _to_mini((v as Node2D).global_position, m)
+		var col := Color(0.80, 0.27, 0.20)
+		if "state" in v and int(v.state) >= 5:
+			col = Color(0.45, 0.42, 0.36)
+		_draw_triangle(vp, 5.0, col)
+	# Логова — светло-коричневые квадраты.
+	for l: Variant in main.lairs:
+		if not is_instance_valid(l) or not ("alive" in l) or not bool(l.alive) or not (l is Node2D):
+			continue
+		var lp: Vector2 = _to_mini((l as Node2D).global_position, m)
+		draw_rect(Rect2(lp.x - 3.0, lp.y - 3.0, 6.0, 6.0), Color(0.12, 0.08, 0.05))
+		draw_rect(Rect2(lp.x - 2.2, lp.y - 2.2, 4.4, 4.4), Color(0.74, 0.62, 0.43))
+	# Гоблины — зелёные точки; выбранный обведён золотом.
+	var selected = main.selected_goblin if "selected_goblin" in main else null
+	for g: Variant in main.get_goblins():
+		if not is_instance_valid(g) or not (g is Node2D):
+			continue
+		var gp: Vector2 = _to_mini((g as Node2D).global_position, m)
+		if g == selected:
+			draw_circle(gp, 4.6, Color(0.95, 0.82, 0.40))
+			draw_circle(gp, 2.8, Color(0.48, 0.73, 0.29))
+		else:
+			draw_circle(gp, 2.6, Color(0.10, 0.08, 0.04, 0.8))
+			draw_circle(gp, 1.8, Color(0.55, 0.81, 0.34))
+	# Король — тёмный круг с золотой окантовкой и короной-треугольником.
+	if main.king != null and is_instance_valid(main.king):
+		var kp: Vector2 = _to_mini(main.king.global_position, m)
+		draw_circle(kp, 7.5, Color(0.12, 0.08, 0.04))
+		draw_arc(kp, 7.5, 0.0, TAU, 20, Color(0.95, 0.78, 0.34), 2.0)
+		draw_colored_polygon(PackedVector2Array([kp + Vector2(-4.2, 1.8), kp + Vector2(-3.6, -2.4), kp + Vector2(-1.4, -0.4), kp + Vector2(0.0, -3.6), kp + Vector2(1.4, -0.4), kp + Vector2(3.6, -2.4), kp + Vector2(4.2, 1.8)]), Color(0.96, 0.80, 0.36))
+
+func _draw_triangle(center: Vector2, r: float, color: Color) -> void:
+	var pts := PackedVector2Array([center + Vector2(0.0, -r), center + Vector2(r, r * 0.85), center + Vector2(-r, r * 0.85)])
+	draw_colored_polygon(pts, Color(0.12, 0.08, 0.05))
+	var inner := PackedVector2Array([center + Vector2(0.0, -r + 1.5), center + Vector2(r - 1.5, r * 0.85 - 1.2), center + Vector2(-r + 1.5, r * 0.85 - 1.2)])
+	draw_colored_polygon(inner, color)

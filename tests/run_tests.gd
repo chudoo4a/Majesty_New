@@ -2511,6 +2511,11 @@ func _test_architecture_modules() -> void:
 	_assert(m_hud.goblin_info_label != null and m_hud.status_label != null, "hud: GameHud builds inspector and status panels")
 	_assert(m_hud.revive_panel != null and m_hud.upgrades_panel != null, "hud: GameHud builds revive and upgrades panels")
 	_assert(m_hud.lair_mode_label != null and m_hud.lair_mode_label.text.begins_with("Логова"), "hud: GameHud builds lair controls")
+	_assert(m_hud.hud._minimap != null and m_hud.hud._campaign_route != null, "hud B: minimap and campaign route controls built")
+	_assert(m_hud.hud._gold_label != null and m_hud.hud._anger_bar != null and m_hud.hud._insp_hp_bar != null, "hud B: top bar, anger bar and inspector bars built")
+	_assert(m_hud.hud._squad_count_labels.size() == 6 and m_hud.hud._action_cd_labels.size() == 6, "hud B: six squad tiles and six action buttons built")
+	_assert(m_hud.hud._action_icon_atlases.size() == 6, "hud B: action icons use 8-frame animation strips")
+	_assert(m_hud.hud._event_labels.size() == 3, "hud B: events parchment has three lines")
 	_assert(m_hud.hud._ru_action("carry") == "Идёт к носилкам", "hud: Russian action labels")
 	_assert(m_hud.hud._ru_reason("villager_interrupt") == "жители помешали", "hud: Russian reason labels")
 	m_hud.human_anger = 75
@@ -2743,7 +2748,7 @@ func _test_sprite_storage_layout() -> void:
 		_assert(ResourceLoader.exists(SpriteStorage.sheet_path(cid)), "storage path matches manifest: " + cid)
 
 func _test_all_scripts_load() -> void:
-	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd", "game_input.gd", "goblin_brain.gd", "goblin_progression.gd", "goblin_combat_planner.gd", "meat_drops.gd"]:
+	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd", "game_input.gd", "goblin_brain.gd", "goblin_progression.gd", "goblin_combat_planner.gd", "meat_drops.gd", "hud_bar.gd", "hud_route.gd", "hud_minimap.gd"]:
 		var sc: Variant = load("res://scripts/" + f)
 		_assert(sc != null, "script loads: " + f)
 
@@ -3082,3 +3087,12 @@ func _test_ui_assets_layout() -> void:
 		_assert(bool(bg.get("path", "") != "") and FileAccess.file_exists(bp), "ui assets: background plate exists: " + bg_name)
 	var concepts: Dictionary = parsed.get("concepts", {})
 	_assert(concepts.size() == 8 and concepts.has("menu_variant_a.png") and concepts.has("ingame_variant_b.png"), "ui assets: all 8 source concepts mapped")
+	var skin_manifest_path := "res://assets/ui/skin/skin_manifest.json"
+	_assert(FileAccess.file_exists(skin_manifest_path), "ui skin B: manifest exists")
+	var skin_parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(skin_manifest_path))
+	_assert(skin_parsed is Dictionary and (skin_parsed as Dictionary).get("skin_name", "") == "ingame_variant_b", "ui skin B: manifest references ingame_variant_b")
+	if skin_parsed is Dictionary:
+		var sp: Dictionary = skin_parsed
+		for f: String in ["panel.png", "button.png", "button_hover.png", "button_pressed.png", "button_disabled.png", "bar_bg.png", "bar_green.png", "bar_gold.png", "bar_anger.png", "parchment.png", "portrait_king.png", "res_coin.png", "units/unit_peon.png", "units/unit_drummer.png"]:
+			_assert(FileAccess.file_exists("res://assets/ui/skin/" + f), "ui skin B: file exists: " + f)
+		_assert((sp.get("buttons", {}) as Dictionary).size() == 4 and (sp.get("units", {}) as Dictionary).size() == 6, "ui skin B: button states and six unit portraits in manifest")
