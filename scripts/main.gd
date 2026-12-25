@@ -594,6 +594,18 @@ func _spawn_initial_enemies() -> void:
 	_spawn_biome_inhabitants()
 	_spawn_biome_resources()
 
+func _poi_footprint_clear(pos: Vector2) -> bool:
+	# Текстура логова — 88×88 (Rect2(-44,-56,88,88)): центр и соседние клетки
+	# под спрайтом должны быть проходимыми, чтобы логово не «наезжало» на горы.
+	if map == null:
+		return true
+	var c: Vector2i = map.world_to_grid(pos)
+	for dy in range(-2, 2):
+		for dx in range(-1, 2):
+			if not map.is_walkable(Vector2i(c.x + dx, c.y + dy)):
+				return false
+	return true
+
 func _find_poi_spot(t: float, index: int = 0) -> Vector2:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = map.map_seed + int(t * 1000) + index * 131
@@ -603,21 +615,23 @@ func _find_poi_spot(t: float, index: int = 0) -> Vector2:
 	var route_dir: Vector2 = (finish_w - start_w).normalized()
 	var perp: Vector2 = Vector2(-route_dir.y, route_dir.x)
 	var side: float = 1.0 if (index % 2 == 0) else -1.0
-	for attempt in range(140):
+	for attempt in range(180):
 		var base: Vector2 = map.grid_to_world(map.start_cell).lerp(map.grid_to_world(map.finish_cell), t)
 		var off: Vector2
-		if attempt < 90:
+		if attempt < 120:
 			# Вбок от маршрута: логова стоят по обе стороны, а не все на линии движения короля.
 			off = perp * side * rng.randf_range(220.0 * sc, 440.0 * sc) + route_dir * rng.randf_range(-140.0 * sc, 140.0 * sc)
 		else:
 			off = Vector2(rng.randf_range(-320.0 * sc, 320.0 * sc), rng.randf_range(-320.0 * sc, 320.0 * sc))
 		var pos: Vector2 = _snap_world_pos(base + off)
+		if not _poi_footprint_clear(pos):
+			continue
 		if pos.distance_to(start_w) < 170 * sc:
 			continue
 		if pos.distance_to(finish_w) < 170 * sc:
 			continue
 		# Не ставим логова слишком близко друг к другу (смягчаем радиус к концу попыток).
-		var min_sep: float = (230.0 if attempt < 100 else 140.0) * sc
+		var min_sep: float = (230.0 if attempt < 120 else 140.0) * sc
 		var too_close := false
 		for l: Variant in lairs:
 			if is_instance_valid(l) and pos.distance_to(l.global_position) < min_sep:
@@ -627,6 +641,28 @@ func _find_poi_spot(t: float, index: int = 0) -> Vector2:
 			continue
 		return pos
 	return Vector2.ZERO
+
+func _poi_clear_pos_near(pos: Vector2, radius_cells: int = 10) -> Vector2:
+	var base: Vector2i = map.world_to_grid(pos)
+	var best := Vector2.ZERO
+	var best_d: float = 1e18
+	for dy in range(-radius_cells, radius_cells + 1):
+		for dx in range(-radius_cells, radius_cells + 1):
+			if absi(dx) + absi(dy) > radius_cells:
+				continue
+			var cell: Vector2i = base + Vector2i(dx, dy)
+			if not map.is_walkable(cell):
+				continue
+			var p: Vector2 = map.grid_to_world(cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+			if not _poi_footprint_clear(p):
+				continue
+			var d: float = pos.distance_squared_to(p)
+			if d < best_d:
+				best_d = d
+				best = p
+	if best_d < 1e17:
+		return best
+	return _snap_world_pos(pos)
 
 func _clear_poi_markers() -> void:
 	for c in get_children():
@@ -2882,6 +2918,8 @@ func _set_poi_spawn_mode(mode: String) -> void:
 
 func _spawn_poi_at(world_pos: Vector2, poi_type: String) -> void:
 	var pos: Vector2 = _snap_world_pos(world_pos)
+	if not _poi_footprint_clear(pos):
+		pos = _poi_clear_pos_near(pos, 10)
 	_place_poi(poi_type, pos)
 
 func _snap_world_pos(world_pos: Vector2) -> Vector2:

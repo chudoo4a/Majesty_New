@@ -44,7 +44,8 @@
         "flee",
         "rest"
       ],
-      "source": "procedural"
+      "source": "ai",
+      "style": "AI-generated cartoon (GoblinKing P2 concept)"
     },
     "enemy_brute": {
       "category": "enemies",
@@ -76,7 +77,8 @@
         "flee",
         "rest"
       ],
-      "source": "procedural"
+      "source": "ai",
+      "style": "AI-generated cartoon (GoblinKing P2 concept)"
     },
     "enemy_forest_spider": {
       "category": "enemies",
@@ -108,7 +110,8 @@
         "flee",
         "rest"
       ],
-      "source": "procedural"
+      "source": "ai",
+      "style": "AI-generated cartoon (GoblinKing P2 concept)"
     },
     "enemy_rat": {
       "category": "enemies",
@@ -140,7 +143,8 @@
         "flee",
         "rest"
       ],
-      "source": "procedural"
+      "source": "ai",
+      "style": "AI-generated cartoon (GoblinKing P2 concept)"
     },
     "enemy_road_raider": {
       "category": "enemies",
@@ -172,7 +176,8 @@
         "flee",
         "rest"
       ],
-      "source": "procedural"
+      "source": "ai",
+      "style": "AI-generated cartoon (GoblinKing P2 concept)"
     },
     "enemy_wild_boar": {
       "category": "enemies",
@@ -204,7 +209,8 @@
         "flee",
         "rest"
       ],
-      "source": "procedural"
+      "source": "ai",
+      "style": "AI-generated cartoon (GoblinKing P2 concept)"
     },
     "goblin_archer": {
       "category": "goblins",

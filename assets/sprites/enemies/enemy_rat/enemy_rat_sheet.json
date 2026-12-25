@@ -1,7 +1,7 @@
 {
   "name": "enemy_rat",
   "category": "enemies",
-  "style": "procedural pixel art (consistent project style)",
+  "style": "AI-generated cartoon (GoblinKing P2 concept)",
   "cell": [
     64,
     64
@@ -32,5 +32,7 @@
     0.89
   ],
   "transparent": true,
-  "order": "row-major, column = facing, row = action"
+  "order": "row-major, column = facing, row = action",
+  "source": "art/concepts/GoblinKing/P2/giant_rat.png",
+  "notes": "Single-view concept cutout repeated across cells; right column is mirrored. Replace with generated animation frames later if needed."
 }

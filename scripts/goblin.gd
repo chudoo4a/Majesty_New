@@ -4027,14 +4027,14 @@ func _draw() -> void:
 	if state == State.CARRYING:
 		draw_arc(Vector2(0, -16 + bob), 4, 0, TAU, 12, Color(0.3, 1.0, 0.4, 0.7), 1.0)
 
-	# hp bar
+	# hp bar (над фигуркой: новые AI-спрайты выше, чем старые пеоны)
 	var hp_ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
-	draw_rect(Rect2(-7, -20 + bob, 14, 2), Color(0.1,0.1,0.1,0.6))
-	draw_rect(Rect2(-7, -20 + bob, 14 * hp_ratio, 2), Color(0.4,0.9,0.3,0.9))
+	draw_rect(Rect2(-7, -30 + bob, 14, 2), Color(0.1,0.1,0.1,0.6))
+	draw_rect(Rect2(-7, -30 + bob, 14 * hp_ratio, 2), Color(0.4,0.9,0.3,0.9))
 	# carry motivation bar
 	var mot_ratio := clampf(carry_motivation / 100.0, 0.0, 1.0)
-	draw_rect(Rect2(-7, -23 + bob, 14, 2), Color(0.1,0.1,0.1,0.6))
-	draw_rect(Rect2(-7, -23 + bob, 14 * mot_ratio, 2), Color(0.95,0.75,0.2,0.9))
+	draw_rect(Rect2(-7, -33 + bob, 14, 2), Color(0.1,0.1,0.1,0.6))
+	draw_rect(Rect2(-7, -33 + bob, 14 * mot_ratio, 2), Color(0.95,0.75,0.2,0.9))
 	# stones indicator
 	if stones > 0:
 		draw_circle(Vector2(9, -8 + bob), 3, Color(0.6,0.6,0.62))
@@ -4044,6 +4044,6 @@ func _draw() -> void:
 	# level label
 	var font := ThemeDB.fallback_font
 	if font != null:
-		draw_string(font, Vector2(-10, -26 + bob), "%s lv%d" % [label, level], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.95, 0.5, 0.95))
+		draw_string(font, Vector2(-10, -37 + bob), "%s lv%d" % [label, level], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.95, 0.5, 0.95))
 		if is_leader:
-			draw_string(font, Vector2(-5, -36 + bob), "★", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.82, 0.22, 0.98))
+			draw_string(font, Vector2(-5, -48 + bob), "★", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.82, 0.22, 0.98))

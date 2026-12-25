@@ -100,7 +100,7 @@ func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, 
 	life_substate = "idle_none"
 	_sprite_tex = _load_sprite_texture()
 	if _sprite_tex != null:
-		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_enter_state(_default_idle_state())
 
 func _enemy_sheet_id() -> String:

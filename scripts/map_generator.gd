@@ -102,16 +102,33 @@ func _masked_edges_for(cache_key: String, src_img: Image, ts: int, fade: int) ->
 	var data_r: PackedByteArray = base.duplicate()
 	var data_t: PackedByteArray = base.duplicate()
 	var data_b: PackedByteArray = base.duplicate()
+	var data_tl: PackedByteArray = base.duplicate()
+	var data_tr: PackedByteArray = base.duplicate()
+	var data_bl: PackedByteArray = base.duplicate()
+	var data_br: PackedByteArray = base.duplicate()
 	var lut_l: PackedInt32Array = PackedInt32Array()
 	var lut_r: PackedInt32Array = PackedInt32Array()
 	var lut_t: PackedInt32Array = PackedInt32Array()
 	var lut_b: PackedInt32Array = PackedInt32Array()
+	var fall_l: PackedFloat32Array = PackedFloat32Array()
+	var fall_r: PackedFloat32Array = PackedFloat32Array()
+	var fall_t: PackedFloat32Array = PackedFloat32Array()
+	var fall_b: PackedFloat32Array = PackedFloat32Array()
 	lut_l.resize(ts)
 	lut_r.resize(ts)
 	lut_t.resize(ts)
 	lut_b.resize(ts)
+	fall_l.resize(ts)
+	fall_r.resize(ts)
+	fall_t.resize(ts)
+	fall_b.resize(ts)
 	for d in range(ts):
+		var fall: float = _tile_edge_alpha(d, fade, 1.0)
 		var a: int = int(round(255.0 * _tile_edge_alpha(d, fade, TILE_BLEND_STRENGTH)))
+		fall_l[d] = fall
+		fall_r[ts - 1 - d] = fall
+		fall_t[d] = fall
+		fall_b[ts - 1 - d] = fall
 		lut_l[d] = a
 		lut_r[ts - 1 - d] = a
 		lut_t[d] = a
@@ -121,6 +138,8 @@ func _masked_edges_for(cache_key: String, src_img: Image, ts: int, fade: int) ->
 		var row_base: int = y * w * 4
 		var at: int = lut_t[dy]
 		var ab: int = lut_b[dy]
+		var ft: float = fall_t[dy]
+		var fb: float = fall_b[dy]
 		for x in range(w):
 			var dx: int = x % ts
 			var idx: int = row_base + x * 4 + 3
@@ -128,11 +147,21 @@ func _masked_edges_for(cache_key: String, src_img: Image, ts: int, fade: int) ->
 			data_r[idx] = lut_r[dx]
 			data_t[idx] = at
 			data_b[idx] = ab
+			var fl: float = fall_l[dx]
+			var fr: float = fall_r[dx]
+			data_tl[idx] = int(round(255.0 * TILE_BLEND_STRENGTH * fl * ft))
+			data_tr[idx] = int(round(255.0 * TILE_BLEND_STRENGTH * fr * ft))
+			data_bl[idx] = int(round(255.0 * TILE_BLEND_STRENGTH * fl * fb))
+			data_br[idx] = int(round(255.0 * TILE_BLEND_STRENGTH * fr * fb))
 	var out: Array = [
 		Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data_l),
 		Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data_r),
 		Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data_t),
 		Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data_b),
+		Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data_tl),
+		Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data_tr),
+		Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data_bl),
+		Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data_br),
 	]
 	_masked_edge_cache[ck] = out
 	return out
@@ -464,11 +493,6 @@ func _build_map_texture() -> void:
 	# Kэшируем оба mixed-варианта (v1/v2) каждого биома и скал.
 	var pairs: Dictionary = {}
 	var rock_pair: Array = [_tex_as_image(ROCK_TEX_V1), _tex_as_image(ROCK_TEX_V2)]
-	var rimg0: Image = rock_pair[0]
-	var overlay: Image = null
-	if rimg0 != null and ts >= 4:
-		overlay = Image.create_empty(ts, 4, false, Image.FORMAT_RGBA8)
-		overlay.fill(Color(0.82, 0.78, 0.70, 0.16))
 	for biome_k: Variant in BIOME_TEX_V1.keys():
 		var b1: Image = _tex_as_image(BIOME_TEX_V1[biome_k])
 		var b2: Image = _tex_as_image(BIOME_TEX_V2[biome_k])
@@ -491,8 +515,6 @@ func _build_map_texture() -> void:
 					var rtw: int = rimg.get_width()
 					var rth: int = rimg.get_height()
 					img.blit_rect(rimg, Rect2i(gx % rtw, gy % rth, ts, ts), dst)
-					if overlay != null:
-						img.blend_rect(overlay, Rect2i(0, 0, ts, 4), dst)
 					surf_keys[ci] = "rock:%d" % rv
 					surf_imgs[ci] = rimg
 				else:
@@ -517,16 +539,18 @@ func _build_map_texture() -> void:
 					img.fill_rect(Rect2i(gx, gy, ts, ts), c)
 					surf_keys[ci] = "flat:%s" % biome
 					surf_imgs[ci] = null
-	# Второй проход: альфа-смешивание соседних тайлов на границах разных поверхностей.
+	# Второй проход: альфа-смешивание соседних НАЗЕМНЫХ тайлов (биомы/варианты).
+	# Скалы и стены не смешиваются с землёй: их текстура не заходит на проходимые
+	# клетки и наоборот, поэтому граница гор остаётся чёткой.
 	if fade > 0:
 		var nbr_dx: Array[int] = [-1, 1, 0, 0]
 		var nbr_dy: Array[int] = [0, 0, -1, 1]
+		var corner_dx: Array[int] = [-1, 1, -1, 1]
+		var corner_dy: Array[int] = [-1, -1, 1, 1]
 		for y in range(map_height):
 			for x in range(map_width):
 				var ci: int = y * map_width + x
 				var own_key: String = surf_keys[ci]
-				# Скалы/стены не размываем: соседние тайлы (в т.ч. скалы) мягко
-				# вписываются только в поверхность земли, без «рамок» вокруг клеток.
 				if surf_imgs[ci] == null or own_key.begins_with("rock") or own_key.begins_with("flat"):
 					continue
 				var gx: int = x * ts
@@ -539,13 +563,31 @@ func _build_map_texture() -> void:
 						continue
 					var ni: int = ny * map_width + nx
 					var nkey: String = surf_keys[ni]
-					if nkey == own_key:
+					if nkey == own_key or nkey.begins_with("rock") or nkey.begins_with("flat"):
 						continue
 					var nimg: Image = surf_imgs[ni] as Image
 					if nimg == null:
 						continue
 					var masked_all: Array = _masked_edges_for(nkey, nimg, ts, fade)
 					var masked: Image = masked_all[d] as Image
+					var ntw: int = nimg.get_width()
+					var nth: int = nimg.get_height()
+					img.blend_rect(masked, Rect2i(gx % ntw, gy % nth, ts, ts), dst)
+				# Диагональные соседи — мягкие углы переходов (маски 4..7).
+				for d in range(4):
+					var nx: int = x + corner_dx[d]
+					var ny: int = y + corner_dy[d]
+					if nx < 0 or ny < 0 or nx >= map_width or ny >= map_height:
+						continue
+					var ni: int = ny * map_width + nx
+					var nkey: String = surf_keys[ni]
+					if nkey == own_key or nkey.begins_with("rock") or nkey.begins_with("flat"):
+						continue
+					var nimg: Image = surf_imgs[ni] as Image
+					if nimg == null:
+						continue
+					var masked_all: Array = _masked_edges_for(nkey, nimg, ts, fade)
+					var masked: Image = masked_all[4 + d] as Image
 					var ntw: int = nimg.get_width()
 					var nth: int = nimg.get_height()
 					img.blend_rect(masked, Rect2i(gx % ntw, gy % nth, ts, ts), dst)

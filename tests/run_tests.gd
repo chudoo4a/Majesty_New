@@ -132,6 +132,7 @@ func _init() -> void:
 	_test_goblin_warrior_ai_assets()
 	_test_goblin_peon_ai_assets()
 	_test_goblin_gatherer_and_carrier_ai_assets()
+	_test_enemy_king_textures()
 	_test_surface_tile_blending()
 	_test_map_and_blind_tools()
 	_test_p0_balance_and_talents()
@@ -523,6 +524,15 @@ func _test_goblin_gatherer_and_carrier_ai_assets() -> void:
 	c.free()
 
 
+func _test_enemy_king_textures() -> void:
+	var ids: Array = ["enemy_rat", "enemy_archer", "enemy_brute", "enemy_wild_boar", "enemy_forest_spider", "enemy_road_raider"]
+	for cid: String in ids:
+		var meta_txt: String = FileAccess.get_file_as_string(SpriteStorage.meta_path(cid))
+		var meta: Variant = JSON.parse_string(meta_txt)
+		var src: String = str(meta.get("source", "")) if meta is Dictionary else ""
+		_assert(src.begins_with("art/concepts/GoblinKing/P2/"), "enemy P2 texture wired into sheet metadata: " + cid)
+
+
 func _test_surface_tile_blending() -> void:
 	var M = load("res://scripts/map_generator.gd")
 	_assert(M._tile_blend_fade(32) == 14, "surface blend: fade width for 32px tiles is 14px")
@@ -536,12 +546,14 @@ func _test_surface_tile_blending() -> void:
 	m.map_seed = 123
 	var timg: Image = m._tex_as_image(M.BIOME_TEX_V1["meadow"])
 	var masked: Array = m._masked_edges_for("test_surface_blend", timg, 32, 14)
-	_assert(masked.size() == 4, "surface blend: four edge masks built")
+	_assert(masked.size() == 8, "surface blend: four edge + four corner masks built")
 	var ml: Image = masked[0] as Image
 	var mr: Image = masked[1] as Image
+	var mtl: Image = masked[4] as Image
 	_assert(ml.get_size() == Vector2i(256, 256), "surface blend: mask texture size preserved")
 	_assert(ml.get_pixel(0, 0).a > 0.75 and ml.get_pixel(20, 0).a == 0.0, "surface blend: left edge alpha gradient")
 	_assert(mr.get_pixel(255, 0).a > 0.75 and mr.get_pixel(230, 0).a == 0.0, "surface blend: right edge alpha gradient")
+	_assert(mtl.get_pixel(0, 0).a > 0.75 and mtl.get_pixel(20, 20).a == 0.0, "surface blend: top-left corner alpha gradient")
 	m.generate()
 	var t0: int = Time.get_ticks_msec()
 	m._build_map_texture()
