@@ -2,7 +2,6 @@ extends RefCounted
 ## Выбор намерения гоблина: гистерезис, commit-окно needs-действий и бонус policy tree.
 ## Хранит только состояние выбора; оценка кандидатов и исполнение остаются в Goblin.
 
-class_name GoblinBrain
 
 const NEEDS_COMMIT_TIME := 2.5
 const NEEDS_SWITCH_MARGIN := 0.05

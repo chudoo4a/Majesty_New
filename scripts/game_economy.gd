@@ -2,7 +2,6 @@ extends RefCounted
 ## Казна и единые правила движения золота.
 ## Не зависит от сцены: Main хранит экземпляр и делегирует публичное свойство gold.
 
-class_name GameEconomy
 
 var gold: int = 0
 

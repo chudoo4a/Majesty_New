@@ -2,7 +2,6 @@ extends RefCounted
 ## Обработка ввода, камера и полноэкранный режим, вынесенные из main.gd.
 ## Не меняет игровые правила: вызывает публичные методы main и обновляет камеру.
 
-class_name GameInput
 
 const Stimulus = preload("res://scripts/stimulus.gd")
 const Goblin = preload("res://scripts/goblin.gd")

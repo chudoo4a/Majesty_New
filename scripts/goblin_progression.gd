@@ -2,7 +2,6 @@ extends RefCounted
 ## Прогрессия гоблина: склонности, потенциалы классов, выбор становления и ветки.
 ## Чистые функции над данными гоблина; Goblin оставляет прежние методы-обёртки.
 
-class_name GoblinProgression
 
 static func aptitude_ratio(aptitude: Dictionary, kinds: Array, kind: String) -> float:
 	var total: float = 0.0

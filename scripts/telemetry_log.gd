@@ -2,7 +2,6 @@ extends RefCounted
 ## Хранилище журналов телеметрии с ограничением размера.
 ## Хранит решения и мировые события, считает полные счётчики для флагов обрезки.
 
-class_name TelemetryLog
 
 const DEFAULT_DECISION_MAX := 2000
 const DEFAULT_WORLD_EVENT_MAX := 1000

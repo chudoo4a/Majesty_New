@@ -2,7 +2,6 @@ extends RefCounted
 ## Правила кампании: цена оживления, перенос лидеров и лимит лидеров.
 ## Чистые функции без зависимости от сцены — main.gd только оркестрирует.
 
-class_name Campaign
 
 const LEADER_NONE := ""
 const LEADER_ACTIVE := "leader"

@@ -2527,6 +2527,34 @@ func _test_architecture_modules() -> void:
 	_assert(ProgScript.drummer_aura_bonus(5, 5, 100.0, 0.001, 0.30) == 0.1, "progression: drummer aura bonus from support")
 	_assert(ProgScript.drummer_aura_bonus(0, 5, 100.0, 0.001, 0.30) == 0.0, "progression: aura bonus only for drummer")
 
+	# --- GoblinCombatPlanner: сила, пороги и выбор цели ---
+	var CP = load("res://scripts/goblin_combat_planner.gd")
+	_assert(absf(CP.calc_required_attack_ratio(0.0, false) - 1.0) < 0.001, "combat planner: base required ratio")
+	_assert(absf(CP.calc_required_attack_ratio(1.0, false) - 0.75) < 0.001, "combat planner: bounty lowers required ratio")
+	_assert(absf(CP.calc_required_attack_ratio(0.0, true) - 0.60) < 0.001, "combat planner: defend king lowers ratio")
+	_assert(absf(CP.calc_attack_ratio(10.0, 4.0) - 2.5) < 0.001, "combat planner: attack ratio divides by enemy power")
+	var cp_stub = StubWorld.new()
+	var cp_g = G.new()
+	cp_g.alive = true
+	cp_g.goblin_type = G.GoblinType.WARRIOR
+	cp_g._apply_type_base_stats()
+	cp_g._recalc_stats()
+	cp_g.world = cp_stub
+	cp_g.global_position = Vector2.ZERO
+	var cp_enemy = DummyTarget.new()
+	cp_enemy.global_position = Vector2(50, 0)
+	cp_enemy.hp = 8
+	cp_enemy.max_hp = 8
+	cp_stub.enemies_list = [cp_enemy]
+	cp_stub.goblins_list = [cp_g]
+	_assert(absf(CP.power(cp_g, cp_g, cp_enemy) - cp_g._power(cp_g, cp_enemy)) < 0.001, "combat planner: power matches goblin wrapper")
+	var cp_plan: Dictionary = cp_g._best_attack_plan(false)
+	_assert(cp_plan.get("target", null) == cp_enemy and not cp_plan.get("rejected", false), "combat planner: selects nearby weak enemy")
+	_assert(cp_g.calc_power_from_stats(5, 0.81, 28, 1, 20.0, 3, 20.0) == CP.calc_power_from_stats(5, 0.81, 28, 1, 20.0, 3, 20.0), "combat planner: static power wrapper matches module")
+	cp_enemy.free()
+	cp_g.free()
+	cp_stub.free()
+
 
 func _test_lair_defense_and_damage() -> void:
 	var L = load("res://scripts/lair.gd")
@@ -2601,7 +2629,7 @@ func _test_sprite_storage_layout() -> void:
 		_assert(ResourceLoader.exists(SpriteStorage.sheet_path(cid)), "storage path matches manifest: " + cid)
 
 func _test_all_scripts_load() -> void:
-	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd", "game_input.gd", "goblin_brain.gd", "goblin_progression.gd"]:
+	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd", "game_input.gd", "goblin_brain.gd", "goblin_progression.gd", "goblin_combat_planner.gd"]:
 		var sc: Variant = load("res://scripts/" + f)
 		_assert(sc != null, "script loads: " + f)
 

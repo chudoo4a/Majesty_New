@@ -2,7 +2,6 @@ extends CanvasLayer
 ## HUD и панели интерфейса, вынесенные из main.gd.
 ## Создаёт узлы UI и читает состояние мира через ссылку main (без изменения логики игры).
 
-class_name GameHud
 
 const Stimulus = preload("res://scripts/stimulus.gd")
 const Goblin = preload("res://scripts/goblin.gd")
