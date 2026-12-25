@@ -22,6 +22,7 @@ const GameEconomyScript = preload("res://scripts/game_economy.gd")
 const TelemetryLogScript = preload("res://scripts/telemetry_log.gd")
 const CampaignScript = preload("res://scripts/campaign.gd")
 const GameHudScript = preload("res://scripts/game_hud.gd")
+const GameInputScript = preload("res://scripts/game_input.gd")
 
 @export var map_width: int = 112
 @export var map_height: int = 84
@@ -30,7 +31,9 @@ const GameHudScript = preload("res://scripts/game_hud.gd")
 
 var map: MapGenerator
 var king: KingStretcher
-var camera: Camera2D
+var camera: Camera2D:
+	get: return input_controller.camera if input_controller != null else null
+var input_controller: GameInput = null
 var hud: GameHud = null
 var info_label: Label:
 	get: return hud.info_label if hud != null else null
@@ -565,9 +568,8 @@ func _ready() -> void:
 		_init_live_session()
 
 func _setup_camera() -> void:
-	camera = Camera2D.new()
-	camera.name = "Camera"
-	add_child(camera)
+	input_controller = GameInputScript.new()
+	input_controller.setup(self)
 
 func _setup_map() -> void:
 	map = MapGenerator.new()
@@ -1460,115 +1462,23 @@ func _count_enemies() -> Array:
 	return [r, a, b, bo, sp, rr]
 
 func _center_camera_on_king() -> void:
-	if king:
-		camera.global_position = king.global_position
-		# Карта рисуется одной статичной текстурой и следует за камерой сама — queue_redraw не нужен.
+	if input_controller != null:
+		input_controller.center_on_king()
 
 func _is_fullscreen() -> bool:
-	var mode: int = DisplayServer.window_get_mode()
-	return mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
-
+	return input_controller != null and input_controller.is_fullscreen()
 
 func _set_fullscreen(enabled: bool) -> void:
-	if enabled:
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
-		_show_note("Полноэкранный режим (Esc — выйти)")
-	else:
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-		_show_note("Оконный режим (Esc)")
-
+	if input_controller != null:
+		input_controller.set_fullscreen(enabled)
 
 func _exit_fullscreen() -> void:
-	if _is_fullscreen():
-		_set_fullscreen(false)
-
+	if input_controller != null:
+		input_controller.exit_fullscreen()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("set_target"):
-		if phase == GamePhase.PLAYING:
-			_set_target_at(get_global_mouse_position())
-
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.pressed:
-			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-				camera.zoom = (camera.zoom * 1.1).clamp(Vector2(0.4, 0.4), Vector2(3, 3))
-			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-				camera.zoom = (camera.zoom / 1.1).clamp(Vector2(0.4, 0.4), Vector2(3, 3))
-			elif mb.button_index == MOUSE_BUTTON_LEFT and mb.double_click:
-				var world_pos: Vector2 = get_global_mouse_position()
-				if phase == GamePhase.PLAYING and king != null and world_pos.distance_to(king.global_position) < 40.0:
-					_king_rally_boost()
-			elif mb.button_index == MOUSE_BUTTON_LEFT and not mb.double_click:
-				var world_pos: Vector2 = get_global_mouse_position()
-				var gob_clicked := _try_select_goblin(world_pos)
-				if phase != GamePhase.PLAYING:
-					return
-				if poi_spawn_mode != "":
-					_spawn_poi_at(world_pos, poi_spawn_mode)
-					_set_poi_spawn_mode("")
-				elif not gob_clicked:
-					var marker := _find_reward_marker_near_point(world_pos, 24.0)
-					if marker != null:
-						if mb.ctrl_pressed:
-							_cancel_reward_marker(marker)
-						else:
-							_boost_reward_marker(marker)
-
-	if event is InputEventKey and event.pressed and not event.echo:
-		var key := event as InputEventKey
-		match key.physical_keycode:
-			KEY_R: _regenerate()
-			KEY_SPACE:
-				_toggle_debug_draw()
-			KEY_F3:
-				_toggle_debug_draw()
-			KEY_C:
-				if phase == GamePhase.PLAYING: king.attach_carrier()
-			KEY_X:
-				if phase == GamePhase.PLAYING: king.detach_carrier()
-			KEY_G:
-				if phase == GamePhase.PLAYING: _place_stimulus_at(get_global_mouse_position(), Stimulus.StimulusType.GOLD)
-			KEY_H:
-				if phase == GamePhase.PLAYING: _place_stimulus_at(get_global_mouse_position(), Stimulus.StimulusType.FOOD)
-			KEY_B:
-				if phase == GamePhase.PLAYING: _place_stimulus_at(get_global_mouse_position(), Stimulus.StimulusType.DRUM)
-			KEY_V:
-				if phase == GamePhase.PLAYING: _place_stimulus_at(get_global_mouse_position(), Stimulus.StimulusType.WHIP)
-			KEY_1:
-				if phase == GamePhase.PLAYING: _try_spawn_goblin_paid(Goblin.GoblinType.PEON)
-			KEY_2:
-				if phase == GamePhase.PLAYING: _try_spawn_goblin_paid(Goblin.GoblinType.WARRIOR)
-			KEY_3:
-				if phase == GamePhase.PLAYING: _try_spawn_goblin_paid(Goblin.GoblinType.ARCHER)
-			KEY_4:
-				if phase == GamePhase.PLAYING: _try_spawn_goblin_paid(Goblin.GoblinType.DRUMMER)
-			KEY_7:
-				if phase == GamePhase.PLAYING: _spawn_enemy(Enemy.EnemyType.RAT, _mouse_world_snapped())
-			KEY_8:
-				if phase == GamePhase.PLAYING: _spawn_enemy(Enemy.EnemyType.ARCHER, _mouse_world_snapped())
-			KEY_9:
-				if phase == GamePhase.PLAYING: _spawn_enemy(Enemy.EnemyType.BRUTE, _mouse_world_snapped())
-			KEY_T:
-				if phase == GamePhase.PLAYING: _place_attack_bounty_at(get_global_mouse_position())
-			KEY_E:
-				if phase == GamePhase.PLAYING: _place_explore_reward_at(get_global_mouse_position())
-			KEY_U:
-				if phase != GamePhase.PLAYING:
-					_show_note("Игра окончена (R - рестарт)")
-					return
-				upgrades_open = not upgrades_open
-				if upgrades_panel != null:
-					upgrades_panel.visible = upgrades_open
-				_refresh_upgrades_ui()
-			KEY_Z:
-				_toggle_revive_panel()
-			KEY_L:
-				_toggle_selected_leader()
-			KEY_ESCAPE:
-				_exit_fullscreen()
-			KEY_F11:
-				_set_fullscreen(not _is_fullscreen())
+	if input_controller != null:
+		input_controller.handle_unhandled_input(event)
 
 func _toggle_debug_draw() -> void:
 	debug_draw = not debug_draw
@@ -1584,14 +1494,9 @@ func _toggle_debug_draw() -> void:
 	_show_note("Дебаг-режим: " + ("ВКЛ (радиусы/агро/атака/баф)" if debug_draw else "ВЫКЛ"))
 
 func _mouse_world_snapped() -> Vector2:
-	var world_pos: Vector2 = get_global_mouse_position()
-	var cell: Vector2i = map.world_to_grid(world_pos)
-	if map.is_walkable(cell):
-		return world_pos
-	var tc: Vector2i = map.find_nearest_walkable(cell)
-	if tc == Vector2i(-1,-1):
-		return king.global_position
-	return map.grid_to_world(tc) + Vector2(tile_size/2.0, tile_size/2.0)
+	if input_controller != null:
+		return input_controller.mouse_world_snapped()
+	return Vector2.ZERO
 
 func _set_target_at(world_pos: Vector2) -> void:
 	var cell: Vector2i = map.world_to_grid(world_pos)
@@ -2347,14 +2252,8 @@ func is_sim_active() -> bool:
 	return phase == GamePhase.PLAYING
 
 func _handle_camera_pan(delta: float) -> void:
-	var speed: float = 600.0 / camera.zoom.x
-	var dir: Vector2 = Vector2.ZERO
-	if Input.is_key_pressed(KEY_W) or Input.is_action_pressed("ui_up"): dir.y -= 1
-	if Input.is_key_pressed(KEY_S) or Input.is_action_pressed("ui_down"): dir.y += 1
-	if Input.is_key_pressed(KEY_A) or Input.is_action_pressed("ui_left"): dir.x -= 1
-	if Input.is_key_pressed(KEY_D) or Input.is_action_pressed("ui_right"): dir.x += 1
-	if dir != Vector2.ZERO:
-		camera.global_position += dir.normalized() * speed * delta
+	if input_controller != null:
+		input_controller.handle_camera_pan(delta)
 
 # --- API for goblins/enemies ---
 func get_stimuli(kind: String) -> Array:

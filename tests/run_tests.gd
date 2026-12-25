@@ -2437,6 +2437,33 @@ func _test_architecture_modules() -> void:
 	_assert(m_hud.lair_mode_label.text.begins_with("Спавн логова"), "hud: lair spawn mode label resets")
 	m_hud.free()
 
+	# --- GameInput: камера, колесо зума и центр на короле ---
+	var m_in = MainScript.new()
+	m_in._setup_camera()
+	_assert(m_in.camera != null and m_in.input_controller != null, "input: GameInput creates camera")
+	var zoom_before: Vector2 = m_in.camera.zoom
+	var wheel_ev := InputEventMouseButton.new()
+	wheel_ev.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel_ev.pressed = true
+	m_in._unhandled_input(wheel_ev)
+	_assert(m_in.camera.zoom.x > zoom_before.x, "input: mouse wheel zoom delegated to GameInput")
+	var wheel_down := InputEventMouseButton.new()
+	wheel_down.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel_down.pressed = true
+	var zoom_after_up: Vector2 = m_in.camera.zoom
+	m_in._unhandled_input(wheel_down)
+	_assert(m_in.camera.zoom.x < zoom_after_up.x, "input: mouse wheel down zooms out")
+	m_in._handle_camera_pan(0.0)
+	_assert(m_in.camera.zoom.x > 0.0, "input: camera pan handler works")
+	var KS = load("res://scripts/king_stretcher.gd")
+	var k_in = KS.new()
+	k_in.global_position = Vector2(123, 456)
+	m_in.king = k_in
+	m_in._center_camera_on_king()
+	_assert(m_in.camera.global_position.is_equal_approx(Vector2(123, 456)), "input: camera centers on king via GameInput")
+	k_in.free()
+	m_in.free()
+
 
 func _test_lair_defense_and_damage() -> void:
 	var L = load("res://scripts/lair.gd")
@@ -2511,7 +2538,7 @@ func _test_sprite_storage_layout() -> void:
 		_assert(ResourceLoader.exists(SpriteStorage.sheet_path(cid)), "storage path matches manifest: " + cid)
 
 func _test_all_scripts_load() -> void:
-	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd"]:
+	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd", "game_input.gd"]:
 		var sc: Variant = load("res://scripts/" + f)
 		_assert(sc != null, "script loads: " + f)
 

@@ -1,0 +1,155 @@
+extends RefCounted
+## Обработка ввода, камера и полноэкранный режим, вынесенные из main.gd.
+## Не меняет игровые правила: вызывает публичные методы main и обновляет камеру.
+
+class_name GameInput
+
+const Stimulus = preload("res://scripts/stimulus.gd")
+const Goblin = preload("res://scripts/goblin.gd")
+const Enemy = preload("res://scripts/enemy.gd")
+
+var main = null
+var camera: Camera2D = null
+
+func setup(main_ref) -> void:
+	main = main_ref
+	camera = Camera2D.new()
+	camera.name = "Camera"
+	main.add_child(camera)
+
+func center_on_king() -> void:
+	if main != null and main.king != null and camera != null:
+		camera.global_position = main.king.global_position
+
+func mouse_world_snapped() -> Vector2:
+	if main == null or main.map == null:
+		return Vector2.ZERO
+	var world_pos: Vector2 = main.get_global_mouse_position()
+	var cell: Vector2i = main.map.world_to_grid(world_pos)
+	if main.map.is_walkable(cell):
+		return world_pos
+	var tc: Vector2i = main.map.find_nearest_walkable(cell)
+	if tc == Vector2i(-1, -1):
+		return main.king.global_position if main.king != null else world_pos
+	return main.map.grid_to_world(tc) + Vector2(float(main.tile_size) / 2.0, float(main.tile_size) / 2.0)
+
+func is_fullscreen() -> bool:
+	var mode: int = DisplayServer.window_get_mode()
+	return mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+
+func set_fullscreen(enabled: bool) -> void:
+	if enabled:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		if main != null:
+			main._show_note("Полноэкранный режим (Esc — выйти)")
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		if main != null:
+			main._show_note("Оконный режим (Esc)")
+
+func exit_fullscreen() -> void:
+	if is_fullscreen():
+		set_fullscreen(false)
+
+func handle_camera_pan(delta: float) -> void:
+	if camera == null:
+		return
+	var speed: float = 600.0 / camera.zoom.x
+	var dir: Vector2 = Vector2.ZERO
+	if Input.is_key_pressed(KEY_W) or Input.is_action_pressed("ui_up"): dir.y -= 1
+	if Input.is_key_pressed(KEY_S) or Input.is_action_pressed("ui_down"): dir.y += 1
+	if Input.is_key_pressed(KEY_A) or Input.is_action_pressed("ui_left"): dir.x -= 1
+	if Input.is_key_pressed(KEY_D) or Input.is_action_pressed("ui_right"): dir.x += 1
+	if dir != Vector2.ZERO:
+		camera.global_position += dir.normalized() * speed * delta
+
+func handle_unhandled_input(event: InputEvent) -> void:
+	if main == null or camera == null:
+		return
+	if event.is_action_pressed("set_target"):
+		if main.is_sim_active():
+			main._set_target_at(main.get_global_mouse_position())
+
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed:
+			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				camera.zoom = (camera.zoom * 1.1).clamp(Vector2(0.4, 0.4), Vector2(3, 3))
+			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				camera.zoom = (camera.zoom / 1.1).clamp(Vector2(0.4, 0.4), Vector2(3, 3))
+			elif mb.button_index == MOUSE_BUTTON_LEFT and mb.double_click:
+				var world_pos: Vector2 = main.get_global_mouse_position()
+				if main.is_sim_active() and main.king != null and world_pos.distance_to(main.king.global_position) < 40.0:
+					main._king_rally_boost()
+			elif mb.button_index == MOUSE_BUTTON_LEFT and not mb.double_click:
+				var world_pos2: Vector2 = main.get_global_mouse_position()
+				var gob_clicked: bool = main._try_select_goblin(world_pos2)
+				if not main.is_sim_active():
+					return
+				if main.poi_spawn_mode != "":
+					main._spawn_poi_at(world_pos2, main.poi_spawn_mode)
+					main._set_poi_spawn_mode("")
+				elif not gob_clicked:
+					var marker: Node = main._find_reward_marker_near_point(world_pos2, 24.0)
+					if marker != null:
+						if mb.ctrl_pressed:
+							main._cancel_reward_marker(marker)
+						else:
+							main._boost_reward_marker(marker)
+
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key := event as InputEventKey
+		match key.physical_keycode:
+			KEY_R: main._regenerate()
+			KEY_SPACE:
+				main._toggle_debug_draw()
+			KEY_F3:
+				main._toggle_debug_draw()
+			KEY_C:
+				if main.is_sim_active(): main.king.attach_carrier()
+			KEY_X:
+				if main.is_sim_active(): main.king.detach_carrier()
+			KEY_G:
+				if main.is_sim_active(): main._place_stimulus_at(main.get_global_mouse_position(), Stimulus.StimulusType.GOLD)
+			KEY_H:
+				if main.is_sim_active(): main._place_stimulus_at(main.get_global_mouse_position(), Stimulus.StimulusType.FOOD)
+			KEY_B:
+				if main.is_sim_active(): main._place_stimulus_at(main.get_global_mouse_position(), Stimulus.StimulusType.DRUM)
+			KEY_V:
+				if main.is_sim_active(): main._place_stimulus_at(main.get_global_mouse_position(), Stimulus.StimulusType.WHIP)
+			KEY_1:
+				if main.is_sim_active(): main._try_spawn_goblin_paid(Goblin.GoblinType.PEON)
+			KEY_2:
+				if main.is_sim_active(): main._try_spawn_goblin_paid(Goblin.GoblinType.WARRIOR)
+			KEY_3:
+				if main.is_sim_active(): main._try_spawn_goblin_paid(Goblin.GoblinType.ARCHER)
+			KEY_4:
+				if main.is_sim_active(): main._try_spawn_goblin_paid(Goblin.GoblinType.DRUMMER)
+			KEY_7:
+				if main.is_sim_active(): main._spawn_enemy(Enemy.EnemyType.RAT, main._mouse_world_snapped())
+			KEY_8:
+				if main.is_sim_active(): main._spawn_enemy(Enemy.EnemyType.ARCHER, main._mouse_world_snapped())
+			KEY_9:
+				if main.is_sim_active(): main._spawn_enemy(Enemy.EnemyType.BRUTE, main._mouse_world_snapped())
+			KEY_T:
+				if main.is_sim_active(): main._place_attack_bounty_at(main.get_global_mouse_position())
+			KEY_E:
+				if main.is_sim_active(): main._place_explore_reward_at(main.get_global_mouse_position())
+			KEY_U:
+				if not main.is_sim_active():
+					main._show_note("Игра окончена (R - рестарт)")
+					return
+				main.upgrades_open = not main.upgrades_open
+				if main.hud != null:
+					main.hud.set_upgrades_open(main.upgrades_open)
+				elif main.upgrades_panel != null:
+					main.upgrades_panel.visible = main.upgrades_open
+				main._refresh_upgrades_ui()
+			KEY_Z:
+				main._toggle_revive_panel()
+			KEY_L:
+				main._toggle_selected_leader()
+			KEY_ESCAPE:
+				exit_fullscreen()
+			KEY_F11:
+				set_fullscreen(not is_fullscreen())
