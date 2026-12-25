@@ -20,6 +20,8 @@ var overview := false
 var overlay := CanvasLayer.new()
 var page: Control
 var content: Control
+var _page_art: TextureRect = null
+var _page_shade: ColorRect = null
 var seed_edit: LineEdit
 var selected := -1
 var atlas: Atlas
@@ -31,23 +33,38 @@ var save_path := Journey.SAVE_PATH
 var pending: Journey
 
 func _ready() -> void:
+	if DisplayServer.get_name() == "headless" and is_inside_tree():
+		var root_vp := get_viewport()
+		if root_vp != null and root_vp.size != Vector2i(1280, 720):
+			root_vp.size = Vector2i(1280, 720)
 	overlay.layer = 50
 	add_child(overlay)
 	get_viewport().size_changed.connect(_resize)
 	_menu()
 
 func _resize() -> void:
-	if page == null:
-		return
 	var viewport := get_viewport().get_visible_rect().size
-	var factor := minf(viewport.x / VIEW.x, viewport.y / VIEW.y)
-	page.scale = Vector2.ONE * factor
-	page.position = (viewport - VIEW * factor) / 2
+	if page != null:
+		page.position = Vector2.ZERO
+		page.scale = Vector2.ONE
+		page.size = viewport
+	if _page_art != null:
+		_page_art.position = Vector2.ZERO
+		_page_art.size = viewport
+	if _page_shade != null:
+		_page_shade.position = Vector2.ZERO
+		_page_shade.size = viewport
+	if content != null:
+		content.size = VIEW
+		content.scale = Vector2.ONE * UI_SCALE
+		content.position = (viewport - VIEW * UI_SCALE) * 0.5
 
 func _clear_page() -> void:
 	atlas = null
 	routes.clear()
 	content = null
+	_page_art = null
+	_page_shade = null
 	if page != null:
 		page.hide()
 		page.queue_free()
@@ -55,29 +72,30 @@ func _clear_page() -> void:
 
 func _page(image: Texture2D, dim: float) -> void:
 	_clear_page()
+	var viewport := get_viewport().get_visible_rect().size
 	page = Control.new()
-	page.size = VIEW
+	page.size = viewport
 	overlay.add_child(page)
-	_resize()
-	var art := TextureRect.new()
-	art.texture = image
-	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	art.size = VIEW
-	page.add_child(art)
-	var shade := ColorRect.new()
-	shade.color = Color(UI.INK, dim)
-	shade.size = VIEW
-	page.add_child(shade)
-	# Содержимое экрана (пластины, текст, кнопки) уменьшено на 20% и центрировано;
-	# фоновая иллюстрация остаётся на весь экран.
+	_page_art = TextureRect.new()
+	_page_art.texture = image
+	_page_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_page_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_page_art.size = viewport
+	page.add_child(_page_art)
+	_page_shade = ColorRect.new()
+	_page_shade.color = Color(UI.INK, dim)
+	_page_shade.size = viewport
+	page.add_child(_page_shade)
+	# Содержимое экрана (пластины, текст, кнопки) уменьшено на 20% и центрировано
+	# относительно фактического размера экрана; фоновая иллюстрация остаётся на весь экран.
 	content = Control.new()
 	content.name = "PageContent"
 	content.size = VIEW
 	content.scale = Vector2.ONE * UI_SCALE
-	content.position = (VIEW - VIEW * UI_SCALE) * 0.5
+	content.position = (viewport - VIEW * UI_SCALE) * 0.5
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	page.add_child(content)
+	_resize()
 
 func _plate(rect: Rect2) -> void:
 	var plate := Panel.new()

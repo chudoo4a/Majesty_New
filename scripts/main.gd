@@ -589,6 +589,12 @@ func get_ai_config() -> Dictionary:
 	}
 
 func _ready() -> void:
+	if DisplayServer.get_name() == "headless" and is_inside_tree():
+		# Безоконный режим Godot создаёт квадратный вьюпорт 64×64; для тестов,
+		# ботов и симуляций фиксируем базовую видимую область 1280×720.
+		var root_vp := get_viewport()
+		if root_vp != null and root_vp.size != Vector2i(1280, 720):
+			root_vp.size = Vector2i(1280, 720)
 	if DisplayServer.get_name() == "headless":
 		run_source = "sim"
 	if mission != null:

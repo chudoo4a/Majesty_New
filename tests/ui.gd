@@ -2,6 +2,7 @@ extends SceneTree
 
 const Game = preload("res://scenes/Game.tscn")
 const InputController = preload("res://scripts/game_input.gd")
+const UI = preload("res://scripts/ui_style.gd")
 var failures := 0
 
 func check(ok: bool, reason: String) -> void:
@@ -34,6 +35,12 @@ func _run() -> void:
 		check(hud.panels.bodies[id].scale.is_equal_approx(Vector2(0.8, 0.8)), "side panel not shrunk: " + id)
 	check(hud.panels.bodies.map.scale == Vector2.ONE, "minimap must keep its size")
 	check((hud._action_buttons.values()[0] as Control).scale.is_equal_approx(Vector2(0.8, 0.8)), "action bar not shrunk")
+	var panel_style := hud.panels.bodies.squad.get_theme_stylebox("panel") as StyleBoxFlat
+	check(panel_style != null and is_equal_approx(panel_style.bg_color.a, 0.65), "window backgrounds must be 35% transparent")
+	var top_style := hud.get_node("TopBar").get_theme_stylebox("panel") as StyleBoxFlat
+	check(top_style != null and is_equal_approx(top_style.bg_color.a, 0.65), "top bar background must be 35% transparent")
+	check(is_equal_approx(hud._gold_label.get_theme_color("font_color").a, 1.0), "label text must stay opaque")
+	check(is_equal_approx(UI.SURFACE.a, 0.65), "shared window surface alpha")
 	check(hud._insp_portrait.size == Vector2(54,54), "portrait overflow")
 	for bar in [hud._carriers_bar, hud._king_hp_bar, hud._avg_mot_bar, hud._anger_bar, hud._insp_hp_bar, hud._insp_mot_bar]:
 		check(bar.size.y > 0 and bar.size.y <= 7, "progress bar exceeds its row")
@@ -104,6 +111,7 @@ func _run() -> void:
 	game.world._show_status("Победа")
 	game.world._regenerate()
 	check(not game.world.hud._status_panel.visible, "status left after restart")
+	await _layout_and_resize_test(game.world, game.world.hud)
 	game.queue_free()
 	DirAccess.remove_absolute(game.save_path)
 	await process_frame
@@ -176,3 +184,80 @@ func _panels(world) -> void:
 	dock.toggle("map")
 	dock.toggle_all()
 	check(dock.folded.is_empty() and not dock.overview, "restore manually folded panels")
+
+func _layout_and_resize_test(world, hud) -> void:
+	var dock = hud.panels
+	var insp: Control = dock.bodies.inspector
+	var ev: Control = dock.bodies.events
+	var map_panel: Control = dock.bodies.map
+	var top_bar: Control = hud._top_bar
+	var ir: Rect2 = hud._panel_visual_rect(insp)
+	var er: Rect2 = hud._panel_visual_rect(ev)
+	check(is_equal_approx(er.position.y, ir.end.y), "events top not aligned to inspector bottom")
+	check(is_equal_approx(er.end.y, hud._field_bottom()), "events bottom not at bottom panel start")
+	check(is_equal_approx(er.size.x, ir.size.x), "events width differs from inspector")
+	root.size = Vector2i(1600, 720)
+	await process_frame
+	await process_frame
+	check(is_equal_approx(root.get_visible_rect().size.x, 1600.0), "viewport did not expand to 1600")
+	check(is_equal_approx(top_bar.size.x * top_bar.scale.x, 1600.0), "top bar not anchored to viewport width")
+	ir = hud._panel_visual_rect(insp)
+	check(is_equal_approx(ir.end.x, 1600.0 - 8.0), "inspector not anchored right")
+	er = hud._panel_visual_rect(ev)
+	check(is_equal_approx(er.end.x, 1600.0 - 8.0), "events not anchored right")
+	check(is_equal_approx(er.end.y, hud._field_bottom()), "events not stretched after width change")
+	var mr: Rect2 = hud._panel_visual_rect(map_panel)
+	check(is_equal_approx(mr.position.y + mr.size.y, 720.0 - 4.0), "minimap not anchored bottom-left")
+	var first: Control = hud._action_buttons.values()[0]
+	var last: Control = hud._action_buttons.values()[hud._action_buttons.size() - 1]
+	var center_x: float = (first.position.x + last.position.x + last.size.x * last.scale.x) * 0.5
+	check(absf(center_x - 800.0) < 2.0, "action bar not centered in wider viewport")
+	root.size = Vector2i(1280, 900)
+	await process_frame
+	await process_frame
+	check(is_equal_approx(root.get_visible_rect().size.y, 900.0), "viewport did not expand vertically")
+	er = hud._panel_visual_rect(ev)
+	check(is_equal_approx(er.end.y, 900.0 - hud.BOTTOM_BAR_H), "events not stretched to bottom panel at 900")
+	check(er.size.y > 201.6, "events did not grow with viewport height")
+	ir = hud._panel_visual_rect(insp)
+	check(is_equal_approx(er.position.y, ir.end.y), "events moved off inspector bottom")
+	mr = hud._panel_visual_rect(map_panel)
+	check(is_equal_approx(mr.position.y + mr.size.y, 900.0 - 4.0), "minimap not anchored to bottom after resize")
+	root.size = Vector2i(1280, 720)
+	await process_frame
+	await process_frame
+	check(root.get_visible_rect().size == Vector2(1280, 720), "viewport restore failed")
+	var handle = null
+	for h in hud._panel_grips["events"]:
+		if h.corner == 2:
+			handle = h
+	check(handle != null, "events bottom-left resize handle missing")
+	er = hud._panel_visual_rect(ev)
+	var start_size: Vector2 = er.size
+	handle.begin_drag_at(Vector2.ZERO)
+	handle.drag_to(Vector2(-20.0, -20.0))
+	handle.end_drag()
+	er = hud._panel_visual_rect(ev)
+	check(absf(er.size.x - (start_size.x + 20.0)) < 0.5 and absf(er.size.y - (start_size.y - 20.0)) < 0.5, "events resize failed")
+	check(absf(er.end.x - (1280.0 - 8.0)) < 0.5, "events right edge moved during resize")
+	check(hud._events_custom, "events custom resize flag missing")
+	check(absf(handle.position.x - er.position.x) < 0.5 and absf(handle.position.y - (er.end.y - handle.size.y)) < 0.5, "resize grip did not follow")
+	hud.set_revive_open(true)
+	await process_frame
+	check(hud.revive_panel.visible, "revive did not open for resize test")
+	var rh = null
+	for h in hud._panel_grips["revive"]:
+		if h.corner == 3:
+			rh = h
+	check(rh != null and rh.visible, "revive resize grip missing")
+	var rs: Vector2 = hud.revive_panel.size
+	rh.begin_drag_at(Vector2.ZERO)
+	rh.drag_to(Vector2(30.0, 20.0))
+	rh.end_drag()
+	check(absf(hud.revive_panel.size.x - (rs.x + 30.0 / 0.8)) < 1.0 and absf(hud.revive_panel.size.y - (rs.y + 20.0 / 0.8)) < 1.0, "modal resize failed")
+	hud.set_revive_open(false)
+	dock.toggle("squad")
+	check(not dock.bodies.squad.visible, "squad did not fold")
+	for h in hud._panel_grips["squad"]:
+		check(not h.visible, "folded panel grip still visible")
+	dock.toggle("squad")

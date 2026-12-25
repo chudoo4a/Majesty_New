@@ -4,6 +4,8 @@ extends CanvasLayer
 ## правый инспектор и лента событий, нижняя панель действий.
 ## Публичные поля и методы сохранены для main.gd и тестов.
 
+signal layout_changed
+
 const Stimulus = preload("res://scripts/stimulus.gd")
 const Goblin = preload("res://scripts/goblin.gd")
 const CampaignScript = preload("res://scripts/campaign.gd")
@@ -11,10 +13,20 @@ const MeatDropsScript = preload("res://scripts/meat_drops.gd")
 const HudBarScript = preload("res://scripts/hud_bar.gd")
 const HudRouteScript = preload("res://scripts/hud_route.gd")
 const HudMinimapScript = preload("res://scripts/hud_minimap.gd")
+const HudResizeHandleScript = preload("res://scripts/hud_resize_handle.gd")
 
 const Panels = preload("res://scripts/hud_panels.gd")
 var panels := Panels.new()
 const UI_SCALE := 0.8
+const BASE_VIEW := Vector2(1280, 720)
+const TOP_BAR_H := 78.0 * UI_SCALE
+const BOTTOM_BAR_H := 94.0 * UI_SCALE
+const SIDE_MARGIN := 8.0
+const PANEL_GAP := 4.8
+const MAP_BOTTOM_MARGIN := 4.0
+const MODAL_UPGRADES_SIZE := Vector2(620, 410)
+const MODAL_REVIVE_SIZE := Vector2(650, 480)
+const MODAL_STATUS_SIZE := Vector2(560, 140)
 const SKIN := "res://assets/ui/skin/"
 const ACTION_ICONS := preload("res://assets/ui/icons/hud_actions.svg")
 
@@ -59,6 +71,40 @@ var _king_hp_bar = null
 var _avg_mot_bar = null
 var _anger_bar = null
 var _anger_badge: Label = null
+var _anger_title: Label = null
+var _anger_ticks: Array = []
+var _top_bar: Panel = null
+var _backdrop_bg: ColorRect = null
+var _top_strip: ColorRect = null
+var _bottom_strip: ColorRect = null
+var _hint_label: Label = null
+
+# Адаптивная раскладка и изменение размеров окон.
+var view_size := BASE_VIEW
+var _panel_title_labels: Dictionary = {}
+var _panel_grips: Dictionary = {}
+var _grip_layer: Control = null
+var _events_custom := false
+var _map_bottom_margin := MAP_BOTTOM_MARGIN
+var _squad_tiles: Array = []
+var _squad_revive_btn: Button = null
+var _squad_upgrade_btn: Button = null
+var _goal_titles: Array = []
+var _goal_subs: Array = []
+var _goal_badges: Array = []
+var _goal_diamonds: Array = []
+var _route_start_label: Label = null
+var _route_finish_label: Label = null
+var _map_caption: Label = null
+var _insp_hp_caption: Label = null
+var _insp_mot_caption: Label = null
+var _insp_sep: ColorRect = null
+var _insp_scroll: ScrollContainer = null
+var _insp_help_title: Label = null
+var _insp_help_sub: Label = null
+var _insp_help_hint: Label = null
+var _insp_help_vals: Array = []
+var _event_dots: Array = []
 
 # Отряд.
 var _squad_summary_1: Label = null
@@ -107,6 +153,8 @@ var _last_map_mouse: Vector2 = Vector2.ZERO
 func setup(main_ref) -> void:
 	main = main_ref
 	name = "HUD"
+	view_size = _visible_viewport_size()
+	panels.set_view_size(view_size)
 	_build_frame()
 	_build_hidden_info()
 	_build_top_bar()
@@ -124,8 +172,439 @@ func setup(main_ref) -> void:
 	_build_upgrades_panel()
 	_build_revive_panel()
 	_build_status_panel()
+	_build_resize_grips()
+	_apply_responsive_layout()
+	var vp := get_viewport()
+	if vp != null and not vp.size_changed.is_connected(_on_viewport_size_changed):
+		vp.size_changed.connect(_on_viewport_size_changed)
 	if main.input_controller != null:
 		main.input_controller.play_area = panels.map_area()
+
+# ---------------------------------------------------------------------------
+# Адаптивная раскладка
+# ---------------------------------------------------------------------------
+
+func _visible_viewport_size() -> Vector2:
+	var vp := get_viewport()
+	if vp != null:
+		var rect_size: Vector2 = vp.get_visible_rect().size
+		if rect_size.x > 0.0 and rect_size.y > 0.0:
+			return rect_size
+	return BASE_VIEW
+
+func _field_top() -> float:
+	return TOP_BAR_H
+
+func _field_bottom() -> float:
+	return view_size.y - BOTTOM_BAR_H
+
+func _field_rect() -> Rect2:
+	return Rect2(0.0, TOP_BAR_H, view_size.x, maxf(0.0, view_size.y - TOP_BAR_H - BOTTOM_BAR_H))
+
+func _panel_visual_rect(panel: Control) -> Rect2:
+	return Rect2(panel.position, panel.size * panel.scale)
+
+func _on_viewport_size_changed() -> void:
+	var next_size := _visible_viewport_size()
+	if next_size.is_equal_approx(view_size):
+		return
+	view_size = next_size
+	_apply_responsive_layout()
+	if main != null and main.input_controller != null:
+		main.input_controller.play_area = panels.map_area()
+		main.input_controller.layout_changed()
+
+func _apply_responsive_layout() -> void:
+	if view_size.x <= 0.0 or view_size.y <= 0.0:
+		return
+	panels.set_view_size(view_size)
+	if _grip_layer != null:
+		_grip_layer.size = view_size
+	if _backdrop_bg != null:
+		_backdrop_bg.size = view_size
+	if _top_strip != null:
+		_top_strip.position = Vector2.ZERO
+		_top_strip.size = Vector2(view_size.x, TOP_BAR_H)
+	if _bottom_strip != null:
+		_bottom_strip.position = Vector2(0.0, view_size.y - BOTTOM_BAR_H)
+		_bottom_strip.size = Vector2(view_size.x, BOTTOM_BAR_H)
+	_layout_top_bar()
+	_layout_side_panels()
+	_layout_action_bar()
+	_layout_hint()
+	_layout_modals()
+	panels.refresh_tabs()
+	_sync_grips()
+	layout_changed.emit()
+
+func _layout_top_bar() -> void:
+	if _top_bar == null:
+		return
+	var sx: float = 1.0 / UI_SCALE
+	_top_bar.size = Vector2(view_size.x * sx, 78.0)
+	# Блок «Злость людей» прижат к правому краю, ресурсы — к левому.
+	var margin_right: float = 36.8
+	var badge_vis_w: float = 104.0 * UI_SCALE
+	var badge_x_vis: float = view_size.x - margin_right - badge_vis_w
+	var gap_vis: float = 24.0
+	var bar_vis_w: float = 250.0 * UI_SCALE
+	var bar_x_vis: float = badge_x_vis - gap_vis - bar_vis_w
+	if _anger_title != null:
+		_anger_title.position.x = bar_x_vis * sx
+	if _anger_bar != null:
+		_anger_bar.position.x = bar_x_vis * sx
+	if _anger_badge != null:
+		_anger_badge.position.x = badge_x_vis * sx
+	var ratios: Array[float] = [0.4, 0.7, 1.0]
+	for i in range(mini(_anger_ticks.size(), ratios.size())):
+		var tick := _anger_ticks[i] as Label
+		if tick == null:
+			continue
+		var center_vis: float = bar_x_vis + bar_vis_w * ratios[i]
+		tick.position.x = center_vis / UI_SCALE - tick.size.x * 0.5
+
+func _layout_side_panels() -> void:
+	var top: float = _field_top()
+	var bottom: float = _field_bottom()
+	# Левая колонка: «Отряд», «Окрестности», «Поход» стопкой от верхнего края.
+	var y: float = top + 8.0
+	var gaps := {"squad": 4.8, "goals": 1.6}
+	for id in ["squad", "goals", "route"]:
+		var p: Control = panels.bodies[id]
+		p.position = Vector2(SIDE_MARGIN, y)
+		y = p.position.y + p.size.y * p.scale.y + float(gaps.get(id, 4.8))
+	# «Карта» с мини-картой прижата к левому нижнему углу.
+	var map_panel: Control = panels.bodies.map
+	map_panel.position = Vector2(SIDE_MARGIN, view_size.y - _map_bottom_margin - map_panel.size.y * map_panel.scale.y)
+	# «Инспектор» — правый верхний угол.
+	var insp: Control = panels.bodies.inspector
+	insp.position = Vector2(view_size.x - SIDE_MARGIN - insp.size.x * insp.scale.x, top + 8.0)
+	# «События» — от нижнего уровня «Инспектора» до начала нижней панели.
+	_layout_events_rect()
+	for id in panels.bodies:
+		_layout_side_content(id)
+
+func _layout_events_rect() -> void:
+	var insp: Control = panels.bodies.inspector
+	var ev: Control = panels.bodies.events
+	var insp_rect := _panel_visual_rect(insp)
+	var ev_w: float = ev.size.x * ev.scale.x
+	var ev_top: float = insp_rect.end.y
+	var target_bottom: float = _field_bottom()
+	if not _events_custom:
+		ev.position = Vector2(view_size.x - SIDE_MARGIN - ev_w, ev_top)
+		var h: float = maxf(60.0, target_bottom - ev_top)
+		ev.size.y = h / ev.scale.y
+	else:
+		var h: float = clampf(ev.size.y * ev.scale.y, 60.0, maxf(60.0, target_bottom - ev_top))
+		ev.position = Vector2(view_size.x - SIDE_MARGIN - ev_w, ev_top)
+		ev.size.y = h / ev.scale.y
+
+func _layout_action_bar() -> void:
+	if _action_buttons.is_empty():
+		return
+	var defs: Array = _action_defs()
+	var n: int = defs.size()
+	var first_btn: Control = _action_buttons.values()[0]
+	var btn_w: float = first_btn.size.x
+	var vis_btn_w: float = btn_w * UI_SCALE
+	var gap: float = 4.0 if n > 6 else 5.0
+	var vis_gap: float = gap * UI_SCALE
+	var vis_total_w: float = float(n) * vis_btn_w + float(maxi(0, n - 1)) * vis_gap
+	var start_x: float = (view_size.x - vis_total_w) * 0.5
+	var y: float = _field_bottom() + 4.0
+	for i in range(n):
+		var type_id: int = int(defs[i]["type"])
+		if _action_buttons.has(type_id):
+			var btn: Control = _action_buttons[type_id]
+			btn.position = Vector2(start_x + float(i) * (vis_btn_w + vis_gap), y)
+
+func _layout_hint() -> void:
+	if _hint_label == null:
+		return
+	var hint_w: float = 632.0 * UI_SCALE
+	_hint_label.position = Vector2((view_size.x - hint_w) * 0.5, _field_bottom() + 60.0)
+	_hint_label.size = Vector2(hint_w, 18.0 * UI_SCALE)
+
+func _center_modal(panel: Control) -> void:
+	if panel == null:
+		return
+	panel.position = (view_size - panel.size * panel.scale) * 0.5
+
+func _layout_modals() -> void:
+	_center_modal(upgrades_panel)
+	_center_modal(revive_panel)
+	_center_modal(_status_panel)
+
+func _on_panel_rect_changed(id: String) -> void:
+	# Боковые панели остаются привязаны к своим краям экрана:
+	# левые — к левому, правые — к правому.
+	if panels.bodies.has(id):
+		var p: Control = panels.bodies[id]
+		var rect := _panel_visual_rect(p)
+		if id in ["squad", "goals", "route", "map"]:
+			if not is_equal_approx(rect.position.x, SIDE_MARGIN):
+				p.position.x = SIDE_MARGIN
+		elif id in ["inspector", "events"]:
+			var want_x: float = view_size.x - SIDE_MARGIN - rect.size.x
+			if not is_equal_approx(rect.position.x, want_x):
+				p.position.x = want_x
+	if id == "map":
+		var map_rect := _panel_visual_rect(panels.bodies.map)
+		_map_bottom_margin = view_size.y - map_rect.end.y
+	elif id == "events":
+		_events_custom = true
+	elif id == "inspector":
+		_layout_events_rect()
+		_layout_side_content("events")
+	_layout_side_content(id)
+	_sync_grips()
+	if main != null and main.input_controller != null:
+		main.input_controller.play_area = panels.map_area()
+		main.input_controller.layout_changed()
+
+func _layout_side_content(id: String) -> void:
+	if not panels.bodies.has(id):
+		return
+	var bg: Panel = panels.bodies[id]
+	var header := bg.get_node_or_null("Collapse") as Control
+	if header != null:
+		# Оставляем справа место под уголок изменения размера.
+		header.size.x = maxf(40.0, bg.size.x - 26.0)
+	var title := _panel_title_labels.get(id) as Label
+	if title != null:
+		title.size.x = maxf(40.0, bg.size.x - 70.0)
+	match id:
+		"squad": _layout_squad_content(bg)
+		"goals": _layout_goals_content(bg)
+		"route": _layout_route_content(bg)
+		"map": _layout_map_content(bg)
+		"inspector": _layout_inspector_content(bg)
+		"events": _layout_events_content(bg)
+
+func _layout_squad_content(bg: Panel) -> void:
+	var w: float = bg.size.x
+	var h: float = bg.size.y
+	for lbl in [_squad_summary_1, _squad_summary_2, _squad_summary_3]:
+		if lbl != null:
+			(lbl as Label).size.x = maxf(40.0, w - 30.0)
+	for i in range(_squad_tiles.size()):
+		var tile := _squad_tiles[i] as Control
+		if tile != null:
+			tile.position = Vector2(16.0 + float(i) * 46.0, 84.0)
+	if _squad_revive_btn != null and _squad_upgrade_btn != null:
+		var inner: float = maxf(80.0, w - 32.0)
+		var bw: float = maxf(38.0, (inner - 8.0) * 0.5)
+		var by: float = maxf(110.0, h - 60.0)
+		_squad_revive_btn.position = Vector2(16.0, by)
+		_squad_revive_btn.size = Vector2(bw, 48.0)
+		_squad_upgrade_btn.position = Vector2(16.0 + bw + 8.0, by)
+		_squad_upgrade_btn.size = Vector2(bw, 48.0)
+
+func _layout_goals_content(bg: Panel) -> void:
+	var w: float = bg.size.x
+	var h: float = bg.size.y
+	var step: float = maxf(38.0, (h - 46.0) / 3.0)
+	for i in range(3):
+		var row_y: float = 34.0 + float(i) * step
+		if i < _goal_diamonds.size():
+			var diamond := _goal_diamonds[i] as Label
+			if diamond != null:
+				diamond.position = Vector2(16.0, row_y + 2.0)
+		var badge: Control = null
+		if i < _goal_badges.size():
+			badge = _goal_badges[i] as Control
+		if badge != null:
+			badge.position = Vector2(maxf(40.0, w - 42.0), row_y + 4.0)
+		var title: Label = null
+		var sub: Label = null
+		if i < _goal_titles.size():
+			title = _goal_titles[i] as Label
+		if i < _goal_subs.size():
+			sub = _goal_subs[i] as Label
+		var text_w: float = maxf(40.0, w - 38.0 - 58.0)
+		if title != null:
+			title.position = Vector2(38.0, row_y)
+			title.size = Vector2(text_w, 21.0)
+		if sub != null:
+			sub.position = Vector2(38.0, row_y + 20.0)
+			sub.size = Vector2(text_w, 19.0)
+
+func _layout_route_content(bg: Panel) -> void:
+	var w: float = bg.size.x
+	var h: float = bg.size.y
+	var row_y: float = maxf(8.0, h - 49.0)
+	if _route_start_label != null:
+		_route_start_label.position = Vector2(14.0, row_y)
+	if _route_finish_label != null:
+		_route_finish_label.position = Vector2(maxf(100.0, w - 72.0), row_y)
+	if _campaign_route != null:
+		_campaign_route.position = Vector2(66.0, row_y + 4.0)
+		_campaign_route.size = Vector2(maxf(30.0, w - 132.0), 17.0)
+	if _campaign_dist != null:
+		_campaign_dist.position = Vector2(0.0, maxf(34.0, h - 30.0))
+		_campaign_dist.size = Vector2(w, 18.0)
+
+func _layout_map_content(bg: Panel) -> void:
+	var w: float = bg.size.x
+	var h: float = bg.size.y
+	if _map_caption != null:
+		_map_caption.position = Vector2(maxf(90.0, w - 194.0), 7.0)
+		_map_caption.size = Vector2(148.0, 21.0)
+	if _minimap != null:
+		_minimap.position = Vector2(14.0, 30.0)
+		var bottom_pad: float = 70.0 if (main != null and main.debug_draw) else 44.0
+		_minimap.size = Vector2(maxf(40.0, w - 28.0), maxf(24.0, h - bottom_pad))
+	if _debug_controls != null:
+		_debug_controls.position = Vector2(0.0, maxf(0.0, h - 152.0))
+		_debug_controls.size = Vector2(w, 152.0)
+
+func _layout_inspector_content(bg: Panel) -> void:
+	var w: float = bg.size.x
+	var h: float = bg.size.y
+	var text_w: float = maxf(40.0, w - 86.0 - 8.0)
+	if _insp_name != null:
+		_insp_name.position = Vector2(86.0, 34.0)
+		_insp_name.size = Vector2(text_w, 25.0)
+	if _insp_sub != null:
+		_insp_sub.position = Vector2(86.0, 58.0)
+		_insp_sub.size = Vector2(text_w, 20.0)
+	var val_x: float = maxf(120.0, w - 16.0 - 80.0)
+	var caption_w: float = maxf(50.0, w - 38.0 - 16.0 - 80.0 - 8.0)
+	if _insp_hp_caption != null:
+		_insp_hp_caption.position = Vector2(38.0, 97.0)
+		_insp_hp_caption.size = Vector2(caption_w, 21.0)
+	if _insp_hp_value != null:
+		_insp_hp_value.position = Vector2(val_x, 97.0)
+		_insp_hp_value.size = Vector2(80.0, 21.0)
+	if _insp_mot_caption != null:
+		_insp_mot_caption.position = Vector2(38.0, 138.0)
+		_insp_mot_caption.size = Vector2(caption_w, 21.0)
+	if _insp_mot_value != null:
+		_insp_mot_value.position = Vector2(val_x, 138.0)
+		_insp_mot_value.size = Vector2(80.0, 21.0)
+	var bar_w: float = maxf(40.0, w - 38.0 - 16.0)
+	if _insp_hp_bar != null:
+		_insp_hp_bar.position = Vector2(38.0, 122.0)
+		_insp_hp_bar.size = Vector2(bar_w, 7.0)
+	if _insp_mot_bar != null:
+		_insp_mot_bar.position = Vector2(38.0, 163.0)
+		_insp_mot_bar.size = Vector2(bar_w, 7.0)
+	if _insp_sep != null:
+		_insp_sep.size = Vector2(maxf(40.0, w - 32.0), 1.0)
+	if _insp_scroll != null:
+		_insp_scroll.position = Vector2(14.0, 188.0)
+		_insp_scroll.size = Vector2(maxf(40.0, w - 28.0), maxf(40.0, h - 198.0))
+		if goblin_info_label != null:
+			goblin_info_label.custom_minimum_size.x = maxf(40.0, _insp_scroll.size.x - 18.0)
+	if _insp_help_title != null:
+		_insp_help_title.position = Vector2(80.0, 41.0)
+		_insp_help_title.size = Vector2(maxf(40.0, w - 80.0 - 8.0), 25.0)
+	if _insp_help_sub != null:
+		_insp_help_sub.position = Vector2(80.0, 67.0)
+		_insp_help_sub.size = Vector2(maxf(40.0, w - 80.0 - 8.0), 21.0)
+	if _insp_help_hint != null:
+		_insp_help_hint.position = Vector2(16.0, 103.0)
+		_insp_help_hint.size = Vector2(maxf(40.0, w - 32.0), 74.0)
+	for val in _insp_help_vals:
+		if val is Label:
+			(val as Label).size = Vector2(maxf(40.0, w - 84.0 - 12.0), 26.0)
+
+func _layout_events_content(bg: Panel) -> void:
+	var w: float = bg.size.x
+	var h: float = bg.size.y
+	var row_h: float = maxf(30.0, (h - 42.0) / 3.0)
+	for i in range(_event_labels.size()):
+		var y: float = 33.0 + float(i) * row_h
+		if i < _event_dots.size():
+			var dot := _event_dots[i] as ColorRect
+			dot.position = Vector2(16.0, y + row_h * 0.5 - 11.5)
+			dot.size = Vector2(3.0, clampf(row_h - 8.0, 12.0, 23.0))
+		var lbl := _event_labels[i] as Label
+		lbl.position = Vector2(28.0, y + 2.0)
+		lbl.size = Vector2(maxf(40.0, w - 44.0), maxf(20.0, row_h - 4.0))
+
+func _build_resize_grips() -> void:
+	_grip_layer = Control.new()
+	_grip_layer.name = "ResizeGrips"
+	_grip_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_grip_layer.size = view_size
+	_grip_layer.z_index = 100
+	add_child(_grip_layer)
+	var min_sizes := {
+		"squad": Vector2(225, 150),
+		"goals": Vector2(170, 110),
+		"route": Vector2(170, 50),
+		"map": Vector2(180, 110),
+		"inspector": Vector2(180, 200),
+		"events": Vector2(170, 80),
+	}
+	for id in panels.bodies:
+		var panel: Control = panels.bodies[id]
+		var min_s: Vector2 = min_sizes.get(id, Vector2(160, 90))
+		for corner in [0, 1, 2, 3]:
+			_add_resize_grip(id, panel, corner, min_s)
+	for corner in [0, 1, 2, 3]:
+		_add_resize_grip("upgrades", upgrades_panel, corner, Vector2(300, 190))
+		_add_resize_grip("revive", revive_panel, corner, Vector2(340, 240))
+		_add_resize_grip("status", _status_panel, corner, Vector2(260, 80))
+
+func _add_resize_grip(id: String, panel: Control, corner: int, min_s: Vector2) -> void:
+	var handle := HudResizeHandleScript.new()
+	handle.configure(id, panel, corner, min_s, view_size, Callable(self, "_on_panel_rect_changed"))
+	_grip_layer.add_child(handle)
+	if not _panel_grips.has(id):
+		_panel_grips[id] = []
+	(_panel_grips[id] as Array).append(handle)
+
+func _grip_target(id: String) -> Control:
+	if panels.bodies.has(id):
+		return panels.bodies[id]
+	match id:
+		"upgrades": return upgrades_panel
+		"revive": return revive_panel
+		"status": return _status_panel
+	return null
+
+func _grip_bounds(id: String) -> Vector2:
+	if id == "inspector":
+		return Vector2(view_size.x, maxf(TOP_BAR_H + 180.0, _field_bottom() - 80.0))
+	if id == "events":
+		return Vector2(view_size.x, _field_bottom())
+	return view_size
+
+func _sync_grips() -> void:
+	if _grip_layer == null:
+		return
+	_grip_layer.size = view_size
+	for id in _panel_grips:
+		var target: Control = _grip_target(id)
+		var show: bool = target != null and is_instance_valid(target) and target.visible
+		var rect := Rect2()
+		if show:
+			rect = _panel_visual_rect(target)
+		var bounds := _grip_bounds(id)
+		for handle_v in _panel_grips[id]:
+			var handle := handle_v as Control
+			var h := handle as HudResizeHandleScript
+			if h == null:
+				continue
+			h.visible = show
+			if not show:
+				continue
+			h.target = target
+			h.bounds_size = bounds
+			var size: Vector2 = Vector2(HudResizeHandleScript.GRIP_SIZE, HudResizeHandleScript.GRIP_SIZE)
+			var corner: int = h.corner
+			if corner == HudResizeHandleScript.CORNER_TL:
+				h.position = rect.position
+			elif corner == HudResizeHandleScript.CORNER_TR:
+				h.position = Vector2(rect.end.x - size.x, rect.position.y)
+			elif corner == HudResizeHandleScript.CORNER_BL:
+				h.position = Vector2(rect.position.x, rect.end.y - size.y)
+			else:
+				h.position = rect.end - size
+			h.size = size
 
 # ---------------------------------------------------------------------------
 # Общие помощники
@@ -136,18 +615,25 @@ func _build_frame() -> void:
 	var backdrop := CanvasLayer.new()
 	backdrop.layer = -1
 	add_child(backdrop)
-	var background := ColorRect.new()
-	background.color = UI.INK
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	background.size = Vector2(1280, 720)
-	backdrop.add_child(background)
-	for rect in [Rect2(0, 0, 1280, Panels.FIELD.position.y), Rect2(0, Panels.FIELD.end.y, 1280, 720 - Panels.FIELD.end.y)]:
-		var strip := ColorRect.new()
-		strip.color = background.color
-		strip.position = rect.position
-		strip.size = rect.size
-		strip.mouse_filter = Control.MOUSE_FILTER_STOP
-		add_child(strip)
+	_backdrop_bg = ColorRect.new()
+	_backdrop_bg.color = UI.INK
+	_backdrop_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_backdrop_bg.size = view_size
+	backdrop.add_child(_backdrop_bg)
+	# Верхняя полоса — только перехватчик кликов (фон рисует сама панель TopBar).
+	_top_strip = ColorRect.new()
+	_top_strip.color = Color(0, 0, 0, 0)
+	_top_strip.position = Vector2.ZERO
+	_top_strip.size = Vector2(view_size.x, TOP_BAR_H)
+	_top_strip.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_top_strip)
+	# Нижняя полоса — фон нижней панели, тоже полупрозрачный.
+	_bottom_strip = ColorRect.new()
+	_bottom_strip.color = UI.SURFACE
+	_bottom_strip.position = Vector2(0.0, view_size.y - BOTTOM_BAR_H)
+	_bottom_strip.size = Vector2(view_size.x, BOTTOM_BAR_H)
+	_bottom_strip.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_bottom_strip)
 
 func _layout_changed() -> void:
 	if main.input_controller != null:
@@ -157,10 +643,12 @@ func _layout_changed() -> void:
 	_refresh_event_labels()
 	refresh_hud()
 	update_goblin_info()
+	_sync_grips()
 
 func _side_panel(id: String, title: String, rect: Rect2, shrink: bool = true) -> Panel:
 	var bg := _panel_bg(rect.position.x, rect.position.y, rect.size.x, rect.size.y, panels)
 	bg.name = id + "Panel"
+	bg.clip_contents = true
 	if shrink:
 		bg.scale = Vector2.ONE * UI_SCALE
 		bg.pivot_offset = Vector2.ZERO
@@ -171,7 +659,7 @@ func _side_panel(id: String, title: String, rect: Rect2, shrink: bool = true) ->
 	accent.color = UI.MINT
 	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(accent)
-	_label(bg, title.to_upper(), 26, 5, rect.size.x - 70, 22, 13, UI.TEXT)
+	_panel_title_labels[id] = _label(bg, title.to_upper(), 26, 5, rect.size.x - 70, 22, 13, UI.TEXT)
 	return bg
 
 func _tex(path: String) -> Texture2D:
@@ -274,7 +762,8 @@ func _build_top_bar() -> void:
 	# Панель на всю ширину экрана, но её содержимое и высота уменьшены на 20%:
 	# локальная ширина 1600 при масштабе 0.8 даёт 1280 px, высота 78 -> 62.4 px.
 	# Координаты X растянуты в 1/0.8 раза, чтобы элементы остались распределены по всей ширине.
-	var bg := _panel_bg(0, 0, 1280.0 / UI_SCALE, 78)
+	var bg := _panel_bg(0, 0, 1600.0, 78)
+	_top_bar = bg
 	bg.name = "TopBar"
 	bg.scale = Vector2.ONE * UI_SCALE
 	bg.pivot_offset = Vector2.ZERO
@@ -300,19 +789,19 @@ func _build_top_bar() -> void:
 	_icon_rect(bg, _tex(SKIN + "res_pressure.png"), 744 * sx, 34, 19, 19)
 	_pressure_label = _label(bg, "Давление: 0", 767 * sx, 30, 150, 24, 13, UI.TEXT)
 
-	_label(bg, "Злость людей", 936 * sx, 10, 180, 22, 14, UI.GOLD)
+	_anger_title = _label(bg, "Злость людей", 936 * sx, 10, 180, 22, 14, UI.GOLD)
 	_anger_bar = _make_bar(bg, UI.CORAL, 936 * sx, 39, 250, 7)
 	_anger_badge = _label(bg, "Спокойно", 1160 * sx, 9, 104, 24, 12, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
-	_label(bg, "40", 1024 * sx, 49, 24, 16, 11, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	_label(bg, "70", 1099 * sx, 49, 24, 16, 11, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	_label(bg, "100", 1173 * sx, 49, 26, 16, 11, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_anger_ticks.append(_label(bg, "40", 1024 * sx, 49, 24, 16, 11, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	_anger_ticks.append(_label(bg, "70", 1099 * sx, 49, 24, 16, 11, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	_anger_ticks.append(_label(bg, "100", 1173 * sx, 49, 26, 16, 11, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 
 # ---------------------------------------------------------------------------
 # Левая колонка
 # ---------------------------------------------------------------------------
 
 func _build_squad_panel() -> void:
-	var bg := _side_panel("squad", "Отряд", Rect2(8, Panels.FIELD.position.y + 8.0, 314, 198))
+	var bg := _side_panel("squad", "Отряд", Rect2(SIDE_MARGIN, _field_top() + 8.0, 314, 198))
 	_squad_summary_1 = _label(bg, "", 16, 29, 284, 18, 12, UI.TEXT)
 	_squad_summary_2 = _label(bg, "", 16, 46, 284, 18, 12, UI.TEXT)
 	_squad_summary_3 = _label(bg, "", 16, 63, 284, 17, 11, UI.MUTED)
@@ -325,6 +814,7 @@ func _build_squad_panel() -> void:
 		tile.mouse_filter = Control.MOUSE_FILTER_STOP
 		tile.tooltip_text = UNIT_NAMES[i]
 		bg.add_child(tile)
+		_squad_tiles.append(tile)
 		var icon := _icon_rect(tile, _get_unit_icon(i), 2, 1, 38, 38)
 		_squad_icon_nodes.append(icon)
 		var cnt := _label(tile, "0", 21, 23, 22, 19, 12, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
@@ -338,6 +828,7 @@ func _build_squad_panel() -> void:
 	_style_compact_button(btn_revive, 12)
 	btn_revive.pressed.connect(func(): _on_revive_button())
 	bg.add_child(btn_revive)
+	_squad_revive_btn = btn_revive
 
 	var btn_up := Button.new()
 	btn_up.text = "Улучшения  ·  U"
@@ -346,30 +837,37 @@ func _build_squad_panel() -> void:
 	_style_compact_button(btn_up, 12)
 	btn_up.pressed.connect(func(): _on_upgrades_button())
 	bg.add_child(btn_up)
+	_squad_upgrade_btn = btn_up
 
 func _build_goals_panel() -> void:
-	var goals_y: float = Panels.FIELD.position.y + 8.0 + 198.0 * UI_SCALE + 4.8
-	var bg := _side_panel("goals", "Окрестности", Rect2(8, goals_y, 314, 196))
+	var goals_y: float = _field_top() + 8.0 + 198.0 * UI_SCALE + 4.8
+	var bg := _side_panel("goals", "Окрестности", Rect2(SIDE_MARGIN, goals_y, 314, 196))
 	var rows_y: Array[float] = [34.0, 86.0, 138.0]
 	for i in range(3):
 		var y: float = rows_y[i]
-		_label(bg, "◆", 16, y + 2, 18, 22, 12, UI.CORAL, HORIZONTAL_ALIGNMENT_CENTER)
-		_add_round_badge(bg, str(i + 1), 272, y + 4, 24.0)
+		_goal_diamonds.append(_label(bg, "◆", 16, y + 2, 18, 22, 12, UI.CORAL, HORIZONTAL_ALIGNMENT_CENTER))
+		_goal_badges.append(_add_round_badge(bg, str(i + 1), 272, y + 4, 24.0))
 		if i == 0:
 			_goal_village_title = _label(bg, "Деревня людей", 38, y, 224, 21, 13, UI.TEXT)
 			_goal_village_sub = _label(bg, "—", 38, y + 20, 224, 19, 11, UI.MUTED)
+			_goal_titles.append(_goal_village_title)
+			_goal_subs.append(_goal_village_sub)
 		elif i == 1:
 			_goal_lair_title = _label(bg, "Логова", 38, y, 224, 21, 13, UI.TEXT)
 			_goal_lair_sub = _label(bg, "—", 38, y + 20, 224, 19, 11, UI.MUTED)
+			_goal_titles.append(_goal_lair_title)
+			_goal_subs.append(_goal_lair_sub)
 		else:
 			_goal_punitive_title = _label(bg, "Карательный отряд", 38, y, 224, 21, 13, UI.TEXT)
 			_goal_punitive_sub = _label(bg, "—", 38, y + 20, 224, 19, 11, UI.MUTED)
+			_goal_titles.append(_goal_punitive_title)
+			_goal_subs.append(_goal_punitive_sub)
 
 func _build_campaign_panel() -> void:
-	var route_y: float = Panels.FIELD.position.y + 8.0 + (198.0 + 196.0) * UI_SCALE + 4.8 + 1.6
-	var bg := _side_panel("route", "Поход", Rect2(8, route_y, 314, 74))
-	_label(bg, "Старт", 14, 25, 52, 20, 12, UI.TEXT)
-	_label(bg, "Финиш", 242, 25, 58, 20, 12, UI.TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
+	var route_y: float = _field_top() + 8.0 + (198.0 + 196.0) * UI_SCALE + 4.8 + 1.6
+	var bg := _side_panel("route", "Поход", Rect2(SIDE_MARGIN, route_y, 314, 74))
+	_route_start_label = _label(bg, "Старт", 14, 25, 52, 20, 12, UI.TEXT)
+	_route_finish_label = _label(bg, "Финиш", 242, 25, 58, 20, 12, UI.TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
 	_campaign_route = HudRouteScript.new()
 	_campaign_route.position = Vector2(66, 29)
 	_campaign_route.size = Vector2(174, 17)
@@ -378,9 +876,9 @@ func _build_campaign_panel() -> void:
 
 func _build_minimap_panel() -> void:
 	# Мини-карта — единственная панель, которая не уменьшается.
-	var bg := _side_panel("map", "Карта", Rect2(8, 564, 314, 152), false)
+	var bg := _side_panel("map", "Карта", Rect2(SIDE_MARGIN, 564, 314, 152), false)
 	if main.mission != null:
-		_label(bg, "◎ Цель вылазки", 120, 7, 148, 21, 12, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+		_map_caption = _label(bg, "◎ Цель вылазки", 120, 7, 148, 21, 12, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 	_minimap = HudMinimapScript.new()
 	_minimap.main = main
 	_minimap.position = Vector2(14, 30)
@@ -415,8 +913,8 @@ func _on_lair_button(mode: String) -> void:
 # ---------------------------------------------------------------------------
 
 func _build_goblin_panel() -> void:
-	var right_x: float = 1280.0 - 8.0 - 302.0 * UI_SCALE
-	var panel := _side_panel("inspector", "Инспектор", Rect2(right_x, Panels.FIELD.position.y + 8.0, 302, 466))
+	var right_x: float = view_size.x - SIDE_MARGIN - 302.0 * UI_SCALE
+	var panel := _side_panel("inspector", "Инспектор", Rect2(right_x, _field_top() + 8.0, 302, 466))
 	for layer in [_inspector_details, _inspector_help]:
 		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		panel.add_child(layer)
@@ -435,28 +933,28 @@ func _build_goblin_panel() -> void:
 	_insp_sub = _label(bg, "гоблин не выбран", 86, 58, 198, 20, 12, UI.TEXT)
 
 	_label(bg, "+", 16, 98, 18, 20, 14, UI.MINT, HORIZONTAL_ALIGNMENT_CENTER)
-	_label(bg, "Здоровье", 38, 97, 150, 21, 13, UI.TEXT)
+	_insp_hp_caption = _label(bg, "Здоровье", 38, 97, 150, 21, 13, UI.TEXT)
 	_insp_hp_value = _label(bg, "—", 206, 97, 80, 21, 14, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 	_insp_hp_bar = _make_bar(bg, UI.MINT, 38, 122, 248, 7)
 
 	_label(bg, "★", 16, 139, 18, 20, 14, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	_label(bg, "Мотивация", 38, 138, 150, 21, 13, UI.TEXT)
+	_insp_mot_caption = _label(bg, "Мотивация", 38, 138, 150, 21, 13, UI.TEXT)
 	_insp_mot_value = _label(bg, "—", 206, 138, 80, 21, 14, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 	_insp_mot_bar = _make_bar(bg, UI.GOLD, 38, 163, 248, 7)
 
-	var sep := ColorRect.new()
-	sep.color = UI.EDGE
-	sep.position = Vector2(16, 183)
-	sep.size = Vector2(270, 1)
-	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bg.add_child(sep)
+	_insp_sep = ColorRect.new()
+	_insp_sep.color = UI.EDGE
+	_insp_sep.position = Vector2(16, 183)
+	_insp_sep.size = Vector2(270, 1)
+	_insp_sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.add_child(_insp_sep)
 
-	var scroll := ScrollContainer.new()
-	scroll.position = Vector2(14, 188)
-	scroll.size = Vector2(274, 268)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	bg.add_child(scroll)
+	_insp_scroll = ScrollContainer.new()
+	_insp_scroll.position = Vector2(14, 188)
+	_insp_scroll.size = Vector2(274, 268)
+	_insp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_insp_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	bg.add_child(_insp_scroll)
 	goblin_info_label = Label.new()
 	goblin_info_label.text = ""
 	goblin_info_label.custom_minimum_size = Vector2(256, 0)
@@ -466,16 +964,16 @@ func _build_goblin_panel() -> void:
 	goblin_info_label.add_theme_font_size_override("font_size", 13)
 	goblin_info_label.add_theme_color_override("font_color", UI.TEXT)
 	goblin_info_label.add_theme_constant_override("line_spacing", 2)
-	scroll.add_child(goblin_info_label)
+	_insp_scroll.add_child(goblin_info_label)
 
 func _build_inspector_help() -> void:
 	var bg := _inspector_help
 	_icon_rect(bg, _get_unit_icon(0), 16, 40, 54, 54)
-	_label(bg, "Выберите гоблина", 80, 41, 212, 25, 16, UI.GOLD)
-	_label(bg, "ЛКМ по бойцу на карте", 80, 67, 212, 21, 13, UI.MUTED)
-	var hint := _label(bg, "", 16, 103, 270, 74, 13, UI.MUTED)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.text = "Здесь появятся характеристики гоблина и объяснение его действий."
+	_insp_help_title = _label(bg, "Выберите гоблина", 80, 41, 212, 25, 16, UI.GOLD)
+	_insp_help_sub = _label(bg, "ЛКМ по бойцу на карте", 80, 67, 212, 21, 13, UI.MUTED)
+	_insp_help_hint = _label(bg, "", 16, 103, 270, 74, 13, UI.MUTED)
+	_insp_help_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_insp_help_hint.text = "Здесь появятся характеристики гоблина и объяснение его действий."
 	var controls := [
 		["ПКМ", "Направить носилки"],
 		["WASD", "Двигать камеру"],
@@ -489,11 +987,11 @@ func _build_inspector_help() -> void:
 		var y := 191 + 37 * i
 		var key := _label(bg, controls[i][0], 16, y, 58, 26, 12, UI.MINT, HORIZONTAL_ALIGNMENT_CENTER)
 		key.add_theme_stylebox_override("normal", UI.box(UI.RAISED, UI.EDGE, 6))
-		_label(bg, controls[i][1], 84, y, 208, 26, 13, UI.TEXT)
+		_insp_help_vals.append(_label(bg, controls[i][1], 84, y, 208, 26, 13, UI.TEXT))
 
 func _build_events_panel() -> void:
-	var right_x: float = 1280.0 - 8.0 - 302.0 * UI_SCALE
-	var events_y: float = 720.0 - 8.0 - 156.0 * UI_SCALE
+	var right_x: float = view_size.x - SIDE_MARGIN - 302.0 * UI_SCALE
+	var events_y: float = _field_top() + 8.0 + 466.0 * UI_SCALE
 	var bg := _side_panel("events", "События", Rect2(right_x, events_y, 302, 156))
 	for i in range(3):
 		var y := 33 + i * 38
@@ -503,6 +1001,7 @@ func _build_events_panel() -> void:
 		dot.color = UI.MINT if i == 2 else UI.EDGE
 		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bg.add_child(dot)
+		_event_dots.append(dot)
 		var l := _label(bg, "", 28, y, 260, 36, 12, UI.TEXT if i == 2 else UI.MUTED)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.max_lines_visible = 2
@@ -547,8 +1046,8 @@ func _build_action_bar() -> void:
 	var vis_btn_w: float = btn_w * UI_SCALE
 	var vis_gap: float = gap * UI_SCALE
 	var vis_total_w: float = total_w * UI_SCALE
-	var start_x: float = (1280.0 - vis_total_w) * 0.5
-	var y: float = Panels.FIELD.end.y + 4.0
+	var start_x: float = (view_size.x - vis_total_w) * 0.5
+	var y: float = _field_bottom() + 4.0
 	for i in range(n):
 		var d: Dictionary = defs[i]
 		var type_id: int = int(d["type"])
@@ -592,7 +1091,7 @@ func _build_action_bar() -> void:
 
 func _build_hint() -> void:
 	var hint_w: float = 632.0 * UI_SCALE
-	_label(self, "ПКМ — цель · Tab — панели · H/B/V/G/T/E/F — действия · U/Z — окна", (1280.0 - hint_w) * 0.5, Panels.FIELD.end.y + 60.0, hint_w, 18.0 * UI_SCALE, 8, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	_hint_label = _label(self, "ПКМ — цель · Tab — панели · H/B/V/G/T/E/F — действия · U/Z — окна", (view_size.x - hint_w) * 0.5, _field_bottom() + 60.0, hint_w, 18.0 * UI_SCALE, 8, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 
 # ---------------------------------------------------------------------------
 # Модальные панели (лазарет, улучшения, статус)
@@ -601,14 +1100,11 @@ func _build_hint() -> void:
 func _build_upgrades_panel() -> void:
 	upgrades_panel = PanelContainer.new()
 	upgrades_panel.name = "UpgradesPanel"
-	upgrades_panel.set_anchors_preset(Control.PRESET_CENTER)
-	upgrades_panel.offset_left = -310
-	upgrades_panel.offset_top = -205
-	upgrades_panel.offset_right = 310
-	upgrades_panel.offset_bottom = 205
+	upgrades_panel.size = MODAL_UPGRADES_SIZE
 	upgrades_panel.add_theme_stylebox_override("panel", UI.panel(16))
 	upgrades_panel.scale = Vector2.ONE * UI_SCALE
-	upgrades_panel.pivot_offset = Vector2(310, 205)
+	upgrades_panel.pivot_offset = Vector2.ZERO
+	upgrades_panel.clip_contents = true
 	upgrades_panel.visible = false
 	add_child(upgrades_panel)
 	var v := VBoxContainer.new()
@@ -624,14 +1120,11 @@ func _build_upgrades_panel() -> void:
 func _build_revive_panel() -> void:
 	revive_panel = PanelContainer.new()
 	revive_panel.name = "RevivePanel"
-	revive_panel.set_anchors_preset(Control.PRESET_CENTER)
-	revive_panel.offset_left = -325
-	revive_panel.offset_top = -240
-	revive_panel.offset_right = 325
-	revive_panel.offset_bottom = 240
+	revive_panel.size = MODAL_REVIVE_SIZE
 	revive_panel.add_theme_stylebox_override("panel", UI.panel(16))
 	revive_panel.scale = Vector2.ONE * UI_SCALE
-	revive_panel.pivot_offset = Vector2(325, 240)
+	revive_panel.pivot_offset = Vector2.ZERO
+	revive_panel.clip_contents = true
 	revive_panel.visible = false
 	add_child(revive_panel)
 	var v := VBoxContainer.new()
@@ -661,14 +1154,11 @@ func _build_revive_panel() -> void:
 func _build_status_panel() -> void:
 	_status_panel = PanelContainer.new()
 	_status_panel.name = "StatusPanel"
-	_status_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_status_panel.offset_left = -280
-	_status_panel.offset_top = -70
-	_status_panel.offset_right = 280
-	_status_panel.offset_bottom = 70
+	_status_panel.size = MODAL_STATUS_SIZE
 	_status_panel.add_theme_stylebox_override("panel", UI.panel(18))
 	_status_panel.scale = Vector2.ONE * UI_SCALE
-	_status_panel.pivot_offset = Vector2(280, 70)
+	_status_panel.pivot_offset = Vector2.ZERO
+	_status_panel.clip_contents = true
 	_status_panel.visible = false
 	add_child(_status_panel)
 	status_label = _label(_status_panel, "", 0, 0, 520, 100, 18, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, false)
@@ -687,7 +1177,7 @@ func refresh_hud() -> void:
 	var map = main.map
 	if panels.bodies.map.visible:
 		_debug_controls.visible = main.debug_draw
-		_minimap.size.y = 82 if main.debug_draw else 108
+		_layout_map_content(panels.bodies.map)
 		_minimap.refresh()
 
 	var avg_mot: float = main._avg_carry_motivation()
@@ -1238,6 +1728,7 @@ func show_status(text: String) -> void:
 	status_label.text = text
 	if _status_panel != null:
 		_status_panel.visible = true
+		_sync_grips()
 
 func clear_status() -> void:
 	if status_label == null:
@@ -1245,18 +1736,21 @@ func clear_status() -> void:
 	status_label.text = ""
 	if _status_panel != null:
 		_status_panel.visible = false
+		_sync_grips()
 
 func set_revive_open(open: bool) -> void:
 	if revive_panel != null:
 		revive_panel.visible = open
 	if open:
 		refresh_revive_ui()
+	_sync_grips()
 
 func set_upgrades_open(open: bool) -> void:
 	if upgrades_panel != null:
 		upgrades_panel.visible = open
 	if open:
 		refresh_upgrades_ui()
+	_sync_grips()
 
 func reset_lair_mode_label() -> void:
 	if lair_mode_label != null:

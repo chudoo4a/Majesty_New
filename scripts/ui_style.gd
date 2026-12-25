@@ -2,7 +2,8 @@ extends RefCounted
 ## Общая палитра меню, игровой панели и диалогов.
 
 const INK := Color("0b171b")
-const SURFACE := Color("112328fa")
+# Окна/панели интерфейса на 35% прозрачны (alpha 0.65); текст и иконки остаются непрозрачными.
+const SURFACE := Color(0.0666667, 0.1372549, 0.1568627, 0.65)
 const RAISED := Color("1c3439")
 const EDGE := Color("365156")
 const TEXT := Color("f1f5ed")

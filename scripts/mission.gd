@@ -20,6 +20,8 @@ var near_finish := false
 var action: Button
 var caption: Label
 var marker := "Выход"
+var _panel_row: Control = null
+var _panel_world: Node = null
 
 func _init(run: Journey) -> void:
 	journey = run
@@ -72,6 +74,11 @@ func _build_panel(world) -> void:
 	row.pivot_offset = Vector2.ZERO
 	row.add_theme_constant_override("separation", 8)
 	world.hud.add_child(row)
+	_panel_row = row
+	_panel_world = world
+	_layout_row()
+	if not world.hud.layout_changed.is_connected(_layout_row):
+		world.hud.layout_changed.connect(_layout_row)
 	caption = Label.new()
 	caption.clip_text = true
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -89,6 +96,15 @@ func _build_panel(world) -> void:
 	center.pressed.connect(world._center_camera_on_king)
 	row.add_child(center)
 	_update_panel()
+
+func _layout_row() -> void:
+	if _panel_row == null or not is_instance_valid(_panel_row) or _panel_world == null or not is_instance_valid(_panel_world):
+		return
+	var vp := _panel_world.get_viewport()
+	if vp == null:
+		return
+	var view: Vector2 = vp.get_visible_rect().size
+	_panel_row.position = Vector2((view.x - _panel_row.size.x * _panel_row.scale.x) * 0.5, 4.0)
 
 func order(world) -> void:
 	if goal == Goal.RING and near_finish:
