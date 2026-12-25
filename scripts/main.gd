@@ -786,6 +786,39 @@ func _find_poi_spot(t: float, index: int = 0, preferred_biomes: Array = []) -> V
 		if too_close:
 			continue
 		return pos
+	# Фолбэк для регионов в стороне от тракта (например, кряж): ищем клетку в нужном биоме,
+	# достижимую от маршрута по сети дорог AStar.
+	if not preferred_biomes.is_empty():
+		var route_mid: Vector2 = map.sample_route(0.5)[0] if map.has_method("sample_route") else (start_w + finish_w) * 0.5
+		for _try in range(320):
+			var cell2 := Vector2i(rng.randi_range(5, map.map_width - 6), rng.randi_range(5, map.map_height - 6))
+			if not map.is_walkable(cell2):
+				continue
+			if not preferred_biomes.has(map.get_biome_at_cell(cell2)):
+				continue
+			if map.has_method("get_route_distance_cell") and map.get_route_distance_cell(cell2) < 6:
+				continue
+			if map.has_method("is_site_reserved") and map.is_site_reserved(cell2, 3):
+				continue
+			var pos2: Vector2 = map.grid_to_world(cell2) + Vector2(tile_size / 2.0, tile_size / 2.0)
+			if not _poi_footprint_clear(pos2):
+				continue
+			if pos2.distance_to(start_w) < 170 * sc or pos2.distance_to(finish_w) < 170 * sc:
+				continue
+			var close2: bool = false
+			for l2: Variant in lairs:
+				if is_instance_valid(l2) and pos2.distance_to(l2.global_position) < 200.0 * sc:
+					close2 = true
+					break
+			if not close2:
+				for vv2: Variant in villages:
+					if is_instance_valid(vv2) and pos2.distance_to(vv2.global_position) < 180.0 * sc:
+						close2 = true
+						break
+			if close2:
+				continue
+			if map.has_method("get_path_world") and not map.get_path_world(pos2, route_mid).is_empty():
+				return pos2
 	return Vector2.ZERO
 
 func _poi_clear_pos_near(pos: Vector2, radius_cells: int = 10) -> Vector2:
@@ -891,13 +924,11 @@ func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_
 	if route_pts.is_empty():
 		route_pts = PackedVector2Array([start_w, finish_w])
 	var side_base: float = 1.0 if index % 2 == 0 else -1.0
-	for attempt in range(360):
-		var t: float = clampf(t_base + rng.randf_range(-0.07, 0.07), 0.08, 0.92)
-		var lat: float = rng.randf_range(9.0, 14.0) * float(tile_size)
-		var side: float = side_base if attempt < 240 else (-side_base)
-		if attempt >= 300:
-			lat = rng.randf_range(12.0, 20.0) * float(tile_size)
-			t = clampf(t_base + rng.randf_range(-0.15, 0.15), 0.08, 0.92)
+	for attempt in range(420):
+		var t_window: float = 0.07 if attempt < 170 else (0.16 if attempt < 300 else 0.28)
+		var t: float = clampf(t_base + rng.randf_range(-t_window, t_window), 0.05, 0.95)
+		var lat: float = rng.randf_range(9.0, 14.0 if attempt < 300 else 20.0) * float(tile_size)
+		var side: float = side_base if attempt < 210 else (-side_base)
 		var along: float = rng.randf_range(-2.5, 2.5) * float(tile_size)
 		var sample: Array = _route_sample(t, route_pts)
 		var base: Vector2 = sample[0]

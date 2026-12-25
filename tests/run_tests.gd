@@ -604,7 +604,18 @@ func _test_map_generation_route_v2() -> void:
 	m.map_seed = 101
 	m.generate()
 	var rep: Dictionary = m.get_generation_report()
-	_assert(str(rep.get("mode", "")) == "route_v2", "map v2: large map uses route_v2 mode")
+	_assert(str(rep.get("mode", "")) == "biome_regions", "map v2: large map uses biome_regions mode")
+	_assert(m.regions.size() >= 6, "map B: several large biome regions created")
+	_assert(m.region_grid.size() == 84 and m.region_grid[0].size() == 112, "map B: region grid covers map")
+	_assert(m.region_edges.size() >= m.regions.size() - 1, "map B: region adjacency graph connected enough")
+	_assert(m.route_regions.size() >= 3, "map B: route crosses multiple regions")
+	_assert(m.road_edges.size() >= m.regions.size() - 1, "map B: road graph connects regions")
+	var rb_set: Dictionary = {}
+	for r_i in range(m.regions.size()):
+		rb_set[str(m.get_region_biome(r_i))] = true
+	_assert(rb_set.has("meadow") and rb_set.has("dark_forest") and rb_set.has("bog") and rb_set.has("rocky_ridge"), "map B: regions include all base biomes")
+	var mid_region: int = m.get_region_at_cell(m.route_cells[m.route_cells.size() / 2])
+	_assert(mid_region >= 0 and m.route_regions.has(mid_region), "map B: route cells lie in route regions")
 	_assert(bool(rep.get("validation", {}).get("route_connected", false)) == true, "map v2: start-finish route connected")
 	_assert(m.route_cells.size() >= 60 and m.route_world.size() == m.route_cells.size(), "map v2: curved route built")
 	_assert(m.start_cell != m.finish_cell and m.start_cell != Vector2i(2, 2), "map v2: start not fixed corner")

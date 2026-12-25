@@ -28,6 +28,15 @@ var route_dist: Array = [] # 2D int: расстояние в клетках до
 var reserved_sites: Array[Dictionary] = [] # {kind, cell, radius}
 var generation_report: Dictionary = {}
 var _ridge_anchors: Array[Vector2i] = []
+# --- Этап B: биомные регионы (Вороной), граф дорог ---
+var region_grid: Array = [] # 2D int: индекс региона
+var regions: Array[Dictionary] = [] # {id, center, biome}
+var region_edges: Array = [] # [[a,b], ...]
+var region_adjacency: Dictionary = {} # int -> Array[int]
+var road_edges: Array = [] # [[a,b], ...]
+var route_regions: Array[int] = []
+var road_cells: Array[Vector2i] = []
+var road_dist: Array = []
 var _map_tex: ImageTexture = null # заранее отрисованная текстура всей карты (1 draw call вместо ~1000)
 
 const FLOOR_COLOR := Color(0.36, 0.45, 0.28)
@@ -210,7 +219,7 @@ func generate() -> void:
 	route_world = PackedVector2Array()
 	reserved_sites.clear()
 	_ridge_anchors.clear()
-	generation_report = {"seed": map_seed, "repairs": 0, "mode": "small" if _is_small_map() else "route_v2"}
+	generation_report = {"seed": map_seed, "repairs": 0, "mode": "small" if _is_small_map() else "biome_regions"}
 	_init_grid()
 	_apply_borders()
 	if _is_small_map():
@@ -264,15 +273,442 @@ func _generate_small_map() -> void:
 func _generate_main_map() -> void:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = map_seed + 101
-	_pick_start_finish_v2(rng)
-	_plan_route(rng)
+	_build_biome_regions(rng)
+	_choose_route_regions(rng)
+	_assign_region_biomes(rng)
+	_plan_route_via_regions(rng)
+	_build_road_graph(rng)
 	_compute_route_dist()
-	_clear_route_corridor(2)
+	_compute_road_dist()
+	_clear_road_corridors()
+	_clear_around(start_cell, 5)
+	_clear_around(finish_cell, 4)
 	_generate_ridges(rng)
 	_clear_around(start_cell, 5)
 	_clear_around(finish_cell, 4)
-	_generate_coherent_biomes(rng)
+	_apply_region_biomes()
 	_reserve_initial_sites()
+
+func _build_biome_regions(rng: RandomNumberGenerator) -> void:
+	var area: int = map_width * map_height
+	var count: int = clampi(7 + int(round(float(area) / 30000.0)), 8, 10)
+	regions.clear()
+	region_grid.clear()
+	region_edges.clear()
+	region_adjacency.clear()
+	var min_margin: int = border_thickness + 4
+	var min_dist: float = sqrt(float(area) / float(maxi(1, count))) * 0.62
+	var seeds: Array[Vector2i] = []
+	var attempts: int = 0
+	while seeds.size() < count and attempts < count * 120:
+		attempts += 1
+		var c := Vector2i(rng.randi_range(min_margin, map_width - min_margin - 1), rng.randi_range(min_margin, map_height - min_margin - 1))
+		var ok: bool = true
+		for sd: Vector2i in seeds:
+			if sd.distance_to(c) < min_dist:
+				ok = false
+				break
+		if not ok and attempts < count * 80:
+			continue
+		seeds.append(c)
+	for i in range(seeds.size()):
+		regions.append({"id": i, "center": seeds[i], "biome": "meadow"})
+	var n_reg: int = regions.size()
+	# Вороной с шумной границей + лёгкое сглаживание, чтобы регионы были крупными и связными.
+	for y in range(map_height):
+		var row: Array = []
+		row.resize(map_width)
+		for x in range(map_width):
+			var best: int = 0
+			var best_d: float = 1e18
+			for i in range(n_reg):
+				var sc: Vector2i = regions[i]["center"]
+				var dx: float = float(x - sc.x)
+				var dy: float = float(y - sc.y)
+				var base: float = sqrt(dx * dx + dy * dy)
+				var wobble: float = (sin(float(x) * 0.11 + float(i) * 1.7) + cos(float(y) * 0.13 + float(i) * 2.3) + sin(float(x + y) * 0.07 + float(i) * 0.9)) * 0.8
+				var d: float = base + wobble
+				if d < best_d:
+					best_d = d
+					best = i
+			row[x] = best
+		region_grid.append(row)
+	for _pass in range(2):
+		_smooth_region_grid()
+	for i in range(n_reg):
+		var sc2: Vector2i = regions[i]["center"]
+		region_grid[sc2.y][sc2.x] = i
+	region_adjacency.clear()
+	for i in range(n_reg):
+		region_adjacency[i] = []
+	var seen: Dictionary = {}
+	for y in range(border_thickness, map_height - border_thickness):
+		for x in range(border_thickness, map_width - border_thickness):
+			var a: int = int(region_grid[y][x])
+			for off: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:
+				var nx: int = x + off.x
+				var ny: int = y + off.y
+				if nx >= map_width or ny >= map_height:
+					continue
+				var b: int = int(region_grid[ny][nx])
+				if a == b:
+					continue
+				var lo: int = mini(a, b)
+				var hi: int = maxi(a, b)
+				var key: String = "%d-%d" % [lo, hi]
+				if seen.has(key):
+					continue
+				seen[key] = true
+				region_edges.append([lo, hi])
+				(region_adjacency[lo] as Array).append(hi)
+				(region_adjacency[hi] as Array).append(lo)
+
+func _smooth_region_grid() -> void:
+	if region_grid.is_empty():
+		return
+	var n_reg: int = regions.size()
+	var copy: Array = []
+	for y in range(map_height):
+		var row: Array = []
+		row.resize(map_width)
+		for x in range(map_width):
+			row[x] = region_grid[y][x]
+		copy.append(row)
+	for y in range(border_thickness + 1, map_height - border_thickness - 1):
+		for x in range(border_thickness + 1, map_width - border_thickness - 1):
+			var counts: Dictionary = {}
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var rid: int = int(region_grid[y + dy][x + dx])
+					counts[rid] = int(counts.get(rid, 0)) + 1
+			var cur: int = int(region_grid[y][x])
+			var best_id: int = cur
+			var best_c: int = int(counts.get(cur, 0))
+			for k: Variant in counts.keys():
+				if int(counts[k]) > best_c:
+					best_c = int(counts[k])
+					best_id = int(k)
+			if best_id != cur and best_c >= 5:
+				copy[y][x] = best_id
+	region_grid = copy
+
+func _choose_route_regions(rng: RandomNumberGenerator) -> void:
+	# Старт/финиш: разные квадранты/стороны; регионы — ближайшие к углам, маршрут — по графу регионов.
+	var m: int = border_thickness + 2
+	var ix0: int = m + 1; var iy0: int = m + 1
+	var ix1: int = map_width - m - 2; var iy1: int = map_height - m - 2
+	var band_x: int = maxi(2, int(float(map_width) * 0.16))
+	var band_y: int = maxi(2, int(float(map_height) * 0.18))
+	var p_start: Vector2 = Vector2(ix0, iy0)
+	var p_finish: Vector2 = Vector2(ix1, iy1)
+	if rng.randf() < 0.35:
+		# Верх → низ, x в центральной части.
+		var mid_x0: int = maxi(ix0, int(float(map_width) * 0.26))
+		var mid_x1: int = mini(ix1, int(float(map_width) * 0.74))
+		var x_band: int = maxi(2, int(float(map_width) * 0.10))
+		var top_left: bool = rng.randf() < 0.5
+		p_start = Vector2(rng.randi_range(mid_x0, mini(mid_x1, mid_x0 + x_band)) if top_left else rng.randi_range(maxi(mid_x0, mid_x1 - x_band), mid_x1), rng.randi_range(iy0, iy0 + band_y))
+		p_finish = Vector2(rng.randi_range(maxi(mid_x0, mid_x1 - x_band), mid_x1) if top_left else rng.randi_range(mid_x0, mini(mid_x1, mid_x0 + x_band)), rng.randi_range(iy1 - band_y, iy1))
+	else:
+		# Лево → право, y сверху/снизу.
+		var left_top: bool = rng.randf() < 0.5
+		p_start = Vector2(rng.randi_range(ix0, ix0 + band_x), rng.randi_range(iy0, iy0 + band_y) if left_top else rng.randi_range(iy1 - band_y, iy1))
+		p_finish = Vector2(rng.randi_range(ix1 - band_x, ix1), rng.randi_range(iy1 - band_y, iy1) if left_top else rng.randi_range(iy0, iy0 + band_y))
+	var start_region: int = 0
+	var best_sd: float = 1e18
+	for i in range(regions.size()):
+		var c: Vector2i = regions[i]["center"]
+		var d: float = Vector2(c).distance_to(p_start)
+		if d < best_sd:
+			best_sd = d
+			start_region = i
+	var finish_region: int = start_region
+	var best_fd: float = -1.0
+	var sc: Vector2i = regions[start_region]["center"]
+	for i in range(regions.size()):
+		if i == start_region:
+			continue
+		var c2: Vector2i = regions[i]["center"]
+		var d2: float = Vector2(c2).distance_to(Vector2(sc))
+		# Предпочитаем регион рядом с целевым финишем и не соседний со стартом.
+		var target_d: float = Vector2(c2).distance_to(p_finish)
+		var score: float = d2 - target_d * 0.35
+		if (region_adjacency.get(start_region, []) as Array).has(i):
+			score -= 30.0
+		if score > best_fd:
+			best_fd = score
+			finish_region = i
+	# Путь по графу регионов (BFS).
+	route_regions = _region_path(start_region, finish_region)
+	if route_regions.size() < 3:
+		# Если попали в соседний регион — берём самый дальний.
+		var alt: int = start_region
+		var alt_d: float = -1.0
+		for i in range(regions.size()):
+			if i == start_region:
+				continue
+			var c3: Vector2i = regions[i]["center"]
+			var dd: float = Vector2(c3).distance_to(Vector2(sc))
+			if dd > alt_d:
+				alt_d = dd
+				alt = i
+		finish_region = alt
+		route_regions = _region_path(start_region, finish_region)
+	# Стартовая и финишная клетки внутри своих регионов, ближе к выбранным сторонам.
+	start_cell = _pick_region_cell_near(start_region, p_start, ix0, iy0, ix1, iy1)
+	finish_cell = _pick_region_cell_near(finish_region, p_finish, ix0, iy0, ix1, iy1)
+	if start_cell == finish_cell:
+		finish_cell = _pick_region_cell_near(finish_region, Vector2(ix1, iy1), ix0, iy0, ix1, iy1)
+
+func _region_path(from_r: int, to_r: int) -> Array[int]:
+	var out: Array[int] = []
+	var prev: Dictionary = {from_r: -1}
+	var queue: Array[int] = [from_r]
+	var head: int = 0
+	while head < queue.size():
+		var cur: int = queue[head]
+		head += 1
+		if cur == to_r:
+			break
+		for nb: Variant in region_adjacency.get(cur, []):
+			var n: int = int(nb)
+			if not prev.has(n):
+				prev[n] = cur
+				queue.append(n)
+	if not prev.has(to_r):
+		return [from_r, to_r]
+	var rev: Array[int] = []
+	var at: int = to_r
+	while at != -1:
+		rev.append(at)
+		at = int(prev.get(at, -1))
+	rev.reverse()
+	return rev
+
+func _pick_region_cell_near(region_id: int, target: Vector2, ix0: int, iy0: int, ix1: int, iy1: int) -> Vector2i:
+	var best := Vector2i(int(target.x), int(target.y))
+	var best_d: float = 1e18
+	for y in range(iy0, iy1 + 1):
+		for x in range(ix0, ix1 + 1):
+			if int(region_grid[y][x]) != region_id:
+				continue
+			var d: float = Vector2(x, y).distance_to(target)
+			if d < best_d:
+				best_d = d
+				best = Vector2i(x, y)
+	best.x = clampi(best.x, ix0, ix1)
+	best.y = clampi(best.y, iy0, iy1)
+	return best
+
+func _assign_region_biomes(rng: RandomNumberGenerator) -> void:
+	var n_reg: int = regions.size()
+	var assigned: Array = []
+	assigned.resize(n_reg)
+	for i in range(n_reg):
+		assigned[i] = ""
+	if route_regions.size() >= 2:
+		assigned[route_regions[0]] = "meadow"
+		var last_idx: int = route_regions.size() - 1
+		assigned[route_regions[last_idx]] = "dark_forest"
+		if route_regions.size() >= 4:
+			assigned[route_regions[last_idx - 1]] = "dark_forest"
+		for k in range(1, route_regions.size() - 1):
+			if str(assigned[route_regions[k]]) == "":
+				assigned[route_regions[k]] = "meadow"
+	var remaining: Array[int] = []
+	for i in range(n_reg):
+		if str(assigned[i]) == "":
+			remaining.append(i)
+	var need: Array[String] = ["bog", "rocky_ridge"]
+	for r_i in range(remaining.size()):
+		var rid: int = remaining[r_i]
+		if r_i < need.size():
+			assigned[rid] = need[r_i]
+		else:
+			assigned[rid] = ["meadow", "dark_forest", "bog", "rocky_ridge"][rng.randi_range(0, 3)]
+	if not assigned.has("bog"):
+		assigned[remaining[0] if remaining.size() > 0 else 0] = "bog"
+	if not assigned.has("rocky_ridge"):
+		var fallback_id: int = remaining[mini(1, remaining.size() - 1)] if remaining.size() > 0 else 0
+		assigned[fallback_id] = "rocky_ridge"
+	if not assigned.has("meadow"):
+		assigned[route_regions[0] if route_regions.size() > 0 else 0] = "meadow"
+	for i in range(n_reg):
+		regions[i]["biome"] = str(assigned[i])
+
+func _plan_route_via_regions(rng: RandomNumberGenerator) -> void:
+	var points: Array[Vector2] = [Vector2(start_cell)]
+	for k in range(1, route_regions.size() - 1):
+		var c: Vector2i = regions[route_regions[k]]["center"]
+		var jitter_x: int = rng.randi_range(-2, 2)
+		var jitter_y: int = rng.randi_range(-2, 2)
+		var pt := Vector2(c.x + jitter_x, c.y + jitter_y)
+		pt.x = clampf(pt.x, float(border_thickness + 4), float(map_width - border_thickness - 5))
+		pt.y = clampf(pt.y, float(border_thickness + 4), float(map_height - border_thickness - 5))
+		points.append(pt)
+	points.append(Vector2(finish_cell))
+	var smooth: Array[Vector2] = points.duplicate()
+	for _it in range(2):
+		var nxt: Array[Vector2] = []
+		nxt.append(smooth[0])
+		for i in range(smooth.size() - 1):
+			var a: Vector2 = smooth[i]
+			var b: Vector2 = smooth[i + 1]
+			nxt.append(a.lerp(b, 0.25))
+			nxt.append(a.lerp(b, 0.75))
+		nxt.append(smooth[smooth.size() - 1])
+		smooth = nxt
+	route_cells.clear()
+	var prev_cell: Vector2i = Vector2i(roundi(smooth[0].x), roundi(smooth[0].y))
+	for i in range(1, smooth.size()):
+		var next_cell: Vector2i = Vector2i(roundi(smooth[i].x), roundi(smooth[i].y))
+		_append_line_cells(prev_cell, next_cell)
+		prev_cell = next_cell
+	if route_cells.is_empty():
+		_append_line_cells(start_cell, finish_cell)
+	_rebuild_route_world()
+
+func _build_road_graph(rng: RandomNumberGenerator) -> void:
+	road_edges.clear()
+	road_cells.clear()
+	for c: Vector2i in route_cells:
+		road_cells.append(c)
+	var n_reg: int = regions.size()
+	# Kruskal MST по рёбрам соседства регионов (вес — расстояние между центрами).
+	var edges_sorted: Array = region_edges.duplicate()
+	edges_sorted.sort_custom(func(a, b):
+		var da: float = Vector2(regions[int(a[0])]["center"]).distance_to(Vector2(regions[int(a[1])]["center"]))
+		var db: float = Vector2(regions[int(b[0])]["center"]).distance_to(Vector2(regions[int(b[1])]["center"]))
+		return da < db)
+	var parent: Array[int] = []
+	for i in range(n_reg):
+		parent.append(i)
+	var selected: Dictionary = {}
+	for e: Variant in edges_sorted:
+		var a: int = int(e[0]); var b: int = int(e[1])
+		if _uf_find(parent, a) != _uf_find(parent, b):
+			_uf_union(parent, a, b)
+			selected["%d-%d" % [a, b]] = [a, b]
+	# Рёбра основного маршрута обязательны.
+	for k in range(route_regions.size() - 1):
+		var ra: int = route_regions[k]
+		var rb: int = route_regions[k + 1]
+		var lo: int = mini(ra, rb); var hi: int = maxi(ra, rb)
+		selected["%d-%d" % [lo, hi]] = [lo, hi]
+	# 1–2 дополнительных ребра для циклов/альтернативных путей.
+	var extras: Array = []
+	for e2: Variant in edges_sorted:
+		var key2: String = "%d-%d" % [mini(int(e2[0]), int(e2[1])), maxi(int(e2[0]), int(e2[1]))]
+		if not selected.has(key2):
+			extras.append([int(e2[0]), int(e2[1])])
+	var extra_n: int = mini(2, extras.size())
+	for i in range(extra_n):
+		var pick_i: int = rng.randi_range(0, mini(extras.size() - 1, 5))
+		var ex: Array = extras[pick_i]
+		selected["%d-%d" % [mini(int(ex[0]), int(ex[1])), maxi(int(ex[0]), int(ex[1]))]] = ex
+		extras.remove_at(pick_i)
+	for k2: Variant in selected.keys():
+		var pair: Array = selected[k2]
+		road_edges.append(pair)
+		_add_curved_road(int(pair[0]), int(pair[1]), rng)
+
+func _uf_find(parent: Array[int], x: int) -> int:
+	var r: int = x
+	while parent[r] != r:
+		r = parent[r]
+	while parent[x] != r:
+		var nxt: int = parent[x]
+		parent[x] = r
+		x = nxt
+	return r
+
+func _uf_union(parent: Array[int], a: int, b: int) -> void:
+	var ra: int = _uf_find(parent, a)
+	var rb: int = _uf_find(parent, b)
+	if ra != rb:
+		parent[ra] = rb
+
+func _add_curved_road(a: int, b: int, rng: RandomNumberGenerator) -> void:
+	var ca: Vector2i = regions[a]["center"]
+	var cb: Vector2i = regions[b]["center"]
+	var va: Vector2 = Vector2(ca)
+	var vb: Vector2 = Vector2(cb)
+	var mid: Vector2 = (va + vb) * 0.5
+	var dir: Vector2 = vb - va
+	var dist: float = dir.length()
+	if dist < 1.0:
+		return
+	var perp: Vector2 = Vector2(-dir.y, dir.x) / dist
+	mid += perp * dist * rng.randf_range(-0.18, 0.18)
+	var pts: Array[Vector2] = [va, mid, vb]
+	var smooth: Array[Vector2] = [pts[0], pts[0].lerp(pts[1], 0.5), pts[1], pts[1].lerp(pts[2], 0.5), pts[2]]
+	var cells: Array[Vector2i] = []
+	var prev_c: Vector2i = Vector2i(roundi(smooth[0].x), roundi(smooth[0].y))
+	for i in range(1, smooth.size()):
+		var nxt_c: Vector2i = Vector2i(roundi(smooth[i].x), roundi(smooth[i].y))
+		_tmp_line_cells(prev_c, nxt_c, cells)
+		prev_c = nxt_c
+	for c: Vector2i in cells:
+		if c.x >= border_thickness + 2 and c.y >= border_thickness + 2 and c.x < map_width - border_thickness - 2 and c.y < map_height - border_thickness - 2:
+			road_cells.append(c)
+
+func _compute_road_dist() -> void:
+	road_dist.clear()
+	for y in range(map_height):
+		var row: Array = []
+		row.resize(map_width)
+		for x in range(map_width):
+			row[x] = 9999
+		road_dist.append(row)
+	var queue: Array[Vector2i] = []
+	for c: Vector2i in road_cells:
+		if c.x >= 0 and c.y >= 0 and c.x < map_width and c.y < map_height:
+			road_dist[c.y][c.x] = 0
+			queue.append(c)
+	var head: int = 0
+	while head < queue.size():
+		var cur: Vector2i = queue[head]
+		head += 1
+		var d: int = int(road_dist[cur.y][cur.x])
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				if dx == 0 and dy == 0:
+					continue
+				var nx: int = cur.x + dx
+				var ny: int = cur.y + dy
+				if nx < 0 or ny < 0 or nx >= map_width or ny >= map_height:
+					continue
+				if int(road_dist[ny][nx]) > d + 1:
+					road_dist[ny][nx] = d + 1
+					queue.append(Vector2i(nx, ny))
+
+func _clear_road_corridors() -> void:
+	for c: Vector2i in route_cells:
+		_clear_around(c, 2)
+	for c2: Vector2i in road_cells:
+		_clear_around(c2, 1)
+	_clear_around(start_cell, 4)
+	_clear_around(finish_cell, 4)
+
+func _apply_region_biomes() -> void:
+	for y in range(map_height):
+		for x in range(map_width):
+			var rid: int = int(region_grid[y][x])
+			if rid >= 0 and rid < regions.size():
+				biome_grid[y][x] = str(regions[rid]["biome"])
+			else:
+				biome_grid[y][x] = "meadow"
+	for c: Vector2i in road_cells:
+		for y in range(c.y - 1, c.y + 2):
+			for x in range(c.x - 1, c.x + 2):
+				if x < 0 or y < 0 or x >= map_width or y >= map_height:
+					continue
+				if grid[y][x] == 1:
+					continue
+				if (x - c.x) * (x - c.x) + (y - c.y) * (y - c.y) <= 1:
+					biome_grid[y][x] = "old_road"
+	_paint_circle_biome(start_cell, 3, "meadow")
+	_paint_circle_biome(finish_cell, 3, "old_road")
 
 func _pick_start_finish_v2(rng: RandomNumberGenerator) -> void:
 	var m: int = border_thickness + 2
@@ -423,7 +859,7 @@ func _generate_ridges(rng: RandomNumberGenerator) -> void:
 		var angle: float = rng.randf() * TAU
 		var cx: int = rng.randi_range(border_thickness + 3, map_width - border_thickness - 4)
 		var cy: int = rng.randi_range(border_thickness + 3, map_height - border_thickness - 4)
-		if int(route_dist[cy][cx]) < 11:
+		if int(route_dist[cy][cx]) < 11 or int(road_dist[cy][cx]) < 4:
 			continue
 		if Vector2i(cx, cy).distance_to(start_cell) < 12 or Vector2i(cx, cy).distance_to(finish_cell) < 12:
 			continue
@@ -444,18 +880,30 @@ func _generate_ridges(rng: RandomNumberGenerator) -> void:
 			_paint_wall_disc(roundi(p.x), roundi(p.y), w, 8)
 		_ridge_anchors.append(Vector2i(cx, cy))
 		made += 1
-	# Мелкие скальные выходы «оживляют» фланги, но не трогают коридор.
+	# Мелкие скальные выходы — только в каменистом регионе или рядом с грядами.
 	var cluster_count: int = clampi(10 + int(round(float(map_width) * float(map_height) / 5000.0)), 10, 26)
 	for _i in range(cluster_count):
-		for _try in range(12):
+		for _try in range(14):
 			var cx2: int = rng.randi_range(border_thickness + 3, map_width - border_thickness - 4)
 			var cy2: int = rng.randi_range(border_thickness + 3, map_height - border_thickness - 4)
 			var d: int = int(route_dist[cy2][cx2])
-			if d < 5 or d > 30:
+			if d < 6 or d > 34 or int(road_dist[cy2][cx2]) < 3:
 				continue
 			if Vector2i(cx2, cy2).distance_to(start_cell) < 9 or Vector2i(cx2, cy2).distance_to(finish_cell) < 9:
 				continue
-			_paint_wall_disc(cx2, cy2, rng.randf_range(1.0, 2.2), 4)
+			var region_ok: bool = false
+			if region_grid.size() > cy2 and region_grid[cy2].size() > cx2:
+				var rid: int = int(region_grid[cy2][cx2])
+				if rid >= 0 and rid < regions.size() and str(regions[rid].get("biome", "")) == "rocky_ridge":
+					region_ok = true
+			if not region_ok:
+				for ra: Vector2i in _ridge_anchors:
+					if Vector2i(cx2, cy2).distance_to(ra) <= 11:
+						region_ok = true
+						break
+			if not region_ok:
+				continue
+			_paint_wall_disc(cx2, cy2, rng.randf_range(1.4, 2.6), 4)
 			break
 
 func _paint_wall_disc(cx: int, cy: int, radius: float, min_route_dist: int) -> void:
@@ -471,6 +919,8 @@ func _paint_wall_disc(cx: int, cy: int, radius: float, min_route_dist: int) -> v
 			if dx * dx + dy * dy > radius * radius:
 				continue
 			if int(route_dist[y][x]) < min_route_dist:
+				continue
+			if road_dist.size() > y and int(road_dist[y][x]) < 3:
 				continue
 			if Vector2i(x, y).distance_to(start_cell) < 8 or Vector2i(x, y).distance_to(finish_cell) < 7:
 				continue
@@ -641,6 +1091,18 @@ func _route_tangent_at(t: float) -> Vector2:
 func sample_route(t: float) -> Array:
 	return [_route_point_at(t), _route_tangent_at(t)]
 
+func get_region_at_cell(cell: Vector2i) -> int:
+	if region_grid.size() <= cell.y or region_grid[cell.y].size() <= cell.x:
+		return -1
+	if cell.x < 0 or cell.y < 0:
+		return -1
+	return int(region_grid[cell.y][cell.x])
+
+func get_region_biome(region_id: int) -> String:
+	if region_id < 0 or region_id >= regions.size():
+		return ""
+	return str(regions[region_id].get("biome", ""))
+
 func get_route_world() -> PackedVector2Array:
 	return route_world
 
@@ -697,6 +1159,18 @@ func _finalize_generation_report(route_connected: bool) -> void:
 	generation_report["reserved_sites"] = reserved_sites.size()
 	generation_report["validation"] = {"route_connected": route_connected}
 	generation_report["village_min_biomes_ok"] = bool(float(biome_cov.get("dark_forest", 0.0)) >= 0.02 and float(biome_cov.get("meadow", 0.0)) >= 0.05)
+	generation_report["regions"] = regions.size()
+	generation_report["region_biomes"] = _region_biome_summary()
+	generation_report["route_regions"] = route_regions.duplicate()
+	generation_report["road_edges"] = road_edges.size()
+
+func _region_biome_summary() -> Dictionary:
+	var out: Dictionary = {}
+	for r: Variant in regions:
+		var rd: Dictionary = r
+		var b: String = str(rd.get("biome", ""))
+		out[b] = int(out.get(b, 0)) + 1
+	return out
 
 func get_generation_report() -> Dictionary:
 	return generation_report.duplicate(true)
