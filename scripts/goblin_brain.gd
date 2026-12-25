@@ -74,11 +74,6 @@ func evaluate_needs(g: Variant, policy_pref: String) -> Dictionary:
 	var drum_inf: float = g._stimulus_influence("drum")
 	var whip_inf: float = g._stimulus_influence("whip")
 	var carry_drive_now: float = motiv * 1.0 + drum_inf * 0.6 + whip_inf * 0.8
-	var gold_node: Node2D = g._find_nearest_stimulus("gold")
-	var gold_inf: float = 0.0
-	if gold_node != null:
-		var d: float = g.global_position.distance_to(gold_node.global_position)
-		gold_inf = (1.0 - clampf(d / 500.0, 0.0, 1.0))
 	var path_locked: bool = float(g._path_fail_cd) > 0.0
 
 	# --- CARRY (only when destination/target is designated) ---
@@ -139,23 +134,14 @@ func evaluate_needs(g: Variant, policy_pref: String) -> Dictionary:
 		out.append({"action":"eat_food","score":food_seek,"reason":"food_or_motivation","target":food_node})
 
 	# --- GOLD activities ---
-	if gold_node != null and not path_locked:
-		var gold_leash: float = g._personal_leash()
-		var gold_home_d: float = gold_node.global_position.distance_to(g._home_pos())
-		if gold_home_d <= gold_leash * 2.2:
-			var score_gold2: float = gold_inf * (0.9 if carry_drive_now < 0.2 else 0.15)
-			if g.goblin_type == g.GoblinType.WARRIOR:
-				score_gold2 = gold_inf * 0.45
-			if g._free_for_self():
-				score_gold2 = maxf(score_gold2, gold_inf * 0.75)
-			if not g._free_for_self() and gold_node != null and g.global_position.distance_to(gold_node.global_position) > 120.0:
-				score_gold2 *= 0.2
-			if g.personality == "greedy": score_gold2 *= 1.35
-			score_gold2 += float(g.drives.get("greed", 0.0)) * 0.20
-			score_gold2 += g._policy_bonus_for("gold", 0.25, g.POLICY_BONUS_MAX)
-			if gold_home_d > gold_leash * 1.2:
-				score_gold2 *= 0.15
-			out.append({"action":"gold","score":score_gold2,"reason":"gold_nearby","target":gold_node})
+	# Выбираем не «ближайшее» золото, а лучшую цель по всем видимым кучам/приманкам:
+	# учитываем дистанцию, поводок (плавное затухание вместо резкого обрыва),
+	# роль/характер, занятость других гоблинов и приоритеты безопасности/переноски.
+	if not path_locked and g.world != null and g.world.has_method("get_stimuli"):
+		var gold_free_self: bool = g._free_for_self()
+		var gold_best: Dictionary = evaluate_gold(g, gold_free_self)
+		if not gold_best.is_empty():
+			out.append(gold_best)
 
 	# --- RALLY to drum position (non-carriers may gather there) ---
 	if drum_inf > 0.1 and g.goblin_type == g.GoblinType.WARRIOR and not path_locked:
@@ -202,6 +188,141 @@ func evaluate_needs(g: Variant, policy_pref: String) -> Dictionary:
 				raid_score *= 0.45
 			out.append({"action":"raid_village","score":raid_score,"reason":str(raid_cand.get("reason","village_loot")),"ratio":float(raid_cand.get("ratio",0.0)),"required":float(raid_cand.get("required",0.6)),"village":raid_cand.get("village", null),"loot_target":raid_cand.get("target", {})})
 	return {"candidates": out, "raid_reason": raid_cand_reason}
+
+## Безопасность для сбора золота: под боем/ранен/враг рядом/король в опасности
+## гоблин не отвлекается на золото. Это не «запрет» действия, а сильное подавление:
+## кандидат остаётся в телеметрии с низким весом, но никогда не перебивает wander.
+func _gold_safety_blocked(g: Variant) -> bool:
+	if g.king == null or not is_instance_valid(g.king):
+		return true
+	if g.state in [g.State.CARRYING, g.State.FLEEING, g.State.HEALING, g.State.ATTACKING, g.State.GUARDING, g.State.LOOTING]:
+		return true
+	if g._king_in_danger():
+		return true
+	if float(g.hp) / float(maxi(1, int(g.max_hp))) < 0.55:
+		return true
+	var e: Variant = g._find_nearest_enemy()
+	if e != null and is_instance_valid(e) and g.global_position.distance_to(e.global_position) < 140.0:
+		return true
+	if g._under_attack_now():
+		return true
+	return false
+
+## Кучу уже забрал более близкий союзник? Тогда не дублируем забег (экономия ног),
+## но если куча одна — штраф мягкий и она всё равно может быть выбрана.
+func _gold_claimed_by_other(g: Variant, s: Variant) -> bool:
+	if g.world == null or not g.world.has_method("get_goblins"):
+		return false
+	if not (s is Node2D):
+		return false
+	var pos_s: Vector2 = (s as Node2D).global_position
+	var my_d: float = g.global_position.distance_to(pos_s)
+	var my_id: int = int(g.get_instance_id())
+	for other: Variant in g.world.get_goblins():
+		if other == g or not is_instance_valid(other):
+			continue
+		if not ("_gather_target" in other) or other._gather_target != s:
+			continue
+		if not ("_current_choice" in other) or str(other._current_choice) != "gold":
+			continue
+		if "alive" in other and not bool(other.alive):
+			continue
+		var od: float = (other as Node2D).global_position.distance_to(pos_s)
+		if od < my_d - 8.0 or (absf(od - my_d) <= 8.0 and int(other.get_instance_id()) < my_id):
+			return true
+	return false
+
+## Оценка всех видимых куч золота/приманок. Возвращает лучшего кандидата action="gold"
+## или пустой словарь, если золота в пределах досягаемости нет.
+func evaluate_gold(g: Variant, free_self: bool) -> Dictionary:
+	var raw: Array = g.world.get_stimuli("gold")
+	if raw.is_empty():
+		return {}
+	var leash: float = g._personal_leash()
+	var home_pos: Vector2 = g._home_pos()
+	# Золото можно собрать чуть дальше обычного поводка (до 2.2×), с плавным
+	# затуханием к краю: drop из-под убитого врага не теряется, но за 2.2×
+	# гоблин не уходит (инвариант «жизнь у короля/стоянки» сохраняется).
+	var reach: float = maxf(leash * 2.2, 220.0)
+	var blocked: bool = _gold_safety_blocked(g)
+	var king: Variant = g.king
+	var king_needs_carrier: bool = king != null and is_instance_valid(king) \
+		and ("has_target" in king) and bool(king.has_target) \
+		and king.has_free_slot() and float(g.carry_motivation) > 5.0
+	var best: Dictionary = {}
+	var best_score: float = -1.0
+	for s: Variant in raw:
+		if not is_instance_valid(s) or not (s is Node2D):
+			continue
+		if "taken" in s and bool(s.taken):
+			continue
+		# StubWorld в тестах может отдавать весь список стимулов без фильтра по типу.
+		if "stimulus_type" in s and int(s.stimulus_type) != 0: # StimulusType.GOLD == 0
+			continue
+		var gold_pos: Vector2 = (s as Node2D).global_position
+		var d: float = g.global_position.distance_to(gold_pos)
+		var prox: float = 1.0 - clampf(d / 500.0, 0.0, 1.0)
+		if prox <= 0.0:
+			continue
+		var home_d: float = gold_pos.distance_to(home_pos)
+		if home_d > reach:
+			continue
+		var home_factor: float = 1.0
+		if home_d > leash * 1.2:
+			var t_home: float = clampf((home_d - leash * 1.2) / maxf(reach - leash * 1.2, 1.0), 0.0, 1.0)
+			home_factor = lerpf(0.85, 0.55, t_home)
+		var sc: float = prox * 0.85 * home_factor
+		var is_lure: bool = ("is_lure" in s) and bool(s.is_lure)
+		if is_lure:
+			# Приманка игрока (G) — явный сигнал «иди сюда»: чуть выше обычной кучи.
+			sc *= 1.15
+		# Роли: собиратель — лучший добытчик, воин/барабанщик/носильщик менее склонны.
+		match int(g.goblin_type):
+			3: # GATHERER
+				sc *= 1.35
+			2: # WARRIOR
+				sc *= 0.45
+			1: # CARRIER
+				sc *= 0.75
+			4: # ARCHER
+				sc *= 0.80
+			5: # DRUMMER
+				sc *= 0.65
+			_:
+				sc *= 1.0
+		# Характер: жадный любит золото, трусливый менее склонен отходить за ним.
+		if g.personality == "greedy":
+			sc *= 1.35
+		elif g.personality == "coward":
+			sc *= 0.85
+		# Приоритеты: при опасности золото ниже wander; при нужде короля в носильщиках —
+		# заметно ниже carry, но не исчезает из телеметрии.
+		if blocked:
+			sc *= 0.08
+		elif not free_self:
+			if king_needs_carrier:
+				sc *= 0.30
+			else:
+				sc *= 0.45
+		sc += float(g.drives.get("greed", 0.0)) * 0.18
+		sc += g._policy_bonus_for("gold", 0.25, g.POLICY_BONUS_MAX)
+		# Уже идёт к этой куче — небольшой бонус удержания цели.
+		if ("_gather_target" in g) and g._gather_target == s:
+			sc += 0.06
+		# Конкуренция за одну кучу: более близкий союзник уже идёт — уступаем.
+		if _gold_claimed_by_other(g, s):
+			sc *= 0.55
+		if blocked:
+			sc = minf(sc, 0.05)
+		elif not free_self:
+			sc = minf(sc, 0.25)
+		if sc > best_score:
+			best_score = sc
+			best = {
+				"action": "gold", "score": sc, "reason": "gold_nearby",
+				"target": s, "dist": d, "home_dist": home_d, "lure": is_lure,
+			}
+	return best
 
 ## Социальные действия: лучник-одиночка, барабанщик у воина, стая.
 func evaluate_social(g: Variant) -> Array:

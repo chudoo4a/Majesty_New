@@ -84,6 +84,9 @@ var _lod_level: int = 0
 var age_sec: float = 0.0
 var _lair_heal_timer: float = 0.0
 var _lair_heal_acc: float = 0.0
+# Падальщик (life_substate == "scavenge"): идёт к брошенной еде/мясу или золоту-добыче,
+# чтобы подобрать их и (если привязан к логову) унести золото в клад.
+var _forage_target: Node2D = null
 
 func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, patrol: Array[Vector2] = []) -> void:
 	map = _map
@@ -99,6 +102,7 @@ func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, 
 	_migrate_timer = randf_range(35.0, 65.0)
 	_life_timer = 0.0
 	life_substate = "idle_none"
+	_forage_target = null
 	_sprite_tex = _load_sprite_texture()
 	if _sprite_tex != null:
 		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
@@ -437,6 +441,113 @@ func _update_life_systems(delta: float) -> void:
 				_stuck_last_pos = global_position
 
 
+func _forage_radius() -> float:
+	return maxf(140.0, home_radius * 1.7)
+
+
+## Ищет добычу для падальщика в радиусе вокруг дома/логова: еду/мясо или
+## золотую кучу-добычу (is_loot, не приманка игрока). Залежи у живых логов
+## не трогаем, чтобы не обнулять стартовые клады, которые должны достаться гоблинам.
+func _is_lair_stash(pos: Vector2) -> bool:
+	if lair != null and is_instance_valid(lair) and ("alive" in lair) and bool(lair.alive) \
+			and (lair is Node2D) and pos.distance_to((lair as Node2D).global_position) < 150.0:
+		return true
+	if world != null and world.has_method("get_lairs"):
+		for l: Variant in world.get_lairs():
+			if not is_instance_valid(l) or not (l is Node2D):
+				continue
+			if ("alive" in l) and not bool(l.alive):
+				continue
+			if pos.distance_to((l as Node2D).global_position) < 150.0:
+				return true
+	return false
+
+func _find_forage_target() -> Node2D:
+	if is_camp_vermin or world == null or not world.has_method("get_stimuli"):
+		return null
+	var radius: float = _forage_radius()
+	var best: Node2D = null
+	var best_score: float = 1.0e9
+	for kind: String in ["food", "gold"]:
+		for s: Variant in world.get_stimuli(kind):
+			if not is_instance_valid(s) or not (s is Node2D):
+				continue
+			if "taken" in s and bool(s.taken):
+				continue
+			if "stimulus_type" in s:
+				var st: int = int(s.stimulus_type)
+				if kind == "gold" and st != 0: # StimulusType.GOLD
+					continue
+				if kind == "food" and st != 1: # StimulusType.FOOD
+					continue
+			var sp: Vector2 = (s as Node2D).global_position
+			var home_d: float = home_pos.distance_to(sp)
+			if home_d > radius:
+				continue
+			if kind == "gold":
+				if ("is_lure" in s) and bool(s.is_lure):
+					continue
+				if not ("is_loot" in s and bool(s.is_loot)):
+					continue
+				# Даём гоблинам шанс забрать свежую добычу: падальщик трогает кучу,
+				# только если она пролежала >= 8 секунд.
+				if ("_t" in s) and float(s._t) < 8.0:
+					continue
+				if _is_lair_stash(sp):
+					continue
+			var score: float = global_position.distance_to(sp)
+			if kind == "gold":
+				score *= 0.9
+			if score < best_score:
+				best_score = score
+				best = s as Node2D
+	return best
+
+
+func _consume_forage_target() -> void:
+	var s: Node2D = _forage_target
+	_forage_target = null
+	if s == null or not is_instance_valid(s):
+		return
+	if "taken" in s and bool(s.taken):
+		return
+	var st: int = int(s.stimulus_type) if "stimulus_type" in s else -1
+	var pos: Vector2 = s.global_position
+	var food_kind: String = str(s.food_kind) if "food_kind" in s else ""
+	var food_source: String = str(s.source_type) if "source_type" in s else ""
+	var gold_amount: int = int(s.amount) if "amount" in s else 0
+	var took: bool = true
+	if s.has_method("take"):
+		took = bool(s.take())
+	else:
+		s.queue_free()
+	if not took:
+		return
+	if st == 0: # StimulusType.GOLD
+		if lair != null and is_instance_valid(lair) and lair.alive and lair.has_method("add_treasure"):
+			lair.add_treasure(1)
+		if world != null:
+			if world.has_method("inc_stat"):
+				world.inc_stat("enemy_gold_stolen")
+			if world.has_method("record_world_event"):
+				world.record_world_event("monster_stole_gold", {
+					"enemy": name, "enemy_type": int(enemy_type), "lair_id": lair_id,
+					"gold": gold_amount, "x": pos.x, "y": pos.y,
+				})
+		_log("STOLE gold=%d lair=%d" % [gold_amount, lair_id])
+	else:
+		if world != null:
+			if world.has_method("inc_stat"):
+				world.inc_stat("enemy_food_foraged")
+			if world.has_method("record_world_event"):
+				world.record_world_event("monster_foraged", {
+					"enemy": name, "enemy_type": int(enemy_type), "lair_id": lair_id,
+					"food_kind": food_kind, "source": food_source, "x": pos.x, "y": pos.y,
+				})
+		_log("FORAGE food=%s src=%s" % [food_kind, food_source])
+	_enter_state(EnemyState.HOME_IDLE)
+
+
 func _pick_life_substate() -> String:
 	var r: float = randf()
 	match enemy_type:
@@ -535,6 +646,13 @@ func _start_life_substate(sub: String) -> void:
 	_life_timer = dur
 	if state in [EnemyState.HOME_IDLE, EnemyState.SLEEP, EnemyState.GUARD]:
 		idle_timer = maxf(idle_timer, dur)
+	# Падальщик выбирает конкретную добычу рядом с домом и идёт к ней.
+	if sub == "scavenge" and not is_camp_vermin:
+		_forage_target = _find_forage_target()
+		if _forage_target != null:
+			_go_to(_forage_target.global_position)
+			if map != null and path.is_empty():
+				_forage_target = null
 
 
 func _try_hear_noise() -> bool:
@@ -621,6 +739,8 @@ func _enter_state(new_state: EnemyState) -> void:
 	state = new_state
 	path = PackedVector2Array()
 	path_index = 0
+	if new_state != EnemyState.WANDER_HOME:
+		_forage_target = null
 	if world != null and world.has_method("record_decision"):
 		world.record_decision({
 			"unit_name": name,
@@ -730,6 +850,13 @@ func _act(delta: float) -> void:
 				# small face/wait
 				pass
 		EnemyState.WANDER_HOME, EnemyState.PATROL, EnemyState.RETURN_HOME:
+			if state == EnemyState.WANDER_HOME and life_substate == "scavenge" and _forage_target != null:
+				if not is_instance_valid(_forage_target) or (("taken" in _forage_target) and bool(_forage_target.taken)):
+					_forage_target = null
+					_pick_home_wander_target()
+				elif global_position.distance_to(_forage_target.global_position) <= 26.0:
+					_consume_forage_target()
+					return
 			_move_along_path(delta * (0.55 if state != EnemyState.RETURN_HOME else 0.85))
 			if state == EnemyState.WANDER_HOME and life_substate == "hoard" and lair != null and is_instance_valid(lair) and lair.alive and global_position.distance_to(lair.global_position) < 100.0:
 				if lair.has_method("add_treasure"):

@@ -232,6 +232,10 @@ var sim_stats := {
 	"drum_followed_warrior": 0,
 	"enemy_passive_xp_tick": 0,
 	"enemy_peaceful_state_total": 0,
+	# Мир: монстры-падальщики и видимые события взаимодействий
+	"enemy_gold_stolen": 0,
+	"enemy_food_foraged": 0,
+	"king_defended": 0,
 	"enemy_stuck_detected": 0,
 	"enemy_investigate_triggered": 0,
 	"lair_treasure_added": 0,
@@ -2659,6 +2663,25 @@ func on_enemy_died(e: Node, killer: Node = null) -> void:
 		# M1: мясо с убитых по таблице (пауки и крысы стоянки исключены; привязанные к логову — шанс ×0.6).
 		_drop_meat_for_enemy(e)
 		_spawn_gold_drop(e.global_position, drop_amount)
+		if killer != null and is_instance_valid(killer):
+			var killer_name: String = ""
+			if "goblin_name" in killer:
+				killer_name = str(killer.goblin_name)
+			elif "villager_name_ru" in killer:
+				killer_name = str(killer.villager_name_ru)
+			else:
+				killer_name = str(killer.name)
+			var by_team: String = "other"
+			if "goblin_name" in killer:
+				by_team = "goblin"
+			elif ("is_villager" in killer and bool(killer.is_villager)) or ("is_human_soldier" in killer and bool(killer.is_human_soldier)):
+				by_team = "human"
+			record_world_event("enemy_killed", {
+				"by": killer_name, "by_id": str(killer.get_instance_id()), "by_team": by_team,
+				"enemy": str(e.name), "enemy_type": death_type, "level": int(e.level) if "level" in e else 1,
+				"lair_id": int(e.lair_id) if "lair_id" in e else -1,
+				"drop_gold": drop_amount, "x": e.global_position.x, "y": e.global_position.y,
+			})
 		# Личная доля убийцы: даже без игрока гоблин получает немного личного золота
 		# (копит на таланты, видно в инспекторе и телеметрии).
 		if killer != null and is_instance_valid(killer) and killer.has_method("receive_bounty_reward"):

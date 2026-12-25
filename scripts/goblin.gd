@@ -135,6 +135,7 @@ const ESCORT_OFFSETS := [
 	Vector2(0, -80), Vector2(0, 80), Vector2(-95, 0), Vector2(95, 0),
 ]
 var _attack_commit_cd: float = 0.0
+var _king_defend_notice_cd: float = 0.0
 # Архитектурный модуль выбора намерения; свойства ниже сохраняют прежние имена полей.
 var brain = GoblinBrainScript.new()
 var _needs_commit_action: String:
@@ -1546,6 +1547,18 @@ func _drummer_follow_needed() -> bool:
 		_drummer_following = true
 	return _drummer_following
 
+func _note_king_defended(enemy: Variant, mode: String) -> void:
+	if _king_defend_notice_cd > 0.0 or world == null:
+		return
+	_king_defend_notice_cd = 20.0
+	if world.has_method("inc_stat"):
+		world.inc_stat("king_defended")
+	if world.has_method("record_world_event"):
+		world.record_world_event("king_defended", {
+			"by": goblin_name, "by_id": str(get_instance_id()), "mode": mode,
+			"enemy": _entity_name(enemy), "x": global_position.x, "y": global_position.y,
+		})
+
 func _decide() -> void:
 	if king == null or map == null:
 		return
@@ -1623,6 +1636,7 @@ func _decide() -> void:
 					_attack_commit_cd = ATTACK_COMMIT_TIME
 					_current_choice = "attack"
 					state = State.ATTACKING
+					_note_king_defended(_attack_target, "drop_carry")
 					return
 		# Meter empty => leave stretcher and go do own business.
 		if carry_motivation <= 0.0:
@@ -1637,10 +1651,13 @@ func _decide() -> void:
 		if def_target2 != null:
 			var plan_def2: Dictionary = _best_attack_plan(true)
 			if plan_def2.has("target") and plan_def2["target"] != null and not plan_def2.get("rejected", false):
+				var was_king_defending: bool = state == State.ATTACKING and _current_choice == "attack"
 				_attack_target = plan_def2["target"]
 				_attack_commit_cd = ATTACK_COMMIT_TIME
 				_current_choice = "attack"
 				state = State.ATTACKING
+				if not was_king_defending:
+					_note_king_defended(_attack_target, "guard_king")
 				return
 
 	# Лучник не любит ближний бой: если враг подошёл вплотную — сбрасываем атаку и ищем союзника.
@@ -1953,7 +1970,11 @@ func _decide() -> void:
 		"gold":
 			_clear_intents()
 			if _gather_target != null and is_instance_valid(_gather_target):
-				_go_to(_gather_target.global_position)
+				# Не пересобираем AStar-маршрут на каждом тике, если уже идём к этой же куче.
+				var keep_gold_path: bool = state == State.GATHERING and not path.is_empty() \
+					and target_pos.distance_to(_gather_target.global_position) < 10.0
+				if not keep_gold_path:
+					_go_to(_gather_target.global_position)
 				state = State.GATHERING
 		"rally":
 			_cancel_roam()
@@ -2448,7 +2469,7 @@ func _on_arrived() -> void:
 					_stat("gold_picked")
 					_record_decision("pickup_gold", "gold_taken", float(gold_amount), gold_target, {"gold": gold_amount, "stim_id": stim_id, "stim_uid": stim_uid})
 					if world != null and world.has_method("record_world_event"):
-						world.record_world_event("pickup_gold", {"by": goblin_name, "by_id": str(get_instance_id()), "stim_id": stim_id, "gold": gold_amount})
+						world.record_world_event("pickup_gold", {"by": goblin_name, "by_id": str(get_instance_id()), "stim_id": stim_id, "gold": gold_amount, "lure": false})
 			_gather_target = null
 			state = State.WANDER
 			_pick_wander_target()
@@ -3085,6 +3106,7 @@ func _tick_combat_timers(delta: float) -> void:
 	_flee_check_cd = maxf(0.0, _flee_check_cd - delta)
 	_flee_exit_cooldown = maxf(0.0, _flee_exit_cooldown - delta)
 	_attack_commit_cd = maxf(0.0, _attack_commit_cd - delta)
+	_king_defend_notice_cd = maxf(0.0, _king_defend_notice_cd - delta)
 	_roam_cd = maxf(0.0, _roam_cd - delta)
 	_showoff_cd = maxf(0.0, _showoff_cd - delta)
 	if _roam_timer > 0.0:

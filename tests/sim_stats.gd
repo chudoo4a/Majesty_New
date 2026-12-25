@@ -20,6 +20,8 @@ var _timeline: Array = []
 var _next_stim_at: float = 5.0
 var _next_combat_at: float = 15.0
 var _next_peace_stim_at: float = 5.0
+var _next_lure_at: float = 2.0
+var gold_lure_dist: float = 300.0
 var assert_metrics: bool = false
 var sim_hz: float = 60.0
 var requested_seconds: float = 0.0
@@ -45,6 +47,7 @@ func _init() -> void:
 	json_out = _get_arg("json", "0") in ["1","true","yes"]
 	assert_metrics = _get_arg("assert-metrics", "0") in ["1","true","yes"]
 	sim_hz = clampf(float(_get_arg("sim-hz", "60")), 10.0, 240.0)
+	gold_lure_dist = float(_get_arg("sim-gold-dist", "300"))
 	seed(sim_seed)
 	print("[SIM] start seed=%d seconds=%.1f scenario=%s hz=%.0f" % [sim_seed, sim_seconds, scenario, sim_hz])
 
@@ -270,6 +273,11 @@ func _apply_scenario(main: Node) -> void:
 			main.gold += 60
 			if main.has_method("record_world_event"):
 				main.record_world_event("sim_peaceful", {"source": "sim", "seconds": sim_seconds})
+		"gold_lure":
+			# Проверка приманки: король стоит, на 2-й секунде ставится G-приманка на заданном удалении.
+			main.king.clear_target()
+			if main.has_method("record_world_event"):
+				main.record_world_event("sim_gold_lure", {"source": "sim", "dist": gold_lure_dist})
 		_:
 			main.king.set_target(target)
 			if main.has_method("record_world_event"):
@@ -319,6 +327,10 @@ func _scenario_events(main: Node, elapsed: float) -> void:
 		var camp_lair: Node = _nearest_lair_of_type(main, main.king.global_position, "bandit_camp")
 		if camp_lair != null:
 			main._place_stimulus_at(camp_lair.global_position + Vector2(70, 0), Stimulus.StimulusType.FOOD)
+	if scenario == "gold_lure" and elapsed >= _next_lure_at and _next_lure_at < 1.0e8:
+		_next_lure_at = 1.0e9
+		var lure_target: Vector2 = main.king.global_position + Vector2(gold_lure_dist, 0)
+		main._place_stimulus_at(lure_target, Stimulus.StimulusType.GOLD)
 
 func _sample(main: Node, elapsed: float) -> void:
 	_samples += 1

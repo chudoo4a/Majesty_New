@@ -103,10 +103,13 @@ class StubKing extends Node2D:
 	var hp: int = 100
 	var max_hp: int = 100
 	var has_target: bool = true
+	var free_slot_available: bool = false
+	var attached_carriers: int = 0
+	var carriers_needed: int = 4
 	func can_move() -> bool:
 		return true
 	func has_free_slot() -> bool:
-		return false
+		return free_slot_available
 	func take_damage(amount: int, _attacker: Node = null) -> void:
 		hp = maxi(0, hp - maxi(1, amount))
 
@@ -128,6 +131,23 @@ class DummyTarget extends Node2D:
 		hp = maxi(0, hp - maxi(1, amount))
 		if hp <= 0:
 			alive = false
+
+class DummyEnemy extends Node2D:
+	var enemy_type: int = 0
+	var alive: bool = true
+	var hp: int = 20
+	var max_hp: int = 20
+	var level: int = 1
+	var armor: int = 0
+
+class StubLair extends Node2D:
+	var lair_id: int = 1
+	var alive: bool = true
+	var treasure: int = 0
+	var added_total: int = 0
+	func add_treasure(amount: int) -> void:
+		added_total += amount
+		treasure += amount
 
 var _passed := 0
 var _failed := 0
@@ -161,6 +181,8 @@ func _init() -> void:
 	_test_p0_balance_and_talents()
 	_test_policy_tree()
 	_test_policy_hysteresis_p0()
+	_test_gold_motivation_p0()
+	_test_world_scavenging_p0()
 	_test_run_metrics_helper()
 	_test_economy_p0_fixes()
 	_test_telemetry_review_fixes()
@@ -744,6 +766,278 @@ func _test_p0_balance_and_talents() -> void:
 	dummy.free()
 	g.free(); g2.free(); g3.free()
 
+
+func _gold_cand_score(brain: Variant, g: Variant) -> float:
+	var res: Dictionary = brain.evaluate_needs(g, "")
+	for nc: Variant in res.get("candidates", []):
+		if (nc as Dictionary).get("action", "") == "gold":
+			return float((nc as Dictionary).get("score", 0.0))
+	return -1.0
+
+func _gold_cand(brain: Variant, g: Variant) -> Dictionary:
+	var res: Dictionary = brain.evaluate_needs(g, "")
+	for nc: Variant in res.get("candidates", []):
+		if (nc as Dictionary).get("action", "") == "gold":
+			return nc as Dictionary
+	return {}
+
+func _make_gold_goblin(G: Variant, stub: Node, sk: Node, gtype: int = 0) -> Variant:
+	var g = G.new()
+	g.alive = true
+	g.goblin_type = gtype
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	g.personality = "normal"
+	g.drives["greed"] = 0.0
+	g.world = stub
+	g.king = sk
+	g.global_position = Vector2.ZERO
+	g.hp = g.max_hp
+	g.state = G.State.WANDER
+	g.carry_motivation = 0.0
+	return g
+
+func _gold_stim(S: Variant, pos: Vector2, lure: bool = false) -> Variant:
+	var s = S.new()
+	s.stimulus_type = S.StimulusType.GOLD
+	s.is_loot = not lure
+	s.is_lure = lure
+	s.amount = 0 if lure else 5
+	s.global_position = pos
+	return s
+
+func _test_gold_motivation_p0() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var S = load("res://scripts/stimulus.gd")
+	var BrainScript = load("res://scripts/goblin_brain.gd")
+	var brain = BrainScript.new()
+	var stub = StubWorld.new()
+	stub.filter_stimuli_by_kind = true
+	var sk = StubKing.new()
+	sk.global_position = Vector2.ZERO
+	sk.has_target = false
+	sk.free_slot_available = false
+	var g = _make_gold_goblin(G, stub, sk, G.GoblinType.PEON)
+	stub.goblins_list = [g]
+	stub.stimuli_list = []
+	# 1) Золото в 300 px (за старым жёстким порогом 1.2×поводка) всё ещё желанно.
+	var gold300 = _gold_stim(S, Vector2(300, 0))
+	stub.stimuli_list.append(gold300)
+	var sc300: float = _gold_cand_score(brain, g)
+	_assert(sc300 > 0.12, "gold P0: loot at 300px within soft leash reach beats wander")
+	# 2) За пределом 2.2×поводка золото не тянет гоблина через карту.
+	gold300.global_position = Vector2(460, 0)
+	var far_cand: Dictionary = _gold_cand(brain, g)
+	_assert(far_cand.is_empty() or float(far_cand.get("score", 0.0)) <= 0.12, "gold P0: gold beyond 2.2x leash is ignored")
+	# 3) Роли и характеры: собиратель > пеон > воин; жадный > обычный.
+	gold300.global_position = Vector2(300, 0)
+	var peon_sc: float = _gold_cand_score(brain, g)
+	g.goblin_type = G.GoblinType.GATHERER
+	g._apply_type_base_stats(); g._recalc_stats(); g.personality = "normal"
+	var gatherer_sc: float = _gold_cand_score(brain, g)
+	g.goblin_type = G.GoblinType.WARRIOR
+	g._apply_type_base_stats(); g._recalc_stats(); g.personality = "normal"
+	var warrior_sc: float = _gold_cand_score(brain, g)
+	_assert(gatherer_sc > peon_sc and peon_sc > warrior_sc, "gold P0: role affinity gatherer > peon > warrior")
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats(); g._recalc_stats(); g.personality = "greedy"
+	var greedy_sc: float = _gold_cand_score(brain, g)
+	_assert(greedy_sc > peon_sc, "gold P0: greedy personality values gold more")
+	g.personality = "normal"
+	# 4) Приманка (G) чуть приоритетнее обычной кучи той же дистанции.
+	stub.stimuli_list.clear()
+	var lure300 = _gold_stim(S, Vector2(300, 0), true)
+	stub.stimuli_list.append(lure300)
+	var lure_sc: float = _gold_cand_score(brain, g)
+	_assert(lure_sc > peon_sc, "gold P0: player lure gets priority over equal loot")
+	# 5) Безопасность: враг рядом подавляет сбор золота (ниже wander).
+	var foe = DummyEnemy.new()
+	foe.global_position = Vector2(80, 0)
+	stub.enemies_list = [foe]
+	var blocked_sc: float = _gold_cand_score(brain, g)
+	_assert(blocked_sc >= 0.0 and blocked_sc < 0.12, "gold P0: nearby enemy suppresses gold below wander")
+	stub.enemies_list = []
+	sk.under_attack_timer = 1.0
+	var king_danger_sc: float = _gold_cand_score(brain, g)
+	_assert(king_danger_sc >= 0.0 and king_danger_sc < 0.12, "gold P0: king in danger suppresses gold")
+	sk.under_attack_timer = 0.0
+	# 6) Критическая переноска: если королю нужны носильщики, carry важнее золота.
+	stub.stimuli_list.clear()
+	stub.stimuli_list.append(_gold_stim(S, Vector2(60, 0)))
+	sk.has_target = true
+	sk.free_slot_available = true
+	g.carry_motivation = 80.0
+	var needs: Array = brain.evaluate_needs(g, "").get("candidates", [])
+	var carry_s: float = -1.0
+	var gold_s: float = -1.0
+	for nc: Variant in needs:
+		var a: String = str((nc as Dictionary).get("action", ""))
+		if a == "carry": carry_s = float((nc as Dictionary).get("score", 0.0))
+		if a == "gold": gold_s = float((nc as Dictionary).get("score", 0.0))
+	_assert(carry_s > 0.5 and gold_s >= 0.0 and gold_s < carry_s, "gold P0: carry priority beats gold when king needs carriers")
+	sk.has_target = false
+	sk.free_slot_available = false
+	g.carry_motivation = 0.0
+	# 7) Конкуренция: если более близкий союзник уже идёт к куче — вес снижается.
+	stub.stimuli_list.clear()
+	var pile = _gold_stim(S, Vector2(300, 0))
+	stub.stimuli_list.append(pile)
+	g.global_position = Vector2.ZERO
+	var unclaimed_sc: float = _gold_cand_score(brain, g)
+	var g2 = G.new()
+	g2.alive = true
+	g2.global_position = Vector2(260, 0)
+	g2._gather_target = pile
+	g2._current_choice = "gold"
+	stub.goblins_list = [g, g2]
+	var claimed_sc: float = _gold_cand_score(brain, g)
+	_assert(claimed_sc > 0.0 and claimed_sc < unclaimed_sc * 0.8, "gold P0: pile claimed by closer ally is deprioritized")
+	stub.goblins_list = [g]
+	# 8) Из нескольких куч выбирается лучшая (ближняя), а не просто первая в списке.
+	stub.stimuli_list.clear()
+	var far_pile = _gold_stim(S, Vector2(380, 0))
+	var near_pile = _gold_stim(S, Vector2(120, 0))
+	stub.stimuli_list.append(far_pile)
+	stub.stimuli_list.append(near_pile)
+	var best_cand: Dictionary = _gold_cand(brain, g)
+	_assert(best_cand.get("target", null) == near_pile, "gold P0: best-scoring gold target selected among piles")
+	g2.free(); g.free(); foe.free()
+	sk.free(); stub.free()
+	for s: Variant in [gold300, lure300, pile, far_pile, near_pile]:
+		if is_instance_valid(s):
+			s.free()
+
+func _test_world_scavenging_p0() -> void:
+	var E = load("res://scripts/enemy.gd")
+	var S = load("res://scripts/stimulus.gd")
+	var G = load("res://scripts/goblin.gd")
+	var stub = StubWorld.new()
+	stub.filter_stimuli_by_kind = true
+	var lair = StubLair.new()
+	lair.lair_id = 7
+	lair.global_position = Vector2(0, 0)
+	var e = E.new()
+	e.enemy_type = E.EnemyType.RAT
+	e._apply_type_stats()
+	e.world = stub
+	e.home_pos = Vector2(500, 500)
+	e.global_position = Vector2(500, 500)
+	e.lair = lair
+	e.lair_id = 7
+	# Еда и золотая добыча рядом; падальщик выбирает ближайшую выгодную цель.
+	var food = S.new()
+	food.stimulus_type = S.StimulusType.FOOD
+	food.food_kind = "meat"
+	food.is_loot = true
+	food.global_position = Vector2(500, 550)
+	var gold = S.new()
+	gold.stimulus_type = S.StimulusType.GOLD
+	gold.is_loot = true
+	gold.amount = 7
+	gold.global_position = Vector2(540, 500)
+	gold._t = 12.0
+	# Свежая добыча (моложе 8 секунд) падальщику недоступна — приоритет гоблинам.
+	stub.stimuli_list = [food, gold]
+	gold._t = 2.0
+	_assert(e._find_forage_target() == food, "world P0: fresh gold drop is reserved for goblins (age < 8s)")
+	gold._t = 12.0
+	stub.stimuli_list = [food, gold]
+	var picked: Variant = e._find_forage_target()
+	_assert(picked == gold, "world P0: scavenger picks nearby gold loot as forage target")
+	# Подбор золота: куча исчезает, клад логова растёт, счётчик и событие пишутся.
+	var treasure_before: int = lair.treasure
+	e._forage_target = gold
+	e._consume_forage_target()
+	_assert(gold.taken == true, "world P0: scavenger consumes stolen gold pile")
+	_assert(lair.treasure == treasure_before + 1, "world P0: stolen gold adds 1 to lair hoard")
+	_assert(int(stub.stats.get("enemy_gold_stolen", 0)) == 1, "world P0: enemy_gold_stolen counter increments")
+	_assert(e._forage_target == null, "world P0: forage target cleared after theft")
+	# Еда: подбирается, счётчик отдельный, клад не меняется.
+	e.life_substate = "scavenge"
+	e._forage_target = food
+	var treasure_before_food: int = lair.treasure
+	e._consume_forage_target()
+	_assert(food.taken == true, "world P0: scavenger consumes food/meat")
+	_assert(int(stub.stats.get("enemy_food_foraged", 0)) == 1, "world P0: enemy_food_foraged counter increments")
+	_assert(lair.treasure == treasure_before_food, "world P0: foraged food does not add hoard gold")
+	# Приманка игрока (G) и обычная еда без добычи не считаются золотом для воровства.
+	var lure = S.new()
+	lure.stimulus_type = S.StimulusType.GOLD
+	lure.is_lure = true
+	lure.is_loot = false
+	lure.amount = 0
+	lure.global_position = Vector2(500, 520)
+	stub.stimuli_list = [lure]
+	_assert(e._find_forage_target() == null, "world P0: player gold lure is not stolen by monsters")
+	# Кладовые у живых логов защищены от падальщиков (и своих, и чужих).
+	var own_gold = S.new()
+	own_gold.stimulus_type = S.StimulusType.GOLD
+	own_gold.is_loot = true
+	own_gold.amount = 10
+	own_gold.global_position = Vector2(520, 500)
+	own_gold._t = 12.0
+	lair.global_position = Vector2(450, 500)
+	stub.lairs_list = [lair]
+	stub.stimuli_list = [own_gold]
+	_assert(e._find_forage_target() == null, "world P0: lair stash is protected from scavengers")
+	# Разбойник без логова тоже не трогает чужой клад у логова.
+	e.lair = null
+	e.lair_id = -1
+	e.home_pos = Vector2(520, 500)
+	e.global_position = Vector2(520, 500)
+	_assert(e._find_forage_target() == null, "world P0: stray scavenger does not rob lair stash")
+	e.lair = lair
+	e.lair_id = 7
+	e.home_pos = Vector2(500, 500)
+	e.global_position = Vector2(500, 500)
+	stub.lairs_list = []
+	lair.global_position = Vector2(0, 0)
+	# Крысы стоянки (анти-AFK) не занимаются падалью.
+	stub.stimuli_list = [gold]
+	var food2 = S.new()
+	food2.stimulus_type = S.StimulusType.FOOD
+	food2.food_kind = "ration"
+	food2.global_position = Vector2(500, 510)
+	stub.stimuli_list = [food2]
+	e.is_camp_vermin = true
+	_assert(e._find_forage_target() == null, "world P0: camp vermin ignore forage")
+	e.is_camp_vermin = false
+	# Переход в подсостояние scavenge сам выбирает цель и ведёт к ней.
+	var e2 = E.new()
+	e2.enemy_type = E.EnemyType.RAT
+	e2._apply_type_stats()
+	e2.world = stub
+	e2.home_pos = Vector2(500, 500)
+	e2.global_position = Vector2(500, 500)
+	e2.lair = null
+	e2.lair_id = -1
+	e2._start_life_substate("scavenge")
+	_assert(e2.life_substate == "scavenge" and e2.state == E.EnemyState.WANDER_HOME and e2._forage_target == food2, "world P0: scavenge substate acquires forage target")
+	# Видимое событие убийства врага с именем убийцы в main.on_enemy_died.
+	var m = load("res://scripts/main.gd").new()
+	var enemy_dummy = E.new()
+	enemy_dummy.enemy_type = E.EnemyType.RAT
+	enemy_dummy._apply_type_stats()
+	enemy_dummy.global_position = Vector2(10, 10)
+	enemy_dummy.alive = false
+	var killer = G.new()
+	killer.goblin_type = G.GoblinType.PEON
+	killer._apply_type_base_stats()
+	killer.goblin_name = "Тестовый Гоблин"
+	killer.global_position = Vector2.ZERO
+	killer.alive = true
+	m.on_enemy_died(enemy_dummy, killer)
+	var killed_ev: Dictionary = {}
+	for we: Variant in m.world_event_log:
+		if (we as Dictionary).get("event", "") == "enemy_killed":
+			killed_ev = we as Dictionary
+	_assert(str((killed_ev.get("meta", {}) as Dictionary).get("by", "")) == "Тестовый Гоблин", "world P0: enemy_killed world event records killer name")
+	_assert(m.sim_stats.has("enemy_gold_stolen") and m.sim_stats.has("enemy_food_foraged") and m.sim_stats.has("king_defended"), "world P0: new additive world counters exist in sim_stats")
+	m.free(); killer.free(); enemy_dummy.free()
+	e2.free(); e.free(); lair.free(); stub.free()
+	for st: Variant in [food, gold, lure, own_gold, food2]:
+		if is_instance_valid(st):
+			st.free()
 
 func _test_policy_tree() -> void:
 	var PT = load("res://scripts/policy_tree.gd")
