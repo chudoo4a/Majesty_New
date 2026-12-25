@@ -2865,8 +2865,8 @@ func _test_architecture_modules() -> void:
 	_assert(m_hud.hud._minimap != null and m_hud.hud._campaign_route != null, "hud B: minimap and campaign route controls built")
 	_assert(m_hud.hud._gold_label != null and m_hud.hud._anger_bar != null and m_hud.hud._insp_hp_bar != null, "hud B: top bar, anger bar and inspector bars built")
 	_assert(m_hud.hud._squad_count_labels.size() == 6 and m_hud.hud._action_cd_labels.size() == 6, "hud B: six squad tiles and six action buttons built")
-	_assert(m_hud.hud._action_icon_atlases.size() == 6, "hud B: action icons use 8-frame animation strips")
-	_assert(m_hud.hud._event_labels.size() == 3, "hud B: events parchment has three lines")
+	_assert(m_hud.hud._action_icons.size() == 6, "hud: each action has an icon")
+	_assert(m_hud.hud._event_labels.size() == 3, "hud: event feed has three lines")
 	_assert(m_hud.hud._ru_action("carry") == "Идёт к носилкам", "hud: Russian action labels")
 	_assert(m_hud.hud._ru_reason("villager_interrupt") == "жители помешали", "hud: Russian reason labels")
 	m_hud.human_anger = 75

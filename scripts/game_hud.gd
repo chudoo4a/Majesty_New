@@ -1,5 +1,5 @@
 extends CanvasLayer
-## HUD в стиле концепта ingame_variant_b («Военный планшет»).
+## Игровой интерфейс.
 ## Верхняя панель ресурсов, левая колонка (отряд/цели/поход/карта),
 ## правый инспектор и лента событий, нижняя панель действий.
 ## Публичные поля и методы сохранены для main.gd и тестов.
@@ -15,17 +15,9 @@ const HudMinimapScript = preload("res://scripts/hud_minimap.gd")
 const Panels = preload("res://scripts/hud_panels.gd")
 var panels := Panels.new()
 const SKIN := "res://assets/ui/skin/"
-const ICONS := "res://assets/ui/icons/"
+const ACTION_ICONS := preload("res://assets/ui/icons/hud_actions.svg")
 
-const COL_GOLD := Color(0.90, 0.78, 0.47)
-const COL_GOLD_BRIGHT := Color(0.98, 0.88, 0.58)
-const COL_CREAM := Color(0.95, 0.91, 0.82)
-const COL_MUTED := Color(0.78, 0.73, 0.62)
-const COL_RED := Color(0.82, 0.31, 0.22)
-const COL_ORANGE := Color(0.95, 0.67, 0.28)
-const COL_INK := Color(0.09, 0.06, 0.04)
-const COL_INK_SOFT := Color(0.12, 0.09, 0.06)
-const COL_PAPER_TEXT := Color(0.22, 0.15, 0.08)
+const UI = preload("res://scripts/ui_style.gd")
 
 const UNIT_NAMES: Array[String] = ["Пеон", "Носильщик", "Воин", "Собиратель", "Лучник", "Барабанщик"]
 const UNIT_ICON_FILES: Array[String] = ["unit_peon", "unit_carrier", "unit_warrior", "unit_gatherer", "unit_archer", "unit_drummer"]
@@ -88,6 +80,8 @@ var _campaign_dist: Label = null
 var _minimap = null
 
 # Инспектор.
+var _inspector_details := Control.new()
+var _inspector_help := Control.new()
 var _insp_portrait: TextureRect = null
 var _insp_name: Label = null
 var _insp_sub: Label = null
@@ -104,11 +98,8 @@ var _upgrade_gold := -1
 var _debug_controls: Control
 
 # Панель действий.
-var _action_icon_atlases: Dictionary = {}
-var _action_anim_fps: Dictionary = {}
-var _last_anim_frame: Dictionary = {}
+var _action_icons: Dictionary = {}
 var _action_cd_labels: Dictionary = {}
-var _anim_time: float = 0.0
 var _last_map_mouse: Vector2 = Vector2.ZERO
 
 func setup(main_ref) -> void:
@@ -142,7 +133,7 @@ func _build_frame() -> void:
 	backdrop.layer = -1
 	add_child(backdrop)
 	var background := ColorRect.new()
-	background.color = Color("191912")
+	background.color = UI.INK
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	background.size = Vector2(1280, 720)
 	backdrop.add_child(background)
@@ -163,11 +154,17 @@ func _layout_changed() -> void:
 	refresh_hud()
 	update_goblin_info()
 
-func _side_panel(id: String, title: String, rect: Rect2) -> NinePatchRect:
+func _side_panel(id: String, title: String, rect: Rect2) -> Panel:
 	var bg := _panel_bg(rect.position.x, rect.position.y, rect.size.x, rect.size.y, panels)
 	bg.name = id + "Panel"
 	panels.register(id, title, bg)
-	_label(bg, title, 16, 5, rect.size.x - 60, 22, 15, COL_GOLD_BRIGHT, 2)
+	var accent := ColorRect.new()
+	accent.position = Vector2(15, 10)
+	accent.size = Vector2(3, 12)
+	accent.color = UI.MINT
+	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.add_child(accent)
+	_label(bg, title.to_upper(), 26, 5, rect.size.x - 70, 22, 13, UI.TEXT)
 	return bg
 
 func _tex(path: String) -> Texture2D:
@@ -181,13 +178,9 @@ func _tex(path: String) -> Texture2D:
 	_tex_cache[path] = t
 	return t
 
-func _panel_bg(x: float, y: float, w: float, h: float, parent: Node = null) -> NinePatchRect:
-	var bg := NinePatchRect.new()
-	bg.texture = _tex(SKIN + "panel.png")
-	bg.patch_margin_left = 28
-	bg.patch_margin_right = 28
-	bg.patch_margin_top = 28
-	bg.patch_margin_bottom = 28
+func _panel_bg(x: float, y: float, w: float, h: float, parent: Node = null) -> Panel:
+	var bg := Panel.new()
+	bg.add_theme_stylebox_override("panel", UI.panel() if parent else UI.box(UI.SURFACE))
 	bg.position = Vector2(x, y)
 	bg.size = Vector2(w, h)
 	bg.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -197,90 +190,30 @@ func _panel_bg(x: float, y: float, w: float, h: float, parent: Node = null) -> N
 		add_child(bg)
 	return bg
 
-func _make_panel_style(content_margin: float = 14.0) -> StyleBoxTexture:
-	var sb := StyleBoxTexture.new()
-	sb.texture = _tex(SKIN + "panel.png")
-	sb.texture_margin_left = 28.0
-	sb.texture_margin_right = 28.0
-	sb.texture_margin_top = 28.0
-	sb.texture_margin_bottom = 28.0
-	sb.content_margin_left = content_margin
-	sb.content_margin_right = content_margin
-	sb.content_margin_top = content_margin
-	sb.content_margin_bottom = content_margin
-	return sb
-
-func _make_button_style(tex_name: String, content_h: float = 6.0) -> StyleBoxTexture:
-	var sb := StyleBoxTexture.new()
-	sb.texture = _tex(SKIN + tex_name)
-	sb.texture_margin_left = 24.0
-	sb.texture_margin_right = 24.0
-	sb.texture_margin_top = 24.0
-	sb.texture_margin_bottom = 24.0
-	sb.content_margin_left = 10.0
-	sb.content_margin_right = 10.0
-	sb.content_margin_top = content_h
-	sb.content_margin_bottom = content_h
-	return sb
-
-func _style_action_button(btn: Button) -> void:
-	btn.add_theme_stylebox_override("normal", _make_button_style("button.png", 0.0))
-	btn.add_theme_stylebox_override("hover", _make_button_style("button_hover.png", 0.0))
-	btn.add_theme_stylebox_override("pressed", _make_button_style("button_pressed.png", 0.0))
-	btn.add_theme_stylebox_override("disabled", _make_button_style("button_disabled.png", 0.0))
-	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-
 func _style_compact_button(btn: Button, font_size: int = 11) -> void:
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.22, 0.15, 0.09)
-	normal.border_color = Color(0.62, 0.47, 0.23)
-	normal.set_border_width_all(2)
-	normal.set_corner_radius_all(3)
-	normal.content_margin_left = 6.0
-	normal.content_margin_right = 6.0
-	normal.content_margin_top = 2.0
-	normal.content_margin_bottom = 2.0
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = Color(0.31, 0.22, 0.13)
-	hover.border_color = Color(0.86, 0.67, 0.29)
-	var pressed := normal.duplicate() as StyleBoxFlat
-	pressed.bg_color = Color(0.14, 0.09, 0.05)
-	pressed.border_color = Color(0.52, 0.39, 0.19)
-	var disabled := normal.duplicate() as StyleBoxFlat
-	disabled.bg_color = Color(0.16, 0.13, 0.10)
-	disabled.border_color = Color(0.35, 0.31, 0.25)
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", pressed)
-	btn.add_theme_stylebox_override("disabled", disabled)
-	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	btn.add_theme_color_override("font_color", COL_CREAM)
-	btn.add_theme_color_override("font_hover_color", COL_GOLD_BRIGHT)
-	btn.add_theme_color_override("font_pressed_color", COL_GOLD)
-	btn.add_theme_color_override("font_disabled_color", Color(0.58, 0.54, 0.46))
-	btn.add_theme_font_size_override("font_size", font_size)
+	UI.button(btn, font_size)
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var style := btn.get_theme_stylebox(state)
+		style.content_margin_left = 6
+		style.content_margin_right = 6
+		style.content_margin_top = 2
+		style.content_margin_bottom = 2
 
-func _label(parent: Node, text: String, x: float, y: float, w: float, h: float, font_size: int = 12, color: Color = COL_CREAM, outline: int = 1, align: int = HORIZONTAL_ALIGNMENT_LEFT, valign: int = VERTICAL_ALIGNMENT_CENTER, clip: bool = true) -> Label:
+func _label(parent: Node, text: String, x: float, y: float, w: float, h: float, font_size: int = 12, color: Color = UI.TEXT, align: int = HORIZONTAL_ALIGNMENT_LEFT, valign: int = VERTICAL_ALIGNMENT_CENTER, clip: bool = true) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.position = Vector2(x, y)
-	l.size = Vector2(w, h)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_color_override("font_color", color)
-	if outline > 0:
-		l.add_theme_color_override("font_outline_color", COL_INK)
-		l.add_theme_constant_override("outline_size", outline)
 	l.horizontal_alignment = align
 	l.vertical_alignment = valign
 	if clip:
 		l.clip_text = true
 		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	parent.add_child(l)
+	l.size = Vector2(w, h)
 	return l
 
 func _icon_rect(parent: Node, tex: Texture2D, x: float, y: float, w: float, h: float) -> TextureRect:
@@ -295,11 +228,7 @@ func _icon_rect(parent: Node, tex: Texture2D, x: float, y: float, w: float, h: f
 	return tr
 
 func _add_round_badge(parent: Node, text: String, x: float, y: float, diameter: float = 22.0) -> Label:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.15, 0.10, 0.06)
-	sb.border_color = Color(0.72, 0.55, 0.25)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(int(diameter * 0.5))
+	var sb := UI.box(UI.RAISED, UI.EDGE, int(diameter * 0.5))
 	var l := Label.new()
 	l.text = text
 	l.position = Vector2(x, y)
@@ -308,16 +237,16 @@ func _add_round_badge(parent: Node, text: String, x: float, y: float, diameter: 
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.add_theme_font_size_override("font_size", 11)
-	l.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
+	l.add_theme_color_override("font_color", UI.GOLD)
 	l.add_theme_stylebox_override("normal", sb)
 	parent.add_child(l)
 	return l
 
-func _make_bar(parent: Node, fill_file: String, x: float, y: float, w: float, h: float, show_text: bool = true, font_size: int = 9) -> Control:
+func _make_bar(parent: Node, color: Color, x: float, y: float, w: float, h: float) -> Control:
 	var bar = HudBarScript.new()
 	bar.position = Vector2(x, y)
+	bar.setup(color)
 	bar.size = Vector2(w, h)
-	bar.setup(_tex(SKIN + fill_file), show_text, font_size)
 	parent.add_child(bar)
 	return bar
 
@@ -337,32 +266,32 @@ func _build_hidden_info() -> void:
 func _build_top_bar() -> void:
 	var bg := _panel_bg(0, 0, 1280, 78)
 	_icon_rect(bg, _tex(SKIN + "portrait_king.png"), 9, 6, 66, 66)
-	_label(bg, "КОРОЛЬ ГОБЛИНОВ", 84, 3, 330, 27, 20, COL_GOLD_BRIGHT, 3)
+	_label(bg, "КОРОЛЬ ГОБЛИНОВ", 84, 4, 240, 27, 18, UI.GOLD)
 
 	_icon_rect(bg, _tex(SKIN + "res_coin.png"), 84, 34, 19, 19)
-	_gold_label = _label(bg, "Казна: 30", 107, 30, 124, 25, 14, COL_CREAM, 2)
+	_gold_label = _label(bg, "Казна: 30", 107, 30, 124, 25, 14, UI.TEXT)
 
 	_icon_rect(bg, _tex(SKIN + "res_carriers.png"), 236, 34, 19, 19)
-	_carriers_label = _label(bg, "Носильщики: 3/4", 259, 30, 136, 24, 13, COL_CREAM, 2)
-	_carriers_bar = _make_bar(bg, "bar_gold.png", 259, 52, 122, 10, false)
+	_carriers_label = _label(bg, "Носильщики: 3/4", 259, 30, 136, 24, 13, UI.TEXT)
+	_carriers_bar = _make_bar(bg, UI.GOLD, 259, 52, 122, 6)
 
 	_icon_rect(bg, _tex(SKIN + "res_king.png"), 405, 34, 19, 19)
-	_king_hp_label = _label(bg, "Король: 100/100", 428, 30, 150, 24, 13, COL_CREAM, 2)
-	_king_hp_bar = _make_bar(bg, "bar_green.png", 428, 52, 140, 10, false)
+	_king_hp_label = _label(bg, "Король: 100/100", 428, 30, 150, 24, 13, UI.TEXT)
+	_king_hp_bar = _make_bar(bg, UI.MINT, 428, 52, 140, 6)
 
 	_icon_rect(bg, _tex(SKIN + "res_motivation.png"), 586, 34, 19, 19)
-	_avg_mot_label = _label(bg, "Мотивация: 78%", 609, 30, 130, 24, 13, COL_CREAM, 2)
-	_avg_mot_bar = _make_bar(bg, "bar_gold.png", 609, 52, 118, 10, false)
+	_avg_mot_label = _label(bg, "Мотивация: 78%", 609, 30, 130, 24, 13, UI.TEXT)
+	_avg_mot_bar = _make_bar(bg, UI.GOLD, 609, 52, 118, 6)
 
 	_icon_rect(bg, _tex(SKIN + "res_pressure.png"), 744, 34, 19, 19)
-	_pressure_label = _label(bg, "Давление: 0", 767, 30, 150, 24, 13, COL_CREAM, 2)
+	_pressure_label = _label(bg, "Давление: 0", 767, 30, 150, 24, 13, UI.TEXT)
 
-	_label(bg, "Злость людей", 936, 5, 180, 18, 11, COL_GOLD, 1)
-	_anger_bar = _make_bar(bg, "bar_anger.png", 936, 23, 250, 21, false)
-	_anger_badge = _label(bg, "Спокойно", 1192, 23, 76, 21, 11, COL_CREAM, 2, HORIZONTAL_ALIGNMENT_CENTER)
-	_label(bg, "40", 1031, 46, 24, 14, 9, COL_MUTED, 1, HORIZONTAL_ALIGNMENT_CENTER)
-	_label(bg, "70", 1106, 46, 24, 14, 9, COL_MUTED, 1, HORIZONTAL_ALIGNMENT_CENTER)
-	_label(bg, "100", 1176, 46, 26, 14, 9, COL_MUTED, 1, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(bg, "Злость людей", 936, 10, 180, 22, 14, UI.GOLD)
+	_anger_bar = _make_bar(bg, UI.CORAL, 936, 39, 250, 7)
+	_anger_badge = _label(bg, "Спокойно", 1160, 9, 104, 24, 12, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(bg, "40", 1024, 49, 24, 16, 11, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(bg, "70", 1099, 49, 24, 16, 11, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(bg, "100", 1173, 49, 26, 16, 11, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 
 # ---------------------------------------------------------------------------
 # Левая колонка
@@ -370,53 +299,37 @@ func _build_top_bar() -> void:
 
 func _build_squad_panel() -> void:
 	var bg := _side_panel("squad", "Отряд", Rect2(8, 86, 314, 198))
-	_squad_summary_1 = _label(bg, "", 16, 29, 284, 18, 12, COL_CREAM, 1)
-	_squad_summary_2 = _label(bg, "", 16, 46, 284, 18, 12, COL_CREAM, 1)
-	_squad_summary_3 = _label(bg, "", 16, 63, 284, 17, 11, COL_MUTED, 1)
+	_squad_summary_1 = _label(bg, "", 16, 29, 284, 18, 12, UI.TEXT)
+	_squad_summary_2 = _label(bg, "", 16, 46, 284, 18, 12, UI.TEXT)
+	_squad_summary_3 = _label(bg, "", 16, 63, 284, 17, 11, UI.MUTED)
 
 	for i in range(6):
 		var tile := Panel.new()
 		tile.position = Vector2(16 + i * 46, 84)
 		tile.size = Vector2(42, 42)
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.13, 0.19, 0.16)
-		sb.border_color = Color(0.55, 0.42, 0.20)
-		sb.set_border_width_all(2)
-		sb.set_corner_radius_all(2)
-		tile.add_theme_stylebox_override("panel", sb)
+		tile.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE))
 		tile.mouse_filter = Control.MOUSE_FILTER_STOP
 		tile.tooltip_text = UNIT_NAMES[i]
 		bg.add_child(tile)
 		var icon := _icon_rect(tile, _get_unit_icon(i), 2, 1, 38, 38)
 		_squad_icon_nodes.append(icon)
-		var cnt := _label(tile, "0", 18, 21, 21, 19, 12, COL_GOLD_BRIGHT, 2, HORIZONTAL_ALIGNMENT_RIGHT)
+		var cnt := _label(tile, "0", 21, 23, 22, 19, 12, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+		cnt.add_theme_stylebox_override("normal", UI.box(UI.INK, UI.EDGE, 6))
 		_squad_count_labels.append(cnt)
 
 	var btn_revive := Button.new()
 	btn_revive.text = "+ Лазарет (Z)"
 	btn_revive.position = Vector2(16, 138)
 	btn_revive.size = Vector2(136, 48)
-	_style_action_button(btn_revive)
-	btn_revive.add_theme_font_size_override("font_size", 11)
-	btn_revive.add_theme_color_override("font_color", COL_CREAM)
-	btn_revive.add_theme_color_override("font_hover_color", COL_GOLD_BRIGHT)
-	btn_revive.add_theme_color_override("font_pressed_color", COL_GOLD)
-	btn_revive.add_theme_color_override("font_outline_color", COL_INK)
-	btn_revive.add_theme_constant_override("outline_size", 2)
+	_style_compact_button(btn_revive, 12)
 	btn_revive.pressed.connect(func(): _on_revive_button())
 	bg.add_child(btn_revive)
 
 	var btn_up := Button.new()
-	btn_up.text = "^ Улучшения (U)"
+	btn_up.text = "Улучшения  ·  U"
 	btn_up.position = Vector2(160, 138)
 	btn_up.size = Vector2(138, 48)
-	_style_action_button(btn_up)
-	btn_up.add_theme_font_size_override("font_size", 11)
-	btn_up.add_theme_color_override("font_color", COL_CREAM)
-	btn_up.add_theme_color_override("font_hover_color", COL_GOLD_BRIGHT)
-	btn_up.add_theme_color_override("font_pressed_color", COL_GOLD)
-	btn_up.add_theme_color_override("font_outline_color", COL_INK)
-	btn_up.add_theme_constant_override("outline_size", 2)
+	_style_compact_button(btn_up, 12)
 	btn_up.pressed.connect(func(): _on_upgrades_button())
 	bg.add_child(btn_up)
 
@@ -425,32 +338,32 @@ func _build_goals_panel() -> void:
 	var rows_y: Array[float] = [34.0, 86.0, 138.0]
 	for i in range(3):
 		var y: float = rows_y[i]
-		_label(bg, "▲", 16, y + 2, 18, 22, 14, COL_RED, 2, HORIZONTAL_ALIGNMENT_CENTER)
+		_label(bg, "◆", 16, y + 2, 18, 22, 12, UI.CORAL, HORIZONTAL_ALIGNMENT_CENTER)
 		_add_round_badge(bg, str(i + 1), 272, y + 4, 24.0)
 		if i == 0:
-			_goal_village_title = _label(bg, "Деревня людей", 38, y, 224, 21, 13, COL_CREAM, 2)
-			_goal_village_sub = _label(bg, "—", 38, y + 20, 224, 19, 11, COL_MUTED, 1)
+			_goal_village_title = _label(bg, "Деревня людей", 38, y, 224, 21, 13, UI.TEXT)
+			_goal_village_sub = _label(bg, "—", 38, y + 20, 224, 19, 11, UI.MUTED)
 		elif i == 1:
-			_goal_lair_title = _label(bg, "Логова", 38, y, 224, 21, 13, COL_CREAM, 2)
-			_goal_lair_sub = _label(bg, "—", 38, y + 20, 224, 19, 11, COL_MUTED, 1)
+			_goal_lair_title = _label(bg, "Логова", 38, y, 224, 21, 13, UI.TEXT)
+			_goal_lair_sub = _label(bg, "—", 38, y + 20, 224, 19, 11, UI.MUTED)
 		else:
-			_goal_punitive_title = _label(bg, "Карательный отряд", 38, y, 224, 21, 13, COL_CREAM, 2)
-			_goal_punitive_sub = _label(bg, "—", 38, y + 20, 224, 19, 11, COL_MUTED, 1)
+			_goal_punitive_title = _label(bg, "Карательный отряд", 38, y, 224, 21, 13, UI.TEXT)
+			_goal_punitive_sub = _label(bg, "—", 38, y + 20, 224, 19, 11, UI.MUTED)
 
 func _build_campaign_panel() -> void:
 	var bg := _side_panel("route", "Поход", Rect2(8, 488, 314, 74))
-	_label(bg, "Старт", 14, 25, 52, 20, 12, COL_CREAM, 1)
-	_label(bg, "Финиш", 242, 25, 58, 20, 12, COL_CREAM, 1, HORIZONTAL_ALIGNMENT_RIGHT)
+	_label(bg, "Старт", 14, 25, 52, 20, 12, UI.TEXT)
+	_label(bg, "Финиш", 242, 25, 58, 20, 12, UI.TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
 	_campaign_route = HudRouteScript.new()
 	_campaign_route.position = Vector2(66, 29)
 	_campaign_route.size = Vector2(174, 17)
 	bg.add_child(_campaign_route)
-	_campaign_dist = _label(bg, "до финиша: —", 0, 44, 314, 18, 12, COL_MUTED, 1, HORIZONTAL_ALIGNMENT_CENTER)
+	_campaign_dist = _label(bg, "до финиша: —", 0, 44, 314, 18, 12, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _build_minimap_panel() -> void:
 	var bg := _side_panel("map", "Карта", Rect2(8, 564, 314, 152))
 	if main.mission != null:
-		_label(bg, "◎ Цель вылазки", 120, 7, 148, 21, 12, COL_GOLD, 1, HORIZONTAL_ALIGNMENT_RIGHT)
+		_label(bg, "◎ Цель вылазки", 120, 7, 148, 21, 12, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 	_minimap = HudMinimapScript.new()
 	_minimap.main = main
 	_minimap.position = Vector2(14, 30)
@@ -461,7 +374,7 @@ func _build_minimap_panel() -> void:
 	_debug_controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(_debug_controls)
 	# Компактные отладочные кнопки спавна логова (сохранены из старого HUD).
-	lair_mode_label = _label(_debug_controls, "Логова (кнопка + клик по карте):", 12, 113, 82, 28, 8, COL_MUTED, 1, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_CENTER)
+	lair_mode_label = _label(_debug_controls, "Логова (кнопка + клик по карте):", 12, 113, 82, 28, 8, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_CENTER)
 	_add_lair_button(_debug_controls, "Крысы", "rat_nest", 96, 44)
 	_add_lair_button(_debug_controls, "Брут", "brute_den", 143, 38)
 	_add_lair_button(_debug_controls, "Лучн.", "bandit_camp", 184, 42)
@@ -485,35 +398,36 @@ func _on_lair_button(mode: String) -> void:
 # ---------------------------------------------------------------------------
 
 func _build_goblin_panel() -> void:
-	var bg := _side_panel("inspector", "Инспектор", Rect2(970, 86, 302, 466))
+	var panel := _side_panel("inspector", "Инспектор", Rect2(970, 86, 302, 466))
+	for layer in [_inspector_details, _inspector_help]:
+		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(layer)
+	_build_inspector_help()
+	var bg := _inspector_details
+	bg.hide()
 
 	var tile := Panel.new()
 	tile.position = Vector2(16, 34)
 	tile.size = Vector2(60, 60)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.13, 0.19, 0.16)
-	sb.border_color = Color(0.55, 0.42, 0.20)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(2)
-	tile.add_theme_stylebox_override("panel", sb)
+	tile.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE))
 	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(tile)
 	_insp_portrait = _icon_rect(tile, _get_unit_icon(0), 3, 3, 54, 54)
-	_insp_name = _label(bg, "—", 86, 34, 198, 25, 16, COL_GOLD_BRIGHT, 2)
-	_insp_sub = _label(bg, "гоблин не выбран", 86, 58, 198, 20, 12, COL_CREAM, 1)
+	_insp_name = _label(bg, "—", 86, 34, 198, 25, 16, UI.GOLD)
+	_insp_sub = _label(bg, "гоблин не выбран", 86, 58, 198, 20, 12, UI.TEXT)
 
-	_label(bg, "▲", 16, 98, 18, 20, 14, COL_ORANGE, 2, HORIZONTAL_ALIGNMENT_CENTER)
-	_label(bg, "Здоровье", 38, 97, 150, 21, 13, COL_CREAM, 2)
-	_insp_hp_value = _label(bg, "—", 206, 97, 80, 21, 14, COL_GOLD_BRIGHT, 2, HORIZONTAL_ALIGNMENT_RIGHT)
-	_insp_hp_bar = _make_bar(bg, "bar_green.png", 38, 120, 248, 15, true, 9)
+	_label(bg, "+", 16, 98, 18, 20, 14, UI.MINT, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(bg, "Здоровье", 38, 97, 150, 21, 13, UI.TEXT)
+	_insp_hp_value = _label(bg, "—", 206, 97, 80, 21, 14, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	_insp_hp_bar = _make_bar(bg, UI.MINT, 38, 122, 248, 7)
 
-	_label(bg, "★", 16, 139, 18, 20, 14, COL_GOLD_BRIGHT, 2, HORIZONTAL_ALIGNMENT_CENTER)
-	_label(bg, "Мотивация", 38, 138, 150, 21, 13, COL_CREAM, 2)
-	_insp_mot_value = _label(bg, "—", 206, 138, 80, 21, 14, COL_GOLD_BRIGHT, 2, HORIZONTAL_ALIGNMENT_RIGHT)
-	_insp_mot_bar = _make_bar(bg, "bar_gold.png", 38, 161, 248, 15, true, 9)
+	_label(bg, "★", 16, 139, 18, 20, 14, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(bg, "Мотивация", 38, 138, 150, 21, 13, UI.TEXT)
+	_insp_mot_value = _label(bg, "—", 206, 138, 80, 21, 14, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	_insp_mot_bar = _make_bar(bg, UI.GOLD, 38, 163, 248, 7)
 
 	var sep := ColorRect.new()
-	sep.color = Color(0.42, 0.33, 0.18, 0.8)
+	sep.color = UI.EDGE
 	sep.position = Vector2(16, 183)
 	sep.size = Vector2(270, 1)
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -531,26 +445,45 @@ func _build_goblin_panel() -> void:
 	goblin_info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	goblin_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	goblin_info_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	goblin_info_label.add_theme_font_size_override("font_size", 11)
-	goblin_info_label.add_theme_color_override("font_color", COL_CREAM)
+	goblin_info_label.add_theme_font_size_override("font_size", 13)
+	goblin_info_label.add_theme_color_override("font_color", UI.TEXT)
 	goblin_info_label.add_theme_constant_override("line_spacing", 2)
 	scroll.add_child(goblin_info_label)
-	goblin_info_label.text = "Выбери гоблина на карте (ЛКМ), чтобы увидеть действие, причину и варианты.\n\nZ — лазарет, U — улучшения короля, L — назначить лидера."
+
+func _build_inspector_help() -> void:
+	var bg := _inspector_help
+	_icon_rect(bg, _get_unit_icon(0), 16, 40, 54, 54)
+	_label(bg, "Выберите гоблина", 80, 41, 212, 25, 16, UI.GOLD)
+	_label(bg, "ЛКМ по бойцу на карте", 80, 67, 212, 21, 13, UI.MUTED)
+	var hint := _label(bg, "", 16, 103, 270, 74, 13, UI.MUTED)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.text = "Здесь появятся характеристики гоблина и объяснение его действий."
+	var controls := [
+		["ПКМ", "Направить носилки"],
+		["WASD", "Двигать камеру"],
+		["Колесо", "Изменить масштаб"],
+		["C / X", "Добавить / снять носильщика"],
+		["L", "Назначить / снять лидера"],
+		["Tab", "Обзор карты"],
+		["F11", "Полный экран"],
+	]
+	for i in range(controls.size()):
+		var y := 191 + 37 * i
+		var key := _label(bg, controls[i][0], 16, y, 58, 26, 12, UI.MINT, HORIZONTAL_ALIGNMENT_CENTER)
+		key.add_theme_stylebox_override("normal", UI.box(UI.RAISED, UI.EDGE, 6))
+		_label(bg, controls[i][1], 84, y, 208, 26, 13, UI.TEXT)
 
 func _build_events_panel() -> void:
 	var bg := _side_panel("events", "События", Rect2(970, 560, 302, 156))
-	var paper := TextureRect.new()
-	paper.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	paper.texture = _tex(SKIN + "parchment.png")
-	paper.position = Vector2(16, 35)
-	paper.size = Vector2(270, 108)
-	paper.stretch_mode = TextureRect.STRETCH_TILE
-	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bg.add_child(paper)
 	for i in range(3):
-		var y: float = 39.0 + float(i) * 33.0
-		_label(bg, "●", 26, y, 16, 22, 11, Color(0.65, 0.25, 0.16), 0, HORIZONTAL_ALIGNMENT_CENTER)
-		var l := _label(bg, "", 44, y, 232, 32, 11, COL_PAPER_TEXT, 0)
+		var y := 33 + i * 38
+		var dot := ColorRect.new()
+		dot.position = Vector2(16, y + 6)
+		dot.size = Vector2(3, 23)
+		dot.color = UI.MINT if i == 2 else UI.EDGE
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bg.add_child(dot)
+		var l := _label(bg, "", 28, y, 260, 36, 12, UI.TEXT if i == 2 else UI.MUTED)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.max_lines_visible = 2
 		l.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -562,12 +495,12 @@ func _build_events_panel() -> void:
 
 func _action_defs() -> Array:
 	return [
-		{"type": Stimulus.StimulusType.FOOD, "label": "Еда", "hotkey": "H", "icon": "action_food", "anim": "action_food_idle", "fps": 6.0},
-		{"type": Stimulus.StimulusType.DRUM, "label": "Барабан", "hotkey": "B", "icon": "action_drum", "anim": "action_drum_idle", "fps": 10.0},
-		{"type": Stimulus.StimulusType.WHIP, "label": "Кнут", "hotkey": "V", "icon": "action_whip", "anim": "action_whip_idle", "fps": 10.0},
-		{"type": Stimulus.StimulusType.GOLD, "label": "Приманка", "hotkey": "G", "icon": "action_gold_lure", "anim": "action_gold_lure_idle", "fps": 6.0},
-		{"type": Stimulus.StimulusType.BOUNTY, "label": "Награда", "hotkey": "T", "icon": "action_bounty", "anim": "action_bounty_idle", "fps": 6.0},
-		{"type": Stimulus.StimulusType.EXPLORE, "label": "Разведка", "hotkey": "E", "icon": "action_explore", "anim": "action_explore_idle", "fps": 6.0},
+		{"type": Stimulus.StimulusType.FOOD, "label": "Еда", "hotkey": "H"},
+		{"type": Stimulus.StimulusType.DRUM, "label": "Барабан", "hotkey": "B"},
+		{"type": Stimulus.StimulusType.WHIP, "label": "Кнут", "hotkey": "V"},
+		{"type": Stimulus.StimulusType.GOLD, "label": "Приманка", "hotkey": "G"},
+		{"type": Stimulus.StimulusType.BOUNTY, "label": "Награда", "hotkey": "T"},
+		{"type": Stimulus.StimulusType.EXPLORE, "label": "Разведка", "hotkey": "E"},
 	]
 
 func _build_action_bar() -> void:
@@ -585,31 +518,22 @@ func _build_action_bar() -> void:
 		btn.position = Vector2(start_x + float(i) * (btn_w + gap), y)
 		btn.size = Vector2(btn_w, btn_h)
 		btn.text = ""
-		_style_action_button(btn)
+		UI.button(btn, 13)
+		btn.focus_mode = Control.FOCUS_NONE
 		btn.tooltip_text = "%s [%s] · Последняя точка на карте" % [_ru_stim_name(type_id), d.hotkey]
 		btn.pressed.connect(_on_action_button.bind(type_id))
 		add_child(btn)
-		# Анимированная иконка (полоса из 8 кадров) либо статичная иконка-фолбэк.
-		var icon_node := TextureRect.new()
-		icon_node.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon_node.position = Vector2((btn_w - 38.0) * 0.5, 1)
-		icon_node.size = Vector2(38, 38)
-		icon_node.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var strip_tex: Texture2D = _tex("res://assets/ui/anim/" + str(d["anim"]) + "_strip.png")
-		if strip_tex != null:
-			var at := AtlasTexture.new()
-			at.atlas = strip_tex
-			at.region = Rect2(0, 0, 64, 64)
-			at.filter_clip = true
-			icon_node.texture = at
-			_action_icon_atlases[type_id] = at
-			_action_anim_fps[type_id] = float(d["fps"])
-			_last_anim_frame[type_id] = 0
-		else:
-			icon_node.texture = _tex(ICONS + str(d["icon"]) + ".png")
-		btn.add_child(icon_node)
-		_label(btn, str(d["label"]), 2, 37, btn_w - 4, 24, 12, COL_CREAM, 2, HORIZONTAL_ALIGNMENT_CENTER)
+		var icon := AtlasTexture.new()
+		icon.atlas = ACTION_ICONS
+		var cell := ACTION_ICONS.get_height()
+		icon.region = Rect2(i * cell, 0, cell, cell)
+		icon.filter_clip = true
+		var image := _icon_rect(btn, icon, (btn_w - 38) * 0.5, 3, 38, 38)
+		_action_icons[type_id] = image
+		image.pivot_offset = image.size * 0.5
+		btn.mouse_entered.connect(_animate_action.bind(image, 1.12))
+		btn.mouse_exited.connect(_animate_action.bind(image, 1.0))
+		_label(btn, str(d["label"]), 2, 39, btn_w - 4, 24, 13, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 		var hk := Label.new()
 		hk.text = str(d["hotkey"])
 		hk.position = Vector2(btn_w - 27, 4)
@@ -617,19 +541,14 @@ func _build_action_bar() -> void:
 		hk.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		hk.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		var hk_sb := StyleBoxFlat.new()
-		hk_sb.bg_color = Color(0.11, 0.08, 0.05)
-		hk_sb.border_color = Color(0.62, 0.48, 0.24)
-		hk_sb.set_border_width_all(2)
-		hk_sb.set_corner_radius_all(11)
-		hk.add_theme_stylebox_override("normal", hk_sb)
-		hk.add_theme_font_size_override("font_size", 10)
-		hk.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
+		hk.add_theme_stylebox_override("normal", UI.box(UI.INK, UI.EDGE, 5))
+		hk.add_theme_font_size_override("font_size", 12)
+		hk.add_theme_color_override("font_color", UI.GOLD)
 		btn.add_child(hk)
-		_action_cd_labels[type_id] = _label(btn, "", 8, 4, 42, 18, 10, COL_GOLD_BRIGHT, 2)
+		_action_cd_labels[type_id] = _label(btn, "", 8, 4, 42, 18, 10, UI.GOLD)
 
 func _build_hint() -> void:
-	_label(self, "ПКМ — цель   ·   Tab — панели   ·   U / Z — улучшения и лазарет   ·   Esc — назад", 324, 701, 632, 18, 12, COL_CREAM, 2, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(self, "ПКМ — цель   ·   Tab — панели   ·   U / Z — улучшения и лазарет   ·   Esc — назад", 324, 701, 632, 18, 12, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 
 # ---------------------------------------------------------------------------
 # Модальные панели (лазарет, улучшения, статус)
@@ -640,19 +559,19 @@ func _build_upgrades_panel() -> void:
 	upgrades_panel.name = "UpgradesPanel"
 	upgrades_panel.set_anchors_preset(Control.PRESET_CENTER)
 	upgrades_panel.offset_left = -310
-	upgrades_panel.offset_top = -235
+	upgrades_panel.offset_top = -205
 	upgrades_panel.offset_right = 310
-	upgrades_panel.offset_bottom = 235
-	upgrades_panel.add_theme_stylebox_override("panel", _make_panel_style(16.0))
+	upgrades_panel.offset_bottom = 205
+	upgrades_panel.add_theme_stylebox_override("panel", UI.panel(16))
 	upgrades_panel.visible = false
 	add_child(upgrades_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	upgrades_panel.add_child(v)
-	var title := _label(v, "Прокачка короля (U — закрыть)", 0, 0, 560, 24, 16, COL_GOLD_BRIGHT, 2, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, false)
+	var title := _label(v, "Прокачка короля (U — закрыть)", 0, 0, 560, 24, 16, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, false)
 	title.custom_minimum_size = Vector2(0, 24)
 	upgrades_list = VBoxContainer.new()
-	upgrades_list.add_theme_constant_override("separation", 4)
+	upgrades_list.add_theme_constant_override("separation", 12)
 	v.add_child(upgrades_list)
 	refresh_upgrades_ui()
 
@@ -664,15 +583,15 @@ func _build_revive_panel() -> void:
 	revive_panel.offset_top = -240
 	revive_panel.offset_right = 325
 	revive_panel.offset_bottom = 240
-	revive_panel.add_theme_stylebox_override("panel", _make_panel_style(16.0))
+	revive_panel.add_theme_stylebox_override("panel", UI.panel(16))
 	revive_panel.visible = false
 	add_child(revive_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	revive_panel.add_child(v)
-	var title := _label(v, "Лазарет: оживление павших (Z — закрыть)", 0, 0, 590, 24, 16, COL_GOLD_BRIGHT, 2, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, false)
+	var title := _label(v, "Лазарет: оживление павших (Z — закрыть)", 0, 0, 590, 24, 16, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, false)
 	title.custom_minimum_size = Vector2(0, 24)
-	var hint := _label(v, "Цена растёт с уровнем и талантами; возвращаются вещи, личное золото, камни и таланты.", 0, 0, 590, 20, 11, COL_MUTED, 1, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_CENTER, false)
+	var hint := _label(v, "Цена растёт с уровнем и талантами; возвращаются вещи, личное золото, камни и таланты.", 0, 0, 590, 20, 11, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_CENTER, false)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	revive_list = VBoxContainer.new()
 	revive_list.add_theme_constant_override("separation", 4)
@@ -683,10 +602,10 @@ func _build_revive_panel() -> void:
 	revive_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(revive_list)
 	revive_info.add_theme_font_size_override("font_size", 12)
-	revive_info.add_theme_color_override("font_color", COL_GOLD_BRIGHT)
+	revive_info.add_theme_color_override("font_color", UI.GOLD)
 	revive_list.add_child(revive_info)
 	revive_empty.add_theme_font_size_override("font_size", 12)
-	revive_empty.add_theme_color_override("font_color", COL_MUTED)
+	revive_empty.add_theme_color_override("font_color", UI.MUTED)
 	revive_empty.text = "Пока никто не погиб."
 	revive_list.add_child(revive_empty)
 	refresh_revive_ui()
@@ -699,10 +618,10 @@ func _build_status_panel() -> void:
 	_status_panel.offset_top = -70
 	_status_panel.offset_right = 280
 	_status_panel.offset_bottom = 70
-	_status_panel.add_theme_stylebox_override("panel", _make_panel_style(18.0))
+	_status_panel.add_theme_stylebox_override("panel", UI.panel(18))
 	_status_panel.visible = false
 	add_child(_status_panel)
-	status_label = _label(_status_panel, "", 0, 0, 520, 100, 18, COL_GOLD_BRIGHT, 3, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, false)
+	status_label = _label(_status_panel, "", 0, 0, 520, 100, 18, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, false)
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -727,13 +646,13 @@ func refresh_hud() -> void:
 
 	_gold_label.text = "Казна: %d" % int(main.gold)
 	_carriers_label.text = "Носильщики: %d/%d" % [carrier_now, carrier_max]
-	_carriers_bar.set_values(float(carrier_now), float(maxi(1, carrier_max)), "")
+	_carriers_bar.set_values(float(carrier_now), float(maxi(1, carrier_max)))
 	_king_hp_label.text = "Король: %d/%d" % [int(king.hp), int(king.max_hp)]
-	_king_hp_bar.set_values(float(king.hp), float(maxi(1, int(king.max_hp))), "")
+	_king_hp_bar.set_values(float(king.hp), float(maxi(1, int(king.max_hp))))
 	_avg_mot_label.text = "Мотивация: %d%%" % int(round(avg_mot))
-	_avg_mot_bar.set_values(avg_mot, 100.0, "")
+	_avg_mot_bar.set_values(avg_mot, 100.0)
 	_pressure_label.text = "Давление: %d" % int(main.world_pressure_level)
-	_anger_bar.set_values(float(main.human_anger), float(main.HUMAN_ANGER_MAX), "")
+	_anger_bar.set_values(float(main.human_anger), float(main.HUMAN_ANGER_MAX))
 	_update_anger_badge()
 
 	if panels.bodies.squad.visible or revive_panel.visible:
@@ -771,8 +690,8 @@ func _update_anger_badge() -> void:
 		return
 	var a: int = int(main.human_anger)
 	var txt: String
-	var bg: Color = Color(0.22, 0.32, 0.20)
-	var border: Color = Color(0.62, 0.55, 0.30)
+	var bg: Color = Color("194339")
+	var border: Color = UI.MINT
 	if a >= main.HUMAN_ANGER_MAX:
 		txt = "Ярость"
 		bg = Color(0.48, 0.13, 0.10)
@@ -789,12 +708,7 @@ func _update_anger_badge() -> void:
 		txt = "Спокойно"
 	if _anger_badge.text == txt and _anger_badge.has_theme_stylebox_override("normal"):
 		return
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(3)
-	_anger_badge.add_theme_stylebox_override("normal", sb)
+	_anger_badge.add_theme_stylebox_override("normal", UI.box(bg, border, 12))
 	_anger_badge.text = txt
 
 func _update_goals(king, map) -> void:
@@ -959,17 +873,9 @@ func _on_revive_button() -> void:
 func _on_upgrades_button() -> void:
 	main._toggle_upgrades_panel()
 
-func _process(delta: float) -> void:
-	if _action_icon_atlases.is_empty():
-		return
-	_anim_time += delta
-	for type_id: Variant in _action_icon_atlases:
-		var at: AtlasTexture = _action_icon_atlases[type_id]
-		var fps: float = float(_action_anim_fps.get(type_id, 6.0))
-		var frame: int = int(floor(_anim_time * fps)) % 8
-		if frame != int(_last_anim_frame.get(type_id, -1)):
-			_last_anim_frame[type_id] = frame
-			at.region = Rect2(frame * 64, 0, 64, 64)
+func _animate_action(icon: TextureRect, factor: float) -> void:
+	var tween := icon.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(icon, "scale", Vector2.ONE * factor, 0.12)
 
 # ---------------------------------------------------------------------------
 # Публичные методы/совместимость
@@ -1033,7 +939,7 @@ func refresh_upgrades_ui() -> void:
 		var owned: bool = main.owned_king_upgrades.has(id)
 		var ready: bool = main._prereqs_ok(id)
 		label.text = "%s — %s" % [up.name, up.desc]
-		label.add_theme_color_override("font_color", COL_CREAM if ready else COL_MUTED)
+		label.add_theme_color_override("font_color", UI.TEXT if ready else UI.MUTED)
 		if not ready:
 			for required in up.prereq:
 				if not main.owned_king_upgrades.has(required):
@@ -1098,7 +1004,7 @@ func _add_revive_row(index: int) -> void:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.custom_minimum_size = Vector2(0, 26)
 	label.add_theme_font_size_override("font_size", 11)
-	label.add_theme_color_override("font_color", COL_CREAM)
+	label.add_theme_color_override("font_color", UI.TEXT)
 	row.add_child(label)
 	var btn := Button.new()
 	btn.text = "Оживить"
@@ -1147,18 +1053,25 @@ func _ru_stim_name(t: int) -> String:
 		Stimulus.StimulusType.VILLAGE_RAID: return "Метка грабежа деревни"
 		_: return "Стимул"
 
+func _target_label(target: String) -> String:
+	if main.debug_draw:
+		return target
+	var parts := target.split(":", true, 2)
+	if parts.size() == 3:
+		match parts[0]:
+			"stim": return _ru_stim_name(int(parts[1]))
+			"enemy": return "Противник"
+			"lair": return parts[2]
+	return "" if target.begins_with("@") else target
+
 func update_goblin_info() -> void:
 	if main == null or goblin_info_label == null or not panels.bodies.inspector.visible:
 		return
-	if main.selected_goblin == null or not is_instance_valid(main.selected_goblin):
-		_insp_name.text = "—"
-		_insp_sub.text = "гоблин не выбран"
-		_insp_portrait.texture = _get_unit_icon(0)
-		_insp_hp_value.text = "—"
-		_insp_hp_bar.set_values(0.0, 1.0, "")
-		_insp_mot_value.text = "—"
-		_insp_mot_bar.set_values(0.0, 1.0, "")
-		goblin_info_label.text = "Выбери гоблина на карте (ЛКМ), чтобы увидеть действие, причину и варианты.\n\nZ — лазарет, U — улучшения короля, L — назначить лидера."
+	var selected := is_instance_valid(main.selected_goblin)
+	_inspector_details.visible = selected
+	_inspector_help.visible = not selected
+	if not selected:
+		goblin_info_label.text = ""
 		return
 	var g = main.selected_goblin
 	var type_id: int = int(g.goblin_type) if "goblin_type" in g else 0
@@ -1168,14 +1081,15 @@ func update_goblin_info() -> void:
 	var pers_ru: String = str({"brave":"Храбрый","greedy":"Жадный","coward":"Трусливый"}.get(pers, "Обычный"))
 	var why := _ru_action(str(g._last_logged_action)) if "_last_logged_action" in g else ""
 	var why_reason := _ru_reason(str(g._last_logged_reason)) if "_last_logged_reason" in g else ""
-	var why_target := str(g._last_logged_target) if "_last_logged_target" in g else ""
-	var why_cands_raw := str(g._last_candidates_summary) if "_last_candidates_summary" in g else ""
-	var why_cands := why_cands_raw
-	for k in ["wander","carry","attack","attack_lair","gold","stone","explore","eat_food","rally","drummer"]:
-		why_cands = why_cands.replace(k + ":", _ru_action(k) + ":")
-	if why_cands.length() > 220: why_cands = why_cands.substr(0, 220) + "..."
-	for rkey: String in ["utility", "default", "carry_target", "at_stretcher", "no_target", "no_motivation", "defend_king", "attack_plan", "no_target_ratio", "too_risky_ratio", "out_of_range", "plan_rejected", "gather_stone", "village_bounty", "greedy_raid", "village_loot_start", "village_loot", "villager_interrupt", "target_lost", "food_or_motivation", "gold_nearby", "explore_reward", "reward_taken", "gold_taken", "lair_bounty", "defend_lair", "king_moving", "archer_seek_shield", "drum_support", "pack_follow"]:
-		why_cands = why_cands.replace("(" + rkey + ")", "(" + _ru_reason(rkey) + ")")
+	var why_target := _target_label(str(g._last_logged_target)) if "_last_logged_target" in g else ""
+	var why_cands := ""
+	if main.debug_draw and "_last_candidates_summary" in g:
+		why_cands = str(g._last_candidates_summary)
+		for k in ["wander","carry","attack","attack_lair","gold","stone","explore","eat_food","rally","drummer"]:
+			why_cands = why_cands.replace(k + ":", _ru_action(k) + ":")
+		if why_cands.length() > 220: why_cands = why_cands.substr(0, 220) + "..."
+		for rkey: String in ["utility", "default", "carry_target", "at_stretcher", "no_target", "no_motivation", "defend_king", "attack_plan", "no_target_ratio", "too_risky_ratio", "out_of_range", "plan_rejected", "gather_stone", "village_bounty", "greedy_raid", "village_loot_start", "village_loot", "villager_interrupt", "target_lost", "food_or_motivation", "gold_nearby", "explore_reward", "reward_taken", "gold_taken", "lair_bounty", "defend_lair", "king_moving", "archer_seek_shield", "drum_support", "pack_follow"]:
+			why_cands = why_cands.replace("(" + rkey + ")", "(" + _ru_reason(rkey) + ")")
 	var status_extra := ""
 	if "slow_timer" in g and float(g.slow_timer) > 0.0:
 		status_extra = "Статус: ЗАМЕДЛЕН (%.1fс)" % float(g.slow_timer)
@@ -1199,15 +1113,14 @@ func update_goblin_info() -> void:
 	_insp_sub.text = "%s · ур. %d" % [role, g_lvl]
 	_insp_portrait.texture = _get_unit_icon(type_id)
 	_insp_hp_value.text = "%d/%d" % [int(g.hp), int(g.max_hp)]
-	_insp_hp_bar.set_values(float(g.hp), float(maxi(1, int(g.max_hp))), "%d/%d" % [int(g.hp), int(g.max_hp)])
+	_insp_hp_bar.set_values(float(g.hp), float(maxi(1, int(g.max_hp))))
 	_insp_mot_value.text = "%d%%" % int(g.carry_motivation)
-	_insp_mot_bar.set_values(float(g.carry_motivation), 100.0, "%d%%" % int(g.carry_motivation))
+	_insp_mot_bar.set_values(float(g.carry_motivation), 100.0)
 
 	var lines: Array[String] = []
-	lines.append("Действие:")
-	lines.append(why if why != "" else "—")
-	lines.append("Причина:")
-	lines.append(why_reason if why_reason != "" else "—")
+	lines.append(why if why != "" else "Ожидание")
+	if why_reason != "":
+		lines.append("Причина: " + why_reason)
 	if why_target != "":
 		lines.append("Цель: " + why_target)
 	if why_cands != "":
@@ -1216,14 +1129,16 @@ func update_goblin_info() -> void:
 		lines.append(status_extra)
 	lines.append("")
 	lines.append("%s · %s" % [role, pers_ru])
-	lines.append("HP %d/%d · СИЛ %d · ЛОВ %d · БРОН %d" % [int(g.hp), int(g.max_hp), int(g.strength), int(g.agility), eff_armor])
+	lines.append("Сила %d · Ловкость %d · Броня %d" % [int(g.strength), int(g.agility), eff_armor])
 	lines.append("Опыт %d/%d · Урон %d · Скор %d" % [int(g.exp_points), int(g.exp_to_next), int(g.attack_damage), int(g.move_speed)])
-	lines.append("Мотивация %d%% · Камни %d · Кошелёк %dg" % [int(g.carry_motivation), int(g.stones), pg])
+	lines.append("Камни %d · Золото %d" % [int(g.stones), pg])
 	lines.append("Аппетит: ×%.2f · еда +%d · мясо +%d..+%d" % [MeatDropsScript.appetite_mult(g_lvl), ration_gain, small_gain, large_gain])
 	lines.append("Таланты: " + talents_txt)
 	if dev_txt != "":
 		lines.append("")
 		lines.append(dev_txt)
+	if not main.debug_draw:
+		lines.append("\nF3 · Подробности выбора действия")
 	goblin_info_label.text = "\n".join(lines)
 
 func show_status(text: String) -> void:

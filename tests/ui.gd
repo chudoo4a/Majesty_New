@@ -28,6 +28,21 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	check(hud._insp_portrait.size == Vector2(54,54), "portrait overflow")
+	for bar in [hud._carriers_bar, hud._king_hp_bar, hud._avg_mot_bar, hud._anger_bar, hud._insp_hp_bar, hud._insp_mot_bar]:
+		check(bar.size.y > 0 and bar.size.y <= 7, "progress bar exceeds its row")
+	check(hud._target_label("stim:0:@Node2D@185") == "Золото", "internal target id in inspector")
+	world.selected_goblin = world.goblins[0]
+	hud.update_goblin_info()
+	check(hud._inspector_details.is_visible_in_tree() and not hud._inspector_help.visible, "missing selected unit")
+	world.selected_goblin = null
+	hud.update_goblin_info()
+	check(hud._inspector_help.is_visible_in_tree() and not hud._inspector_details.visible, "missing inspector shortcuts")
+	var regions := []
+	for image in hud._action_icons.values():
+		var icon := image.texture as AtlasTexture
+		check(Rect2(Vector2.ZERO, icon.atlas.get_size()).encloses(icon.region), "action outside sprite sheet")
+		check(not regions.has(icon.region), "duplicate action icon")
+		regions.append(icon.region)
 	for icon in hud._squad_icon_nodes:
 		check(icon.size == Vector2(38,38), "squad icon overflow")
 	var area := InputController.PLAY_AREA
