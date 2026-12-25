@@ -37,6 +37,7 @@ var world: Node = null
 var _think_timer: float = 0.0
 var _soft_accum: float = 0.0 # накопитель для «мягких» обновлений (мотивация/драйвы/мораль) на 10 Гц
 var _carry_exp_acc: float = 0.0 # опыт за переноску короля (дробный накопитель)
+var _escort_exp_acc: float = 0.0 # опыт за сопровождение короля (дробный накопитель)
 var _wander_timer: float = 0.0
 var _bob_t: float = 0.0
 var _carry_slot: int = -1
@@ -151,8 +152,32 @@ var armor_bonus: int = 0
 # --- Развитие по склонностям (эволюция пеонов и ветки специализации) ---
 const EVOLUTION_LEVEL_MIN := 2
 const EVOLUTION_POTENTIAL_MIN := 0.70
+const EVOLUTION_PROFILE_MIN := 3.0
 const SPECIALIZATION_LEVEL := 4
 const EVOLUTION_TARGETS := ["warrior", "archer", "carrier", "gatherer", "drummer"]
+# P0-баланс: переноска больше не даёт двойной бонус (склонность + опыт) так быстро.
+const CARRY_APTITUDE_PER_SEC := 0.25
+const CARRY_ATTACH_APTITUDE := 0.75
+const CARRY_EXP_PER_SEC := 0.20
+const PEON_START_STONES := 4
+# P0-баланс: ближний бой — 1.0 за удар и +1.0 за добивание.
+const MELEE_HIT_APTITUDE := 1.0
+const THROW_APTITUDE := 1.0
+const KILL_BONUS_APTITUDE := 1.0
+# P1: поддержка барабанщика усиливает его ауру (до +30% на 300 очках поддержки).
+const DRUMMER_SUPPORT_AURA_PER_POINT := 0.001
+const DRUMMER_SUPPORT_AURA_MAX := 0.30
+# П2: сопровождение короля в походе даёт пеонам склонность к поддержке и опыт — из них вырастают барабанщики.
+# Темп подобран так, чтобы пеон, который в основном сопровождает, а не таскает/воюет, успевал стать барабанщиком.
+const ESCORT_SUPPORT_PER_SEC := 0.30
+const ESCORT_EXP_PER_SEC := 0.20
+# П1: сбор камня/золота/флага даёт больше склонности, чтобы из пеонов вырастали собиратели.
+const GATHER_STONE_APTITUDE := 2.5
+const GATHER_GOLD_APTITUDE := 4.5
+const GATHER_FLAG_APTITUDE := 4.0
+# P1: вторая склонность (не профильная) должна быть заметной, чтобы выбрать ветку.
+const SECONDARY_APTITUDE_MIN_POINTS := 3.0
+const SECONDARY_APTITUDE_MIN_SHARE := 0.20
 const EVOLUTION_TARGET_TYPES := {
 	"warrior": GoblinType.WARRIOR,
 	"archer": GoblinType.ARCHER,
@@ -169,7 +194,8 @@ const POTENTIAL_APTITUDE := {
 	"warrior": "melee", "archer": "ranged", "carrier": "carry",
 	"gatherer": "gather", "drummer": "support",
 }
-# Ветки второго уровня (после 4 уровня): выбираются по тому, какой стат рос быстрее.
+# Ветки второго уровня (после 4 уровня): выбираются по второй склонности/стилю,
+# а не по тому же стату, который дал рост профиля. Подробности — в _pick_specialization().
 const SPEC_BRANCHES := {
 	"warrior": {
 		"veteran": {"name_ru": "Ветеран", "desc": "+20% HP, +15% урона", "hp_mult": 1.20, "dmg_mult": 1.15},
@@ -345,8 +371,12 @@ func setup(_map: Node, _king: Node, _world: Node) -> void:
 	hp = max_hp
 	camp_heal_stop = randf_range(0.35, 0.70)
 	camp_heal_acc = 0.0
+	# П2: пеоны выходят с 4 камнями, барабанщик — с 5, чтобы пеоны с нуля осваивали дальний бой
+	# и могли пережить первые стычки; остальные камни они добывают сами.
 	if goblin_type == GoblinType.DRUMMER:
 		stones = 5
+	elif goblin_type == GoblinType.PEON:
+		stones = PEON_START_STONES
 	_refresh_visuals()
 	_pick_wander_target()
 
@@ -712,8 +742,42 @@ func dominant_aptitude() -> String:
 		return ""
 	return best
 
+func secondary_aptitude_kind() -> String:
+	# Вторая (непрофильная) склонность для выбора ветки специализации.
+	# Учитывается только заметный вклад: >= 3 очков и >= 20% всех очков.
+	var profile: String = str(POTENTIAL_APTITUDE.get(_spec_key_for_type(goblin_type), ""))
+	var total: float = 0.0
+	var best_kind: String = ""
+	var best_v: float = 0.0
+	for k: Variant in APTITUDE_KINDS:
+		var v: float = float(aptitude.get(k, 0.0))
+		total += v
+		if str(k) == profile:
+			continue
+		if v > best_v:
+			best_v = v
+			best_kind = str(k)
+	if total <= 0.0 or best_kind == "":
+		return ""
+	if best_v < SECONDARY_APTITUDE_MIN_POINTS or best_v / total < SECONDARY_APTITUDE_MIN_SHARE:
+		return ""
+	return best_kind
+
+func drummer_support_aura_bonus() -> float:
+	# П1: накопленная поддержка барабанщика усиливает его ауру (0..+30%).
+	if goblin_type != GoblinType.DRUMMER:
+		return 0.0
+	return clampf(float(aptitude.get("support", 0.0)) * DRUMMER_SUPPORT_AURA_PER_POINT, 0.0, DRUMMER_SUPPORT_AURA_MAX)
+
+func _aptitude_dominance_score(kind: String) -> float:
+	# Доля склонности, нормированная от равномерной (20% на каждый из 5 видов) до 80%+:
+	# 0.0 — склонность не выделена, 1.0 — явная специализация (>= 80% очков).
+	return clampf((_aptitude_ratio(kind) - 0.20) / 0.60, 0.0, 1.0)
+
 func class_potential() -> Dictionary:
-	# Потенциал класса = деятельность (45%) + перевес прироста статов за уровни (40%) + база.
+	# Потенциал класса = база + 50% нормированная доля профильной склонности + 25% соответствие прироста статов.
+	# При all-peon старте у пеонов есть базовые занятия (переноска, камни, сопровождение), поэтому
+	# доля нормируется от 20% (равномерно) до 80%: 50% профильных очков уже дают ощутимый потенциал.
 	# Сила растёт от ближнего боя/переноски, Ловкость — от дальнего боя/сбора.
 	var diff: int = str_growth - agi_growth
 	var str_align: float = clampf(0.5 + 0.15 * float(diff), 0.0, 1.0)
@@ -721,11 +785,11 @@ func class_potential() -> Dictionary:
 	var body_str: float = clampf(0.5 + 0.10 * float(diff), 0.0, 1.0)
 	var body_agi: float = clampf(0.5 - 0.10 * float(diff), 0.0, 1.0)
 	return {
-		"warrior": clampf(0.15 + 0.45 * _aptitude_ratio("melee") + 0.40 * str_align, 0.0, 1.0),
-		"archer": clampf(0.15 + 0.45 * _aptitude_ratio("ranged") + 0.40 * agi_align, 0.0, 1.0),
-		"carrier": clampf(0.15 + 0.45 * _aptitude_ratio("carry") + 0.40 * body_str, 0.0, 1.0),
-		"gatherer": clampf(0.15 + 0.45 * _aptitude_ratio("gather") + 0.40 * body_agi, 0.0, 1.0),
-		"drummer": clampf(0.20 + 0.80 * _aptitude_ratio("support"), 0.0, 1.0),
+		"warrior": clampf(0.35 + 0.50 * _aptitude_dominance_score("melee") + 0.25 * str_align, 0.0, 1.0),
+		"archer": clampf(0.35 + 0.50 * _aptitude_dominance_score("ranged") + 0.25 * agi_align, 0.0, 1.0),
+		"carrier": clampf(0.35 + 0.50 * _aptitude_dominance_score("carry") + 0.25 * body_str, 0.0, 1.0),
+		"gatherer": clampf(0.35 + 0.50 * _aptitude_dominance_score("gather") + 0.25 * body_agi, 0.0, 1.0),
+		"drummer": clampf(0.40 + 0.60 * _aptitude_dominance_score("support"), 0.0, 1.0),
 	}
 
 func evolution_candidate() -> String:
@@ -742,7 +806,7 @@ func evolution_candidate() -> String:
 	if best == "" or best_v < EVOLUTION_POTENTIAL_MIN:
 		return ""
 	var apt_kind: String = str(POTENTIAL_APTITUDE.get(best, ""))
-	if float(aptitude.get(apt_kind, 0.0)) < 3.0:
+	if float(aptitude.get(apt_kind, 0.0)) < EVOLUTION_PROFILE_MIN:
 		return ""
 	return best
 
@@ -837,20 +901,47 @@ func _evolve_to(target_key: String) -> bool:
 	return true
 
 func _pick_specialization() -> String:
+	# П1: ветка — это стиль, а не повтор основного стата.
+	# Смотрим на вторую склонность (чем гоблин занимается помимо профиля),
+	# а если её нет — на характер/доминанту поддержки.
 	var base_key: String = _spec_key_for_type(goblin_type)
 	if base_key == "" or not SPEC_BRANCHES.has(base_key):
 		return ""
+	var secondary: String = secondary_aptitude_kind()
 	match base_key:
 		"warrior":
-			return "veteran" if str_growth >= agi_growth else "berserker"
+			# Боец с дальней/сборной жилкой — быстрый Берсерк; надёжный таскальщик/поддержка — Ветеран.
+			if secondary in ["ranged", "gather"]:
+				return "berserker"
+			if secondary in ["carry", "support"]:
+				return "veteran"
+			return "berserker" if personality == "brave" else "veteran"
 		"archer":
-			return "sniper" if agi_growth >= str_growth else "hunter"
+			# Чистый стрелок — Снайпер; лучник с заметным вторым ремеслом — мобильный Охотник.
+			return "hunter" if secondary != "" else "sniper"
 		"carrier":
-			return "foreman" if agi_growth >= str_growth else "porter"
+			# Боевой носильщик — быстрый Старший носильщик; работяга-сборщик — бронированный Грузчик.
+			if secondary in ["melee", "ranged"]:
+				return "foreman"
+			if secondary in ["gather", "support"]:
+				return "porter"
+			return "foreman" if personality == "brave" else "porter"
 		"gatherer":
-			return "pathfinder" if agi_growth >= str_growth else "treasure_hunter"
+			# Собиратель-боец — Кладоискатель; мобильный разведчик — Следопыт.
+			if secondary in ["melee", "ranged"]:
+				return "treasure_hunter"
+			if secondary in ["carry", "support"]:
+				return "pathfinder"
+			return "treasure_hunter" if personality == "greedy" else "pathfinder"
 		"drummer":
-			return "shaman" if agi_growth >= str_growth else "chieftain"
+			# Барабанщик-боец — Вожак; чистая поддержка — Шаман (аура и так растёт от очков поддержки).
+			if secondary in ["melee", "ranged"]:
+				return "chieftain"
+			if secondary in ["carry", "gather"]:
+				return "shaman"
+			if _aptitude_ratio("support") >= 0.60:
+				return "shaman"
+			return "chieftain" if personality == "brave" else "shaman"
 	return ""
 
 func _maybe_specialize() -> bool:
@@ -924,6 +1015,8 @@ func development_summary_ru() -> String:
 		out += "\nСтановление: со 2 уровня, по склонности и приросту статов"
 	elif level < SPECIALIZATION_LEVEL:
 		out += "\nВетка специализации: с %d уровня" % SPECIALIZATION_LEVEL
+	if goblin_type == GoblinType.DRUMMER:
+		out += "\nАура поддержки: +%d%% (поддержка %.0f)" % [int(round(drummer_support_aura_bonus() * 100.0)), float(aptitude.get("support", 0.0))]
 	return out
 
 func _pick_talent_branch() -> String:
@@ -1374,9 +1467,9 @@ func _update_carry_motivation(delta: float) -> void:
 		if _has_talent("carrier_tireless"):
 			drain_mult *= 0.70
 		carry_motivation -= delta * CARRY_DRAIN_PER_SEC * drain_mult
-		_add_aptitude("carry", delta * 0.60)
-		# Переноска носилок — тоже труд и опыт: иначе пеоны никогда не растут и не становятся классами.
-		_carry_exp_acc += delta * 0.45
+		_add_aptitude("carry", delta * CARRY_APTITUDE_PER_SEC)
+		# Переноска носилок — тоже труд и опыт, но срезана вдвое, чтобы не была единственным путём роста.
+		_carry_exp_acc += delta * CARRY_EXP_PER_SEC
 		if _carry_exp_acc >= 1.0:
 			var ex_gain: int = int(floor(_carry_exp_acc))
 			_carry_exp_acc -= float(ex_gain)
@@ -1993,6 +2086,8 @@ func _apply_drummer_aura(delta: float) -> void:
 	if world == null or not world.has_method("get_goblins"):
 		return
 	var aura_radius: float = DRUMMER_AURA_RADIUS * spec_aura_radius_mult
+	# П1: накопленная поддержка усиливает ауру (до +30%).
+	var support_mult: float = 1.0 + drummer_support_aura_bonus()
 	var affected: int = 0
 	for g: Variant in world.get_goblins():
 		if not is_instance_valid(g): continue
@@ -2001,7 +2096,7 @@ func _apply_drummer_aura(delta: float) -> void:
 		if d < aura_radius:
 			affected += 1
 			var t: float = 1.0 - clampf(d / aura_radius, 0.0, 1.0)
-			var mult: float = (DRUMMER_AURA_OWN_WARRIOR_MULT if (g == _assigned_warrior) else 1.0) * spec_aura_power_mult
+			var mult: float = (DRUMMER_AURA_OWN_WARRIOR_MULT if (g == _assigned_warrior) else 1.0) * spec_aura_power_mult * support_mult
 			if "carry_motivation" in g:
 				g.carry_motivation = clampf(g.carry_motivation + delta * 10.0 * t * mult, 0.0, 100.0)
 			if g.has_method("_add_aptitude"):
@@ -2120,6 +2215,13 @@ func _update_escort(delta: float) -> void:
 	if path.is_empty() or target_pos.distance_to(target) > 28.0 or _arrived_at_target():
 		_go_to(target)
 	_move_along_path(delta)
+	# П2: сопровождение короля в походе — это поддержка отряда; из таких пеонов растут барабанщики.
+	_add_aptitude("support", delta * ESCORT_SUPPORT_PER_SEC)
+	_escort_exp_acc += delta * ESCORT_EXP_PER_SEC
+	if _escort_exp_acc >= 1.0:
+		var escort_ex: int = int(floor(_escort_exp_acc))
+		_escort_exp_acc -= float(escort_ex)
+		gain_exp(escort_ex)
 
 func _act(delta: float) -> void:
 	match state:
@@ -2278,7 +2380,7 @@ func _on_arrived() -> void:
 			if slot != -1:
 				_carry_slot = slot
 				state = State.CARRYING
-				_add_aptitude("carry", 1.0)
+				_add_aptitude("carry", CARRY_ATTACH_APTITUDE)
 				set_meta("want_carry", false)
 				_log("CARRY attached slot=%d motiv=%.1f" % [slot, carry_motivation])
 				_stat("carry_attached")
@@ -2327,7 +2429,7 @@ func _on_arrived() -> void:
 					_gather_target.queue_free()
 				if taken_ok_e:
 					receive_bounty_reward(rg, re, "explore")
-					_add_aptitude("gather", 2.0)
+					_add_aptitude("gather", GATHER_FLAG_APTITUDE)
 					var main_node := get_parent()
 					if main_node != null and main_node.has_method("spawn_float_text"):
 						main_node.spawn_float_text(global_position + Vector2(0, -28), "+%d зол. +%d опыта" % [rg, re], Color(0.6,0.9,1.0))
@@ -2348,7 +2450,7 @@ func _on_arrived() -> void:
 					if not _gather_target.has_method("take"):
 						_gather_target.queue_free()
 					stones += 1
-					_add_aptitude("gather", 1.0)
+					_add_aptitude("gather", GATHER_STONE_APTITUDE)
 					gain_exp(2)
 					_gather_target = null
 				state = State.WANDER
@@ -2369,7 +2471,7 @@ func _on_arrived() -> void:
 					gold_amount = int(ceil(float(gold_amount) * spec_gold_mult))
 				if world != null and world.has_method("add_gold"):
 					world.add_gold(gold_amount)
-				_add_aptitude("gather", 1.5)
+				_add_aptitude("gather", GATHER_GOLD_APTITUDE)
 				gain_exp(10 if _has_talent("scout_keen_eye") else 8)
 				_stat("gold_picked")
 				_record_decision("pickup_gold", "gold_taken", float(gold_amount), _gather_target, {"gold": gold_amount, "stim_id": stim_id, "stim_uid": stim_uid})
@@ -2432,7 +2534,8 @@ func _do_attack(delta: float) -> void:
 			if _attack_target.has_method("take_damage"):
 				var throw_dmg: int = _calc_outgoing_damage(_attack_target, maxi(2, attack_damage))
 				_attack_target.take_damage(throw_dmg, self)
-				_add_aptitude("ranged", 1.2)
+				var throw_killed: bool = _is_target_dead(_attack_target)
+				_add_aptitude("ranged", THROW_APTITUDE + (KILL_BONUS_APTITUDE if throw_killed else 0.0))
 				if not ("is_camp_vermin" in _attack_target and bool(_attack_target.is_camp_vermin)):
 					gain_exp(1)
 				_record_decision("attack_hit", "throw_hit", float(throw_dmg), _attack_target, {"kind":"stone","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
@@ -2441,7 +2544,16 @@ func _do_attack(delta: float) -> void:
 		target_pos = _attack_target.global_position
 		if path.is_empty() or path_index >= path.size():
 			_recalc_path()
-			if _attack_target == null or path.is_empty():
+			if _attack_target == null or not is_instance_valid(_attack_target) or path.is_empty():
+				_attack_target = null
+				state = State.WANDER
+				_pick_wander_target(true)
+				return
+			# Цель в недостижимой клетке (например, враг в стене): не зависаем в ATTACKING,
+			# а помечаем цель недоступной и возвращаемся к обычным делам.
+			var path_end: Vector2 = path[path.size() - 1]
+			if path_end.distance_to((_attack_target as Node2D).global_position) > attack_range + 40.0:
+				_unreachable_stimuli[int(_attack_target.get_instance_id())] = 8.0
 				_attack_target = null
 				state = State.WANDER
 				_pick_wander_target(true)
@@ -2454,10 +2566,23 @@ func _do_attack(delta: float) -> void:
 			if _attack_target.has_method("take_damage"):
 				var melee_dmg: int = _calc_outgoing_damage(_attack_target, attack_damage)
 				_attack_target.take_damage(melee_dmg, self)
-				_add_aptitude("ranged" if attack_range > 60.0 else "melee", 1.0)
+				var melee_killed: bool = _is_target_dead(_attack_target)
+				var melee_kind: String = "ranged" if attack_range > 60.0 else "melee"
+				_add_aptitude(melee_kind, MELEE_HIT_APTITUDE + (KILL_BONUS_APTITUDE if melee_killed else 0.0))
 				if not ("is_camp_vermin" in _attack_target and bool(_attack_target.is_camp_vermin)):
 					gain_exp(1) # small exp for using attack skill
 				_record_decision("attack_hit", "melee_hit", float(melee_dmg), _attack_target, {"kind":"melee","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
+
+func _is_target_dead(target: Variant) -> bool:
+	if target == null:
+		return true
+	if not is_instance_valid(target):
+		return true
+	if "alive" in target:
+		return not bool(target.alive)
+	if "hp" in target:
+		return int(target.hp) <= 0
+	return false
 
 func take_damage(amount: int, _attacker: Node = null) -> void:
 	if not alive:

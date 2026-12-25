@@ -62,8 +62,8 @@ var _recent_enemy_deaths: Array = []
 var _cascade_cd: float = 0.0
 var _home_sample_timer: float = 0.0
 const START_GOLD: int = 30
-# Стартовый отряд: 4 пеона, 2 воина, 2 лучника, 1 барабанщик (значения Goblin.GoblinType)
-const INITIAL_PARTY_TYPES: Array[int] = [0, 0, 0, 0, 2, 2, 4, 4, 5]
+# П2: стартовый отряд — только 9 пеонов; профессии они осваивают сами через склонности и становление.
+const INITIAL_PARTY_TYPES: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
 const MAX_GOBLINS: int = 20
 const MAX_LEADERS: int = 2
 const REVIVE_BASE_COST: int = 8
@@ -261,8 +261,20 @@ func get_ai_config() -> Dictionary:
 		"development": {
 			"evolution_level_min": Goblin.EVOLUTION_LEVEL_MIN,
 			"evolution_potential_min": Goblin.EVOLUTION_POTENTIAL_MIN,
+			"evolution_profile_min": Goblin.EVOLUTION_PROFILE_MIN,
 			"specialization_level": Goblin.SPECIALIZATION_LEVEL,
 			"growth_dominant": "+2 профильный стат / +0 второй (мел./переноска -> Сила; дальн./сбор -> Ловкость), иначе +1/+1",
+			"carry_aptitude_per_sec": Goblin.CARRY_APTITUDE_PER_SEC,
+			"carry_attach_aptitude": Goblin.CARRY_ATTACH_APTITUDE,
+			"carry_exp_per_sec": Goblin.CARRY_EXP_PER_SEC,
+			"escort_support_per_sec": Goblin.ESCORT_SUPPORT_PER_SEC,
+			"escort_exp_per_sec": Goblin.ESCORT_EXP_PER_SEC,
+			"gather_aptitude": {"stone": Goblin.GATHER_STONE_APTITUDE, "gold": Goblin.GATHER_GOLD_APTITUDE, "flag": Goblin.GATHER_FLAG_APTITUDE},
+			"potential_formula": "0.35 + 0.50*norm(склонность) + 0.25*соответствие_прироста; барабанщик = 0.40 + 0.60*norm(поддержка); norm = clamp((доля - 0.20) / 0.60, 0, 1)",
+			"branch_rule": "ветка 4 уровня по второй склонности или характеру (не по основному стату); у барабанщика — боевая вторая склонность -> Вожак, иначе Шаман",
+			"drummer_support_aura_per_point": Goblin.DRUMMER_SUPPORT_AURA_PER_POINT,
+			"drummer_support_aura_max": Goblin.DRUMMER_SUPPORT_AURA_MAX,
+			"initial_party": {"peons": INITIAL_PARTY_TYPES.size(), "peon_start_stones": Goblin.PEON_START_STONES},
 		},
 		"pressure_interval_base": _pressure_interval,
 	}
@@ -404,7 +416,8 @@ func _setup_hud() -> void:
 func _spawn_initial_goblins() -> void:
 	_clear_goblins()
 	var start: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
-	# Стартовый отряд: 4 пеона, 2 воина, 2 лучника, 1 барабанщик.
+	# П2: стартовый отряд — только пеоны; воины, лучники, носильщики, собиратели и барабанщики
+	# появляются по ходу игры через развитие и становление (лидеры прошлых уровней переносятся как есть).
 	for t: int in INITIAL_PARTY_TYPES:
 		_spawn_goblin(t as Goblin.GoblinType, start + Vector2(randf_range(-40, 40), randf_range(-40, 40)))
 	_spawn_campaign_leaders(start)

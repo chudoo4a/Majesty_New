@@ -45,6 +45,20 @@ class StubKing extends Node2D:
 	var under_attack_timer: float = 0.0
 	var hp: int = 100
 	var max_hp: int = 100
+	var has_target: bool = true
+	func can_move() -> bool:
+		return true
+
+class DummyTarget extends Node2D:
+	var hp: int = 25
+	var max_hp: int = 25
+	var alive: bool = true
+	func take_damage(amount: int, _attacker: Node = null) -> void:
+		if not alive:
+			return
+		hp = maxi(0, hp - maxi(1, amount))
+		if hp <= 0:
+			alive = false
 
 var _passed := 0
 var _failed := 0
@@ -82,6 +96,7 @@ func _init() -> void:
 	_test_revive_and_leaders()
 	_test_local_life_leash()
 	_test_goblin_development()
+	_test_balance_p0_p1_round()
 	_test_lair_defense_and_damage()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
@@ -593,14 +608,14 @@ func _test_flee_escort_and_party() -> void:
 	var main_script = load("res://scripts/main.gd")
 	var party: Array = main_script.INITIAL_PARTY_TYPES
 	var peons: int = party.count(0)
+	var carriers: int = party.count(1)
 	var warriors: int = party.count(2)
+	var gatherers: int = party.count(3)
 	var archers: int = party.count(4)
 	var drummers: int = party.count(5)
 	_assert(party.size() == 9, "initial party size 9")
-	_assert(peons == 4, "initial party: 4 peons")
-	_assert(warriors == 2, "initial party: 2 warriors")
-	_assert(archers == 2, "initial party: 2 archers")
-	_assert(drummers == 1, "initial party: 1 drummer")
+	_assert(peons == 9, "initial party: all 9 goblins are peons")
+	_assert(carriers == 0 and warriors == 0 and gatherers == 0 and archers == 0 and drummers == 0, "initial party: no pre-assigned classes")
 	# Проверка опасности короля и сопровождения на реальном KingStretcher
 	var K = load("res://scripts/king_stretcher.gd")
 	var king = K.new()
@@ -1211,18 +1226,18 @@ func _test_goblin_development() -> void:
 	_assert(dr.evolution_candidate() == "drummer" and dr._evolve_to("drummer"), "dev: support aptitude -> drummer")
 	_assert(dr.stones >= 5, "dev: evolved drummer receives stones for throws")
 	dr.free()
-	# 7) Ветки второго уровня с 4 уровня: выбор по перевесу прироста статов.
+	# 7) Ветки 4 уровня: выбор по второй склонности/характеру, а не по тому же стату, что дал рост.
 	var v = G.new()
 	v.alive = true
 	v.goblin_type = v.GoblinType.WARRIOR
 	v._apply_type_base_stats()
+	v.personality = "normal"
+	v.aptitude["melee"] = 10.0
 	v._recalc_stats()
 	v.level = 3
-	v.str_growth = 4
-	v.agi_growth = 0
 	var hp_before: int = v.max_hp
 	v.gain_exp(v.exp_to_next)
-	_assert(v.level == 4 and v.specialization == "veteran", "dev: STR-growth warrior specializes into veteran at lv4")
+	_assert(v.level == 4 and v.specialization == "veteran", "dev: pure normal warrior specializes into veteran at lv4")
 	_assert(v.specialization_name_ru() == "Ветеран" and v.max_hp > hp_before, "dev: veteran grants +20% HP")
 	_assert(v._calc_outgoing_damage(null, 100) == 115, "dev: veteran grants +15% damage")
 	v.free()
@@ -1230,26 +1245,24 @@ func _test_goblin_development() -> void:
 	b.alive = true
 	b.goblin_type = b.GoblinType.WARRIOR
 	b._apply_type_base_stats()
+	b.personality = "brave"
+	b.aptitude["melee"] = 10.0
 	b._recalc_stats()
-	b.agi_growth = 3
-	b.str_growth = 0
-	b._recalc_stats()
-	b.specialization = b._pick_specialization()
-	b._recalc_stats()
+	b.level = 3
+	b.gain_exp(b.exp_to_next)
+	_assert(b.specialization == "berserker", "dev: pure brave warrior specializes into berserker at lv4")
 	b.hp = int(b.max_hp * 0.3)
-	_assert(b.specialization == "berserker" and b._calc_outgoing_damage(null, 100) == 120, "dev: AGI-growth warrior -> berserker (low HP damage bonus)")
+	_assert(b._calc_outgoing_damage(null, 100) == 120, "dev: berserker grants low-HP damage bonus")
 	b.free()
 	var sn = G.new()
 	sn.alive = true
 	sn.goblin_type = sn.GoblinType.ARCHER
 	sn._apply_type_base_stats()
-	sn._recalc_stats()
-	sn.agi_growth = 3
-	sn.str_growth = 0
+	sn.aptitude["ranged"] = 10.0
 	sn._recalc_stats()
 	sn.specialization = sn._pick_specialization()
 	sn._recalc_stats()
-	_assert(sn.specialization == "sniper" and absf(sn.attack_range - 187.5) < 0.01, "dev: AGI-growth archer -> sniper with +25% range")
+	_assert(sn.specialization == "sniper" and absf(sn.attack_range - 187.5) < 0.01, "dev: pure archer -> sniper with +25% range")
 	sn.free()
 	# 8) Снимок сохраняет склонности, прирост и ветку.
 	var snap: Dictionary = w.make_snapshot()
@@ -1262,6 +1275,190 @@ func _test_goblin_development() -> void:
 	_assert(w2.str_growth == 2 and w2.agi_growth == 0 and absf(float(w2.aptitude.get("melee", 0.0)) - 10.0) < 0.01, "dev: snapshot restores aptitude and growth")
 	w2.free()
 	w.free()
+	stub.free()
+	sk.free()
+
+
+func _test_balance_p0_p1_round() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var stub = StubWorld.new()
+	var sk = StubKing.new()
+	# P0: переноска даёт 0.25 склонности/с и 0.20 опыта/с (было 0.60 и 0.45).
+	var c = G.new()
+	c.alive = true
+	c.goblin_type = G.GoblinType.PEON
+	c._apply_type_base_stats()
+	c._recalc_stats()
+	c.world = stub
+	c.king = sk
+	c.state = c.State.CARRYING
+	c.carry_motivation = 100.0
+	c.exp_to_next = 1000
+	c.aptitude["carry"] = 0.0
+	c._carry_exp_acc = 0.0
+	c._update_carry_motivation(10.0)
+	_assert(absf(float(c.aptitude["carry"]) - 2.5) < 0.01, "P0: carry aptitude is 0.25/s (was 0.60/s)")
+	_assert(c.exp_points == 2, "P0: carry exp is 0.20/s (2 exp over 10 s, was 4.5)")
+	c.free()
+	# P2: стартовые пеоны выходят с 4 камнями; сопровождение короля даёт поддержку и опыт.
+	_assert(G.PEON_START_STONES == 4, "P2: starting peons have 4 stones")
+	_assert(G.CARRY_ATTACH_APTITUDE < 1.0, "P0: carry attach bonus reduced")
+	_assert(G.GATHER_GOLD_APTITUDE > 3.0 and G.GATHER_STONE_APTITUDE > 1.5, "P1: gather aptitude channels boosted")
+	var eg = G.new()
+	eg.alive = true
+	eg.goblin_type = G.GoblinType.PEON
+	eg._apply_type_base_stats()
+	eg._recalc_stats()
+	eg.state = eg.State.GUARDING
+	eg.king = sk
+	eg.aptitude["support"] = 0.0
+	eg._escort_exp_acc = 0.0
+	eg.exp_to_next = 1000
+	sk.global_position = Vector2.ZERO
+	eg._update_escort(2.0)
+	eg._update_escort(4.0)
+	_assert(absf(float(eg.aptitude["support"]) - 1.8) < 0.01, "P2: escorting the king trains support aptitude (0.30/s)")
+	_assert(eg.exp_points == 1, "P2: escorting the king gives carry-style exp (0.20/s)")
+	eg.free()
+	# P0: ближний бой — 1.0 за удар и +1.0 за добивание.
+	var atk = G.new()
+	atk.alive = true
+	atk.goblin_type = G.GoblinType.PEON
+	atk._apply_type_base_stats()
+	atk._recalc_stats()
+	atk.stones = 0
+	atk.attack_range = 20.0
+	atk.attack_damage = 10
+	atk.aptitude["melee"] = 0.0
+	atk.exp_to_next = 1000
+	var dummy = DummyTarget.new()
+	atk._attack_target = dummy
+	atk._attack_cd = 0.0
+	atk._do_attack(0.1)
+	_assert(absf(float(atk.aptitude["melee"]) - 1.0) < 0.001, "P0: melee hit gives +1.0 aptitude")
+	atk._attack_cd = 0.0
+	atk._do_attack(0.1)
+	_assert(absf(float(atk.aptitude["melee"]) - 2.0) < 0.001, "P0: second melee hit gives +1.0 aptitude")
+	atk._attack_cd = 0.0
+	atk._do_attack(0.1)
+	_assert(dummy.alive == false and absf(float(atk.aptitude["melee"]) - 4.0) < 0.001, "P0: killing blow gives +1.0 hit and +1.0 kill bonus")
+	atk.free()
+	dummy.free()
+	# P0: добивание броском камня тоже даёт бонус к дальней склонности.
+	var thr = G.new()
+	thr.alive = true
+	thr.goblin_type = G.GoblinType.PEON
+	thr._apply_type_base_stats()
+	thr._recalc_stats()
+	thr.stones = 1
+	thr.attack_range = 20.0
+	thr.attack_damage = 10
+	thr.throw_range = 150.0
+	thr.aptitude["ranged"] = 0.0
+	thr.exp_to_next = 1000
+	var tdummy = DummyTarget.new()
+	tdummy.hp = 5
+	tdummy.max_hp = 5
+	tdummy.global_position = Vector2(60, 0)
+	thr._attack_target = tdummy
+	thr._attack_cd = 0.0
+	thr._do_attack(0.1)
+	_assert(absf(float(thr.aptitude["ranged"]) - 2.0) < 0.001, "P0: thrown stone kill gives 1.0 + 1.0 kill aptitude")
+	thr.free()
+	tdummy.free()
+	# P1: ветки специализации выбираются по второй склонности/характеру, а не по основному стату.
+	var w = G.new()
+	w.goblin_type = G.GoblinType.WARRIOR
+	w._apply_type_base_stats()
+	w.personality = "normal"
+	w.aptitude["melee"] = 10.0
+	w.aptitude["ranged"] = 4.0
+	_assert(w.secondary_aptitude_kind() == "ranged", "P1: secondary aptitude picks strongest non-profile kind")
+	_assert(w._pick_specialization() == "berserker", "P1: warrior with ranged secondary -> berserker")
+	w.aptitude["ranged"] = 2.0
+	_assert(w.secondary_aptitude_kind() == "" and w._pick_specialization() == "veteran", "P1: weak secondary ignored; pure normal warrior -> veteran")
+	w.aptitude.erase("ranged")
+	w.aptitude["support"] = 4.0
+	_assert(w._pick_specialization() == "veteran", "P1: warrior with support secondary -> veteran")
+	w.aptitude.erase("support")
+	w.personality = "brave"
+	_assert(w._pick_specialization() == "berserker", "P1: pure brave warrior -> berserker")
+	w.free()
+	var ar = G.new()
+	ar.goblin_type = G.GoblinType.ARCHER
+	ar._apply_type_base_stats()
+	ar.aptitude["ranged"] = 10.0
+	_assert(ar._pick_specialization() == "sniper", "P1: pure archer -> sniper")
+	ar.aptitude["gather"] = 4.0
+	_assert(ar._pick_specialization() == "hunter", "P1: archer with gather secondary -> hunter")
+	ar.aptitude.erase("gather")
+	ar.aptitude["melee"] = 4.0
+	_assert(ar._pick_specialization() == "hunter", "P1: archer with melee secondary -> hunter")
+	ar.free()
+	var ca = G.new()
+	ca.goblin_type = G.GoblinType.CARRIER
+	ca._apply_type_base_stats()
+	ca.personality = "normal"
+	ca.aptitude["carry"] = 10.0
+	_assert(ca._pick_specialization() == "porter", "P1: pure normal carrier -> porter")
+	ca.personality = "brave"
+	_assert(ca._pick_specialization() == "foreman", "P1: pure brave carrier -> foreman")
+	ca.personality = "normal"
+	ca.aptitude["melee"] = 4.0
+	_assert(ca._pick_specialization() == "foreman", "P1: carrier with combat secondary -> foreman")
+	ca.aptitude.erase("melee")
+	ca.aptitude["gather"] = 4.0
+	_assert(ca._pick_specialization() == "porter", "P1: carrier with gather secondary -> porter")
+	ca.free()
+	var ga = G.new()
+	ga.goblin_type = G.GoblinType.GATHERER
+	ga._apply_type_base_stats()
+	ga.personality = "normal"
+	ga.aptitude["gather"] = 10.0
+	_assert(ga._pick_specialization() == "pathfinder", "P1: pure gatherer -> pathfinder")
+	ga.aptitude["ranged"] = 4.0
+	_assert(ga._pick_specialization() == "treasure_hunter", "P1: gatherer with combat secondary -> treasure hunter")
+	ga.aptitude.erase("ranged")
+	ga.aptitude["carry"] = 4.0
+	_assert(ga._pick_specialization() == "pathfinder", "P1: gatherer with carry secondary -> pathfinder")
+	ga.free()
+	var dr = G.new()
+	dr.goblin_type = G.GoblinType.DRUMMER
+	dr._apply_type_base_stats()
+	dr.personality = "brave"
+	dr.aptitude["support"] = 10.0
+	_assert(dr._pick_specialization() == "shaman", "P1: support-dominant drummer -> shaman")
+	dr.aptitude["melee"] = 4.0
+	_assert(dr._pick_specialization() == "chieftain", "P1: drummer with combat secondary -> chieftain")
+	dr.aptitude.erase("melee")
+	dr.aptitude["gather"] = 4.0
+	_assert(dr._pick_specialization() == "shaman", "P1: drummer with gather secondary -> shaman")
+	dr.free()
+	# P1: накопленная поддержка барабанщика усиливает его ауру (до +30%) и видна в инспекторе.
+	var da = G.new()
+	da.goblin_type = G.GoblinType.DRUMMER
+	da._apply_type_base_stats()
+	da._recalc_stats()
+	da.aptitude["support"] = 100.0
+	_assert(absf(da.drummer_support_aura_bonus() - 0.10) < 0.001, "P1: 100 support points give +10% drummer aura")
+	_assert(da.development_summary_ru().contains("Аура поддержки"), "P1: inspector shows drummer support aura bonus")
+	da.aptitude["support"] = 1000.0
+	_assert(absf(da.drummer_support_aura_bonus() - 0.30) < 0.001, "P1: support aura bonus caps at +30%")
+	da.aptitude["support"] = 100.0
+	var ally = G.new()
+	ally.goblin_type = G.GoblinType.PEON
+	ally._apply_type_base_stats()
+	ally._recalc_stats()
+	ally.carry_motivation = 0.0
+	ally.global_position = Vector2(50, 0)
+	da.global_position = Vector2.ZERO
+	da._assigned_warrior = null
+	stub.goblins_list = [ally]
+	da.world = stub
+	da._apply_drummer_aura(1.0)
+	_assert(ally.carry_motivation > 7.5 and ally.carry_motivation < 8.0, "P1: drummer aura applies support bonus to allies")
+	ally.free()
+	da.free()
 	stub.free()
 	sk.free()
 
