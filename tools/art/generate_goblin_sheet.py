@@ -441,7 +441,7 @@ def make_cell(action, facing):
 
 def main():
     root = Path(__file__).resolve().parents[2]
-    out_dir = root / "assets" / "sprites" / "goblin_peon"
+    out_dir = root / "assets" / "sprites" / "goblins" / "goblin_peon"
     out_dir.mkdir(parents=True, exist_ok=True)
     sheet = Image.new("RGBA", (CELL * len(COLS), CELL * len(ROWS)), (0, 0, 0, 0))
     for r, action in enumerate(ROWS):
@@ -450,7 +450,8 @@ def main():
     path = out_dir / "goblin_peon_sheet.png"
     sheet.save(path)
     meta = {
-        "name": "goblin_peon_sheet_v1",
+        "name": "goblin_peon",
+        "category": "goblins",
         "author": "procedural pixel art fallback (AI image providers unavailable: billing/security policy)",
         "cell": [CELL, CELL],
         "columns": COLS,

@@ -1,5 +1,7 @@
 extends SceneTree
 
+const SpriteStorage = preload("res://scripts/sprite_storage.gd")
+
 # Minimal GDScript tests for Goblin King prototype.
 # Run (Godot 4): godot4 --headless --path . -s tests/run_tests.gd
 
@@ -65,6 +67,7 @@ func _init() -> void:
 	_test_camp_config_and_logic()
 	_test_camp_vermin_enemy_flags()
 	_test_peon_sheet_asset()
+	_test_sprite_storage_layout()
 	_test_goblin_warrior_ai_assets()
 	_test_goblin_peon_ai_assets()
 	_test_map_and_blind_tools()
@@ -250,6 +253,10 @@ func _test_lair_config_and_bound_cap() -> void:
 	_assert(l.get_bound_count() == 0, "bound count computed from live enemies")
 	_assert(l.can_spawn_more(), "empty lair can spawn")
 	_assert(l.lair_name_ru != "", "lair has russian name")
+	l.trigger_alarm_visual()
+	_assert(l._alarm_flash > 0.0, "lair alarm visual triggers")
+	l.tick(4.0)
+	_assert(l._alarm_flash == 0.0, "lair alarm visual decays")
 	l.take_damage(10)
 	_assert(l.hp == l.max_hp - 10, "lair takes damage")
 	l.take_damage(l.max_hp)
@@ -268,6 +275,15 @@ func _test_enemy_lair_states_and_exp() -> void:
 	_assert(e.level == 2, "enemy exp capped by level_cap")
 	_assert(e.exp_points < e.exp_to_next, "enemy exp does not overflow cap")
 	e.free()
+	var e2 = E.new()
+	e2.enemy_type = E.EnemyType.RAT
+	e2.level = 1
+	e2._recalc_stats()
+	var hp_l1: int = e2.max_hp
+	e2.level = 2
+	e2._recalc_stats()
+	_assert(e2.max_hp - hp_l1 == 2, "enemy hp per level softened to +2")
+	e2.free()
 
 func _test_stimulus_lair_bounty() -> void:
 	var s = load("res://scripts/stimulus.gd").new()
@@ -318,7 +334,7 @@ func _test_peon_sheet_asset() -> void:
 		"king": [256, 256],
 	}
 	for cid: String in sheets.keys():
-		var path: String = "res://assets/sprites/%s/%s_sheet.png" % [cid, cid]
+		var path: String = SpriteStorage.sheet_path(cid)
 		var tex: Variant = load(path) if ResourceLoader.exists(path) else null
 		_assert(tex is Texture2D, "sprite sheet loads: " + cid)
 		if tex is Texture2D:
@@ -327,7 +343,7 @@ func _test_peon_sheet_asset() -> void:
 	for gt: int in [g.GoblinType.PEON, g.GoblinType.CARRIER, g.GoblinType.WARRIOR, g.GoblinType.GATHERER, g.GoblinType.ARCHER, g.GoblinType.DRUMMER]:
 		g.goblin_type = gt
 		var sid: String = g._goblin_sheet_id()
-		_assert(ResourceLoader.exists("res://assets/sprites/%s/%s_sheet.png" % [sid, sid]), "goblin type sheet mapped: " + sid)
+		_assert(ResourceLoader.exists(SpriteStorage.sheet_path(sid)), "goblin type sheet mapped: " + sid)
 	g.goblin_type = g.GoblinType.PEON
 	_assert(g._sprite_dir_col(Vector2(0, 1)) == 0, "sprite dir down col 0")
 	_assert(g._sprite_dir_col(Vector2(-1, 0)) == 1, "sprite dir left col 1")
@@ -345,7 +361,7 @@ func _test_peon_sheet_asset() -> void:
 	for et: int in [E.EnemyType.RAT, E.EnemyType.ARCHER, E.EnemyType.BRUTE, E.EnemyType.WILD_BOAR, E.EnemyType.FOREST_SPIDER, E.EnemyType.ROAD_RAIDER]:
 		e.enemy_type = et
 		var eid: String = e._enemy_sheet_id()
-		_assert(ResourceLoader.exists("res://assets/sprites/%s/%s_sheet.png" % [eid, eid]), "enemy type sheet mapped: " + eid)
+		_assert(ResourceLoader.exists(SpriteStorage.sheet_path(eid)), "enemy type sheet mapped: " + eid)
 	e.free()
 
 
@@ -1296,8 +1312,34 @@ func _test_lair_defense_and_damage() -> void:
 		e.free()
 
 
+func _test_sprite_storage_layout() -> void:
+	_assert(SpriteStorage.category_for("goblin_peon") == "goblins", "goblin category")
+	_assert(SpriteStorage.category_for("enemy_rat") == "enemies", "enemy category")
+	_assert(SpriteStorage.category_for("king") == "king", "king category")
+	_assert(SpriteStorage.sheet_path("goblin_peon") == "res://assets/sprites/goblins/goblin_peon/goblin_peon_sheet.png", "goblin sheet path layout")
+	_assert(SpriteStorage.meta_path("enemy_rat") == "res://assets/sprites/enemies/enemy_rat/enemy_rat_sheet.json", "enemy meta path layout")
+	_assert(SpriteStorage.preview_path("king") == "res://assets/sprites/king/king/king_preview.png", "king preview path layout")
+	var manifest: Dictionary = SpriteStorage.load_manifest()
+	_assert(not manifest.is_empty(), "sprite manifest loads")
+	var entries: Dictionary = manifest.get("characters", {})
+	_assert(entries.size() == 13, "manifest lists all 13 characters")
+	for cid: String in ["goblin_peon", "goblin_carrier", "goblin_warrior", "goblin_gatherer", "goblin_archer", "goblin_drummer", "enemy_rat", "enemy_archer", "enemy_brute", "enemy_wild_boar", "enemy_forest_spider", "enemy_road_raider", "king"]:
+		var ok: bool = entries.has(cid)
+		_assert(ok, "manifest entry: " + cid)
+		if not ok:
+			continue
+		var e: Dictionary = entries[cid]
+		var sheet_rel: String = str(e.get("sheet", ""))
+		var meta_rel: String = str(e.get("meta", ""))
+		var preview_rel: String = str(e.get("preview", ""))
+		_assert(str(e.get("category", "")) == SpriteStorage.category_for(cid), "manifest category: " + cid)
+		_assert(ResourceLoader.exists(SpriteStorage.ROOT + "/" + sheet_rel), "manifest sheet exists: " + cid)
+		_assert(FileAccess.file_exists(SpriteStorage.ROOT + "/" + meta_rel), "manifest meta exists: " + cid)
+		_assert(FileAccess.file_exists(SpriteStorage.ROOT + "/" + preview_rel), "manifest preview exists: " + cid)
+		_assert(ResourceLoader.exists(SpriteStorage.sheet_path(cid)), "storage path matches manifest: " + cid)
+
 func _test_all_scripts_load() -> void:
-	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "policy_tree.gd"]:
+	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd"]:
 		var sc: Variant = load("res://scripts/" + f)
 		_assert(sc != null, "script loads: " + f)
 

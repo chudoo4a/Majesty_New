@@ -1,0 +1,74 @@
+{
+  "name": "king_reference_sheet",
+  "source": "extracted procedurally from reference (AI image generation unavailable: empty OpenCode API balance)",
+  "source_reference": "art/references/king/01_reference.jpeg",
+  "category": "king",
+  "cell": [
+    256,
+    256
+  ],
+  "grid": [
+    3,
+    2
+  ],
+  "columns": [
+    "col_0",
+    "col_1",
+    "col_2"
+  ],
+  "rows": [
+    "cushion",
+    "stretcher"
+  ],
+  "pivot": "bottom-center",
+  "pivot_ratio": [
+    0.5,
+    0.95
+  ],
+  "transparent": true,
+  "order": "row-major",
+  "frames": [
+    {
+      "index": 0,
+      "row": 0,
+      "col": 0,
+      "name": "cushion_calm",
+      "pose": "seated on cushion, content smile"
+    },
+    {
+      "index": 1,
+      "row": 0,
+      "col": 1,
+      "name": "cushion_cheer",
+      "pose": "seated on cushion, raised fist cheer"
+    },
+    {
+      "index": 2,
+      "row": 0,
+      "col": 2,
+      "name": "cushion_smug",
+      "pose": "seated on cushion, hands clasped, smug smile"
+    },
+    {
+      "index": 3,
+      "row": 1,
+      "col": 0,
+      "name": "stretcher_angry",
+      "pose": "on wooden stretcher with goblin bearers, angry grimace"
+    },
+    {
+      "index": 4,
+      "row": 1,
+      "col": 1,
+      "name": "stretcher_smug",
+      "pose": "on wooden stretcher with goblin bearers, smug grin"
+    },
+    {
+      "index": 5,
+      "row": 1,
+      "col": 2,
+      "name": "stretcher_happy",
+      "pose": "on wooden stretcher with goblin bearers, happy smile"
+    }
+  ]
+}

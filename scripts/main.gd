@@ -2458,6 +2458,8 @@ func on_lair_alarm(lair: Node, attacker: Node) -> void:
 	if float(lair._alarm_cd) > 0.0:
 		return
 	lair._alarm_cd = 12.0
+	if lair.has_method("trigger_alarm_visual"):
+		lair.trigger_alarm_visual()
 	inc_stat("lair_alarm")
 	record_world_event("lair_alarm", {"lair_id": lair.lair_id, "type": lair.poi_type, "hp": lair.hp, "attacker": str(attacker.goblin_name) if attacker != null and is_instance_valid(attacker) and ("goblin_name" in attacker) else ""})
 	# По тревоге поднимается весь гарнизон логова (все привязанные защитники).

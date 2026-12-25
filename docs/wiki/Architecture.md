@@ -26,6 +26,8 @@
 | `tests/run_tests.gd` | Автотесты |
 | `tests/sim_stats.gd` | Headless-симуляция, `[SIM_JSON]` |
 | `tools/sim_dashboard/` | Сервер, SQLite-схема, static/index.html, app.js, style.css |
+| `scripts/sprite_storage.gd` | Единая схема путей спрайтов: `goblins/`, `enemies/`, `king/` + `manifest.json` |
+| `assets/sprites/` | Готовые листы персонажей и превью (`<category>/<id>/...`), см. README внутри |
 
 ## Поток данных
 

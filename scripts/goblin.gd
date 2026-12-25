@@ -2,6 +2,8 @@ extends Node2D
 
 class_name Goblin
 
+const SpriteStorage = preload("res://scripts/sprite_storage.gd")
+
 enum GoblinType { PEON, CARRIER, WARRIOR, GATHERER, ARCHER, DRUMMER }
 enum State { IDLE, WANDER, MOVE_TO_TARGET, CARRYING, GATHERING, GUARDING, ATTACKING, FLEEING, HEALING }
 
@@ -394,7 +396,7 @@ func _load_texture_file(path: String) -> Texture2D:
 
 func _load_sprite_texture() -> Texture2D:
 	var cid: String = _goblin_sheet_id()
-	var path: String = "res://assets/sprites/%s/%s_sheet.png" % [cid, cid]
+	var path: String = SpriteStorage.sheet_path(cid)
 	return _load_texture_file(path)
 
 func _load_warrior_ai_frames() -> bool:

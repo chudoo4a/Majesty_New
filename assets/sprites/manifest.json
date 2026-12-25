@@ -1,0 +1,430 @@
+{
+  "schema": 1,
+  "root": "res://assets/sprites",
+  "layout": {
+    "character_dir": "<category>/<id>/",
+    "sheet": "<category>/<id>/<id>_sheet.png",
+    "meta": "<category>/<id>/<id>_sheet.json",
+    "preview": "<category>/<id>/<id>_preview.png"
+  },
+  "categories": [
+    "goblins",
+    "enemies",
+    "king",
+    "misc"
+  ],
+  "characters": {
+    "enemy_archer": {
+      "category": "enemies",
+      "dir": "enemies/enemy_archer",
+      "sheet": "enemies/enemy_archer/enemy_archer_sheet.png",
+      "meta": "enemies/enemy_archer/enemy_archer_sheet.json",
+      "preview": "enemies/enemy_archer/enemy_archer_preview.png",
+      "grid": [
+        4,
+        8
+      ],
+      "cell": [
+        64,
+        64
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ],
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "source": "procedural"
+    },
+    "enemy_brute": {
+      "category": "enemies",
+      "dir": "enemies/enemy_brute",
+      "sheet": "enemies/enemy_brute/enemy_brute_sheet.png",
+      "meta": "enemies/enemy_brute/enemy_brute_sheet.json",
+      "preview": "enemies/enemy_brute/enemy_brute_preview.png",
+      "grid": [
+        4,
+        8
+      ],
+      "cell": [
+        80,
+        80
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ],
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "source": "procedural"
+    },
+    "enemy_forest_spider": {
+      "category": "enemies",
+      "dir": "enemies/enemy_forest_spider",
+      "sheet": "enemies/enemy_forest_spider/enemy_forest_spider_sheet.png",
+      "meta": "enemies/enemy_forest_spider/enemy_forest_spider_sheet.json",
+      "preview": "enemies/enemy_forest_spider/enemy_forest_spider_preview.png",
+      "grid": [
+        4,
+        8
+      ],
+      "cell": [
+        64,
+        64
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ],
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "source": "procedural"
+    },
+    "enemy_rat": {
+      "category": "enemies",
+      "dir": "enemies/enemy_rat",
+      "sheet": "enemies/enemy_rat/enemy_rat_sheet.png",
+      "meta": "enemies/enemy_rat/enemy_rat_sheet.json",
+      "preview": "enemies/enemy_rat/enemy_rat_preview.png",
+      "grid": [
+        4,
+        8
+      ],
+      "cell": [
+        64,
+        64
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ],
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "source": "procedural"
+    },
+    "enemy_road_raider": {
+      "category": "enemies",
+      "dir": "enemies/enemy_road_raider",
+      "sheet": "enemies/enemy_road_raider/enemy_road_raider_sheet.png",
+      "meta": "enemies/enemy_road_raider/enemy_road_raider_sheet.json",
+      "preview": "enemies/enemy_road_raider/enemy_road_raider_preview.png",
+      "grid": [
+        4,
+        8
+      ],
+      "cell": [
+        64,
+        64
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ],
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "source": "procedural"
+    },
+    "enemy_wild_boar": {
+      "category": "enemies",
+      "dir": "enemies/enemy_wild_boar",
+      "sheet": "enemies/enemy_wild_boar/enemy_wild_boar_sheet.png",
+      "meta": "enemies/enemy_wild_boar/enemy_wild_boar_sheet.json",
+      "preview": "enemies/enemy_wild_boar/enemy_wild_boar_preview.png",
+      "grid": [
+        4,
+        8
+      ],
+      "cell": [
+        64,
+        64
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ],
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "source": "procedural"
+    },
+    "goblin_archer": {
+      "category": "goblins",
+      "dir": "goblins/goblin_archer",
+      "sheet": "goblins/goblin_archer/goblin_archer_sheet.png",
+      "meta": "goblins/goblin_archer/goblin_archer_sheet.json",
+      "preview": "goblins/goblin_archer/goblin_archer_preview.png",
+      "grid": [
+        4,
+        8
+      ],
+      "cell": [
+        64,
+        64
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ],
+      "rows": [
+        "idle",
+        "walk",
+        "carry",
+        "melee",
+        "throw",
+        "gather",
+        "flee",
+        "rest"
+      ],
+      "source": "procedural"
+    },
+    "goblin_carrier": {
+      "category": "goblins",
+      "dir": "goblins/goblin_carrier",
+      "sheet": "goblins/goblin_carrier/goblin_carrier_sheet.png",
+      "meta": "goblins/goblin_carrier/goblin_carrier_sheet.json",
+      "preview": "goblins/goblin_carrier/goblin_carrier_preview.png",
+      "grid": [
+        4,
+        8
+      ],
+      "cell": [
+        64,
+        64
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ],
+      "rows": [
+        "idle",
+        "walk",
+        "carry",
+        "melee",
+        "throw",
+        "gather",
+        "flee",
+        "rest"
+      ],
+      "source": "procedural"
+    },
+    "goblin_drummer": {
+      "category": "goblins",
+      "dir": "goblins/goblin_drummer",
+      "sheet": "goblins/goblin_drummer/goblin_drummer_sheet.png",
+      "meta": "goblins/goblin_drummer/goblin_drummer_sheet.json",
+      "preview": "goblins/goblin_drummer/goblin_drummer_preview.png",
+      "grid": [
+        4,
+        8
+      ],
+      "cell": [
+        64,
+        64
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ],
+      "rows": [
+        "idle",
+        "walk",
+        "carry",
+        "melee",
+        "throw",
+        "gather",
+        "flee",
+        "rest"
+      ],
+      "source": "procedural"
+    },
+    "goblin_gatherer": {
+      "category": "goblins",
+      "dir": "goblins/goblin_gatherer",
+      "sheet": "goblins/goblin_gatherer/goblin_gatherer_sheet.png",
+      "meta": "goblins/goblin_gatherer/goblin_gatherer_sheet.json",
+      "preview": "goblins/goblin_gatherer/goblin_gatherer_preview.png",
+      "grid": [
+        4,
+        8
+      ],
+      "cell": [
+        64,
+        64
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ],
+      "rows": [
+        "idle",
+        "walk",
+        "carry",
+        "melee",
+        "throw",
+        "gather",
+        "flee",
+        "rest"
+      ],
+      "source": "procedural"
+    },
+    "goblin_peon": {
+      "category": "goblins",
+      "dir": "goblins/goblin_peon",
+      "sheet": "goblins/goblin_peon/goblin_peon_sheet.png",
+      "meta": "goblins/goblin_peon/goblin_peon_sheet.json",
+      "preview": "goblins/goblin_peon/goblin_peon_preview.png",
+      "grid": [
+        4,
+        8
+      ],
+      "cell": [
+        64,
+        64
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ],
+      "rows": [
+        "idle",
+        "walk",
+        "carry",
+        "melee",
+        "throw",
+        "gather",
+        "flee",
+        "rest"
+      ],
+      "source": "procedural"
+    },
+    "goblin_warrior": {
+      "category": "goblins",
+      "dir": "goblins/goblin_warrior",
+      "sheet": "goblins/goblin_warrior/goblin_warrior_sheet.png",
+      "meta": "goblins/goblin_warrior/goblin_warrior_sheet.json",
+      "preview": "goblins/goblin_warrior/goblin_warrior_preview.png",
+      "grid": [
+        4,
+        8
+      ],
+      "cell": [
+        64,
+        64
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ],
+      "rows": [
+        "idle",
+        "walk",
+        "carry",
+        "melee",
+        "throw",
+        "gather",
+        "flee",
+        "rest"
+      ],
+      "source": "procedural"
+    },
+    "king": {
+      "category": "king",
+      "dir": "king/king",
+      "sheet": "king/king/king_sheet.png",
+      "meta": "king/king/king_sheet.json",
+      "preview": "king/king/king_preview.png",
+      "grid": [
+        4,
+        4
+      ],
+      "cell": [
+        64,
+        64
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ],
+      "rows": [
+        "idle",
+        "move",
+        "hurt",
+        "rest"
+      ],
+      "source": "procedural"
+    }
+  }
+}

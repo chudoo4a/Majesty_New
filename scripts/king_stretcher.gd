@@ -5,6 +5,8 @@ extends Node2D
 
 class_name KingStretcher
 
+const SpriteStorage = preload("res://scripts/sprite_storage.gd")
+
 signal arrived
 signal carrier_count_changed(count: int, needed: int)
 
@@ -38,7 +40,7 @@ const KING_SPRITE_COLS := 4
 const KING_SPRITE_ROWS := 4
 
 func _load_king_sprite() -> void:
-	var path := "res://assets/sprites/king/king_sheet.png"
+	var path := SpriteStorage.sheet_path("king")
 	if ResourceLoader.exists(path):
 		var res: Resource = load(path)
 		if res is Texture2D:

@@ -2,6 +2,8 @@ extends Node2D
 
 class_name Enemy
 
+const SpriteStorage = preload("res://scripts/sprite_storage.gd")
+
 enum EnemyType { RAT, ARCHER, BRUTE, WILD_BOAR, FOREST_SPIDER, ROAD_RAIDER }
 enum EnemyState { HOME_IDLE, WANDER_HOME, SLEEP, PATROL, GUARD, ALERT, CHASE, RETURN_HOME, ROAM, RETREAT }
 
@@ -113,7 +115,7 @@ func _enemy_sheet_id() -> String:
 
 func _load_sprite_texture() -> Texture2D:
 	var cid: String = _enemy_sheet_id()
-	var path: String = "res://assets/sprites/%s/%s_sheet.png" % [cid, cid]
+	var path: String = SpriteStorage.sheet_path(cid)
 	if ResourceLoader.exists(path):
 		var res: Resource = load(path)
 		if res is Texture2D:
@@ -237,7 +239,7 @@ func _apply_type_stats() -> void:
 	_recalc_stats()
 
 func _recalc_stats() -> void:
-	var raw_hp: float = float(_base_max_hp + strength * 1 + (level - 1) * 3)
+	var raw_hp: float = float(_base_max_hp + strength * 1 + (level - 1) * 2)
 	var raw_dmg: float = float(_base_attack_damage + int(floor(strength * 0.5)) + (level - 1))
 	max_hp = maxi(1, int(round(raw_hp * maxf(0.05, hp_mult))))
 	attack_damage = maxi(1, int(round(raw_dmg * maxf(0.05, dmg_mult))))
