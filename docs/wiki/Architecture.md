@@ -85,6 +85,7 @@ flowchart TD
 | `GameHud` (`scripts/game_hud.gd`) | HUD, панели улучшений/лазарета, инспектор, русские подписи; `main` сохраняет свойства-делегаты | Внедрено (шаг 5) |
 | `GameInput` (`scripts/game_input.gd`) | `_unhandled_input`, камера, колесо зума, полноэкранный режим; `main.camera` — свойство-делегат | Внедрено (шаг 6) |
 | `GoblinBrain` (`scripts/goblin_brain.gd`) | Гистерезис выбора, commit-окно needs-действий, policy-бонус; состояние выбора в `brain`, свойства `_current_choice`/`_needs_commit_*` совместимы | Внедрено (шаг 7) |
+| `GoblinProgression` (`scripts/goblin_progression.gd`) | Чистые расчёты склонностей, потенциалов классов, кандидата становления, ветки специализации и ауры барабанщика; `goblin.gd` сохраняет методы-обёртки | Внедрено (шаг 8) |
 
 Правило для каждого шага: сначала тест на ошибочный сценарий/инвариант, затем перенос кода, затем сверка `tests/run_tests.gd` (751+), `mixed` 60 с, `village_raid` 120 с и `punitive_expedition` 300 с на фиксированных сидах.
 

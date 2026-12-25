@@ -5,6 +5,7 @@ class_name Goblin
 const SpriteStorage = preload("res://scripts/sprite_storage.gd")
 const NavigationScript = preload("res://scripts/navigation.gd")
 const GoblinBrainScript = preload("res://scripts/goblin_brain.gd")
+const GoblinProgressionScript = preload("res://scripts/goblin_progression.gd")
 
 enum GoblinType { PEON, CARRIER, WARRIOR, GATHERER, ARCHER, DRUMMER }
 enum State { IDLE, WANDER, MOVE_TO_TARGET, CARRYING, GATHERING, GUARDING, ATTACKING, FLEEING, HEALING, LOOTING }
@@ -789,98 +790,26 @@ func _add_aptitude(kind: String, amount: float = 1.0) -> void:
 	aptitude[kind] = float(aptitude[kind]) + amount
 
 func _aptitude_ratio(kind: String) -> float:
-	var total: float = 0.0
-	for k: Variant in aptitude.keys():
-		total += float(aptitude[k])
-	if total <= 0.0:
-		return 0.0
-	return float(aptitude.get(kind, 0.0)) / total
+	return GoblinProgressionScript.aptitude_ratio(aptitude, APTITUDE_KINDS, kind)
 
 func dominant_aptitude() -> String:
-	# Явная склонность: вид деятельности даёт >= 38% очков и хотя бы 2 очка.
-	# Если перевеса нет — рост статов сбалансированный (+1/+1).
-	var total: float = 0.0
-	var best: String = ""
-	var best_v: float = 0.0
-	for k: Variant in APTITUDE_KINDS:
-		var v: float = float(aptitude.get(k, 0.0))
-		total += v
-		if v > best_v:
-			best_v = v
-			best = str(k)
-	if total <= 0.0 or best == "":
-		return ""
-	if best_v < 2.0 or best_v / total < 0.38:
-		return ""
-	return best
+	return GoblinProgressionScript.dominant_aptitude(aptitude, APTITUDE_KINDS)
 
 func secondary_aptitude_kind() -> String:
-	# Вторая (непрофильная) склонность для выбора ветки специализации.
-	# Учитывается только заметный вклад: >= 3 очков и >= 20% всех очков.
 	var profile: String = str(POTENTIAL_APTITUDE.get(_spec_key_for_type(goblin_type), ""))
-	var total: float = 0.0
-	var best_kind: String = ""
-	var best_v: float = 0.0
-	for k: Variant in APTITUDE_KINDS:
-		var v: float = float(aptitude.get(k, 0.0))
-		total += v
-		if str(k) == profile:
-			continue
-		if v > best_v:
-			best_v = v
-			best_kind = str(k)
-	if total <= 0.0 or best_kind == "":
-		return ""
-	if best_v < SECONDARY_APTITUDE_MIN_POINTS or best_v / total < SECONDARY_APTITUDE_MIN_SHARE:
-		return ""
-	return best_kind
+	return GoblinProgressionScript.secondary_aptitude_kind(aptitude, APTITUDE_KINDS, profile, SECONDARY_APTITUDE_MIN_POINTS, SECONDARY_APTITUDE_MIN_SHARE)
 
 func drummer_support_aura_bonus() -> float:
-	# П1: накопленная поддержка барабанщика усиливает его ауру (0..+30%).
-	if goblin_type != GoblinType.DRUMMER:
-		return 0.0
-	return clampf(float(aptitude.get("support", 0.0)) * DRUMMER_SUPPORT_AURA_PER_POINT, 0.0, DRUMMER_SUPPORT_AURA_MAX)
+	return GoblinProgressionScript.drummer_aura_bonus(int(goblin_type), int(GoblinType.DRUMMER), float(aptitude.get("support", 0.0)), DRUMMER_SUPPORT_AURA_PER_POINT, DRUMMER_SUPPORT_AURA_MAX)
 
 func _aptitude_dominance_score(kind: String) -> float:
-	# Доля склонности, нормированная от равномерной (20% на каждый из 5 видов) до 80%+:
-	# 0.0 — склонность не выделена, 1.0 — явная специализация (>= 80% очков).
-	return clampf((_aptitude_ratio(kind) - 0.20) / 0.60, 0.0, 1.0)
+	return GoblinProgressionScript.dominance_score(aptitude, APTITUDE_KINDS, kind)
 
 func class_potential() -> Dictionary:
-	# Потенциал класса = база + 50% нормированная доля профильной склонности + 25% соответствие прироста статов.
-	# При all-peon старте у пеонов есть базовые занятия (переноска, камни, сопровождение), поэтому
-	# доля нормируется от 20% (равномерно) до 80%: 50% профильных очков уже дают ощутимый потенциал.
-	# Сила растёт от ближнего боя/переноски, Ловкость — от дальнего боя/сбора.
-	var diff: int = str_growth - agi_growth
-	var str_align: float = clampf(0.5 + 0.15 * float(diff), 0.0, 1.0)
-	var agi_align: float = clampf(0.5 - 0.15 * float(diff), 0.0, 1.0)
-	var body_str: float = clampf(0.5 + 0.10 * float(diff), 0.0, 1.0)
-	var body_agi: float = clampf(0.5 - 0.10 * float(diff), 0.0, 1.0)
-	return {
-		"warrior": clampf(0.35 + 0.50 * _aptitude_dominance_score("melee") + 0.25 * str_align, 0.0, 1.0),
-		"archer": clampf(0.35 + 0.50 * _aptitude_dominance_score("ranged") + 0.25 * agi_align, 0.0, 1.0),
-		"carrier": clampf(0.35 + 0.50 * _aptitude_dominance_score("carry") + 0.25 * body_str, 0.0, 1.0),
-		"gatherer": clampf(0.35 + 0.50 * _aptitude_dominance_score("gather") + 0.25 * body_agi, 0.0, 1.0),
-		"drummer": clampf(0.40 + 0.60 * _aptitude_dominance_score("support"), 0.0, 1.0),
-	}
+	return GoblinProgressionScript.class_potential(aptitude, APTITUDE_KINDS, str_growth, agi_growth)
 
 func evolution_candidate() -> String:
-	if is_leader or level < EVOLUTION_LEVEL_MIN or goblin_type != GoblinType.PEON:
-		return ""
-	var pot: Dictionary = class_potential()
-	var best: String = ""
-	var best_v: float = 0.0
-	for k: Variant in EVOLUTION_TARGETS:
-		var v: float = float(pot.get(k, 0.0))
-		if v > best_v:
-			best_v = v
-			best = str(k)
-	if best == "" or best_v < EVOLUTION_POTENTIAL_MIN:
-		return ""
-	var apt_kind: String = str(POTENTIAL_APTITUDE.get(best, ""))
-	if float(aptitude.get(apt_kind, 0.0)) < EVOLUTION_PROFILE_MIN:
-		return ""
-	return best
+	return GoblinProgressionScript.evolution_candidate(int(goblin_type), is_leader, level, aptitude, class_potential(), int(GoblinType.PEON), EVOLUTION_LEVEL_MIN, EVOLUTION_TARGETS, EVOLUTION_POTENTIAL_MIN, EVOLUTION_PROFILE_MIN, POTENTIAL_APTITUDE)
 
 func _is_safe_to_evolve() -> bool:
 	if not alive:
@@ -973,48 +902,10 @@ func _evolve_to(target_key: String) -> bool:
 	return true
 
 func _pick_specialization() -> String:
-	# П1: ветка — это стиль, а не повтор основного стата.
-	# Смотрим на вторую склонность (чем гоблин занимается помимо профиля),
-	# а если её нет — на характер/доминанту поддержки.
 	var base_key: String = _spec_key_for_type(goblin_type)
 	if base_key == "" or not SPEC_BRANCHES.has(base_key):
 		return ""
-	var secondary: String = secondary_aptitude_kind()
-	match base_key:
-		"warrior":
-			# Боец с дальней/сборной жилкой — быстрый Берсерк; надёжный таскальщик/поддержка — Ветеран.
-			if secondary in ["ranged", "gather"]:
-				return "berserker"
-			if secondary in ["carry", "support"]:
-				return "veteran"
-			return "berserker" if personality == "brave" else "veteran"
-		"archer":
-			# Чистый стрелок — Снайпер; лучник с заметным вторым ремеслом — мобильный Охотник.
-			return "hunter" if secondary != "" else "sniper"
-		"carrier":
-			# Боевой носильщик — быстрый Старший носильщик; работяга-сборщик — бронированный Грузчик.
-			if secondary in ["melee", "ranged"]:
-				return "foreman"
-			if secondary in ["gather", "support"]:
-				return "porter"
-			return "foreman" if personality == "brave" else "porter"
-		"gatherer":
-			# Собиратель-боец — Кладоискатель; мобильный разведчик — Следопыт.
-			if secondary in ["melee", "ranged"]:
-				return "treasure_hunter"
-			if secondary in ["carry", "support"]:
-				return "pathfinder"
-			return "treasure_hunter" if personality == "greedy" else "pathfinder"
-		"drummer":
-			# Барабанщик-боец — Вожак; чистая поддержка — Шаман (аура и так растёт от очков поддержки).
-			if secondary in ["melee", "ranged"]:
-				return "chieftain"
-			if secondary in ["carry", "gather"]:
-				return "shaman"
-			if _aptitude_ratio("support") >= 0.60:
-				return "shaman"
-			return "chieftain" if personality == "brave" else "shaman"
-	return ""
+	return GoblinProgressionScript.pick_specialization(base_key, secondary_aptitude_kind(), personality, _aptitude_ratio("support"))
 
 func _maybe_specialize() -> bool:
 	if specialization != "" or goblin_type == GoblinType.PEON or level < SPECIALIZATION_LEVEL:

@@ -2501,6 +2501,32 @@ func _test_architecture_modules() -> void:
 	gb.tick(1.0)
 	_assert(gb.needs_commit_cd == 0.0 and gb.needs_commit_action == "", "brain: tick expires commit window")
 
+	# --- GoblinProgression: чистые расчёты склонностей и веток ---
+	var ProgScript = load("res://scripts/goblin_progression.gd")
+	var kinds_p: Array = ["melee", "ranged", "carry", "gather", "support"]
+	var apt_p: Dictionary = {"melee": 6.0, "ranged": 2.0, "carry": 1.0, "gather": 1.0, "support": 0.0}
+	_assert(absf(ProgScript.aptitude_ratio(apt_p, kinds_p, "melee") - 0.6) < 0.001, "progression: aptitude ratio")
+	_assert(ProgScript.aptitude_ratio({}, kinds_p, "melee") == 0.0, "progression: empty aptitude ratio is zero")
+	_assert(ProgScript.dominant_aptitude(apt_p, kinds_p) == "melee", "progression: dominant aptitude above threshold")
+	_assert(ProgScript.dominant_aptitude({"melee": 1.0, "ranged": 1.0}, kinds_p) == "", "progression: weak lead is not dominant")
+	_assert(ProgScript.secondary_aptitude_kind({"melee": 6.0, "ranged": 4.0, "carry": 0.0, "gather": 0.0, "support": 0.0}, kinds_p, "melee") == "ranged", "progression: secondary aptitude skips profile")
+	_assert(ProgScript.secondary_aptitude_kind({"melee": 10.0, "ranged": 1.0}, kinds_p, "melee") == "", "progression: weak secondary ignored")
+	_assert(absf(ProgScript.dominance_score(apt_p, kinds_p, "melee") - 0.6666667) < 0.01, "progression: dominance score normalized 20..80%")
+	var pot_p: Dictionary = ProgScript.class_potential(apt_p, kinds_p, 4, 0)
+	_assert(float(pot_p.get("warrior", 0.0)) > 0.8 and float(pot_p.get("archer", 0.0)) < float(pot_p.get("warrior", 0.0)), "progression: class potential favors melee build")
+	var evo_p: String = ProgScript.evolution_candidate(0, false, 2, apt_p, pot_p, 0, 2, ["warrior", "archer", "carrier", "gatherer", "drummer"], 0.70, 3.0, {"warrior": "melee", "archer": "ranged", "carrier": "carry", "gatherer": "gather", "drummer": "support"})
+	_assert(evo_p == "warrior", "progression: evolution candidate chooses highest valid potential")
+	_assert(ProgScript.evolution_candidate(0, true, 2, apt_p, pot_p, 0, 2, ["warrior"], 0.70, 3.0, {"warrior": "melee"}) == "", "progression: leaders do not evolve")
+	_assert(ProgScript.evolution_candidate(2, false, 2, apt_p, pot_p, 0, 2, ["warrior"], 0.70, 3.0, {"warrior": "melee"}) == "", "progression: only peons evolve")
+	_assert(ProgScript.pick_specialization("warrior", "ranged", "normal", 0.0) == "berserker", "progression: warrior ranged secondary -> berserker")
+	_assert(ProgScript.pick_specialization("warrior", "", "brave", 0.0) == "berserker", "progression: brave warrior fallback")
+	_assert(ProgScript.pick_specialization("warrior", "", "normal", 0.0) == "veteran", "progression: normal warrior fallback")
+	_assert(ProgScript.pick_specialization("archer", "", "normal", 0.0) == "sniper", "progression: pure archer -> sniper")
+	_assert(ProgScript.pick_specialization("drummer", "", "normal", 0.7) == "shaman", "progression: support drummer -> shaman")
+	_assert(ProgScript.pick_specialization("drummer", "melee", "normal", 0.1) == "chieftain", "progression: combat drummer -> chieftain")
+	_assert(ProgScript.drummer_aura_bonus(5, 5, 100.0, 0.001, 0.30) == 0.1, "progression: drummer aura bonus from support")
+	_assert(ProgScript.drummer_aura_bonus(0, 5, 100.0, 0.001, 0.30) == 0.0, "progression: aura bonus only for drummer")
+
 
 func _test_lair_defense_and_damage() -> void:
 	var L = load("res://scripts/lair.gd")
@@ -2575,7 +2601,7 @@ func _test_sprite_storage_layout() -> void:
 		_assert(ResourceLoader.exists(SpriteStorage.sheet_path(cid)), "storage path matches manifest: " + cid)
 
 func _test_all_scripts_load() -> void:
-	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd", "game_input.gd", "goblin_brain.gd"]:
+	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd", "game_input.gd", "goblin_brain.gd", "goblin_progression.gd"]:
 		var sc: Variant = load("res://scripts/" + f)
 		_assert(sc != null, "script loads: " + f)
 
