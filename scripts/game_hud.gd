@@ -854,7 +854,13 @@ func _refresh_events() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and main != null and main.is_inside_tree():
-		_last_map_mouse = main.get_global_mouse_position()
+		# Запоминаем только позицию над открытой центральной областью карты,
+		# чтобы клик по кнопке HUD не ставил стимул под самой панелью.
+		var vp: Viewport = get_viewport()
+		if vp != null:
+			var mp: Vector2 = vp.get_mouse_position()
+			if mp.x >= 330.0 and mp.x <= 960.0 and mp.y >= 85.0 and mp.y <= 625.0:
+				_last_map_mouse = main.get_global_mouse_position()
 
 func _action_target_pos() -> Vector2:
 	if main == null:
