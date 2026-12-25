@@ -60,6 +60,16 @@
 | Логова (4 объекта) | [world/lairs.md](world/lairs.md) | `lair.gd`, `assets/textures/lairs/` |
 | Стоянка (палатка, мусор) | [world/camp.md](world/camp.md) | `camp.gd`, `assets/textures/props/` |
 
+## Изображения в проекте
+
+У каждого промпта есть раздел «Изображения в проекте» со ссылками и встроенными превью. Что уже есть:
+
+- **UI:** 4 концепта меню и 4 концепта игрового HUD — `art/concepts/ui_menu/menu_variant_a..d.png`, `ingame_variant_a..d.png` (добавлены в git).
+- **Гоблины:** готовые спрайты/превью в `assets/sprites/` и `assets/sprites/goblin_*_ai/`.
+- **Враги:** готовые листы 4×8 и превью в `assets/sprites/enemies/`.
+- **Мир:** 12 текстур биомов (`assets/textures/biomes/`), 4 логова (`assets/textures/lairs/`), 2 объекта стоянки (`assets/textures/props/`).
+- **Люди (деревня, крестьяне, королевская стража):** изображений в проекте пока нет; промпты ждут генерации.
+
 ## Правила хранения
 
 - В git попадают только тексты промптов (`docs/prompts/`); сырые сгенерированные изображения и концепты (untracked `art/`) не коммитятся.

@@ -20,3 +20,10 @@
 
 Негатив: пиксель-арт, низкое разрешение, 3D-рендер, фотореализм, пластиковая игрушка, размытость, сложный фон, пейзаж, сцена, текст, надписи, буквы, цифры, водяные знаки, логотипы, лишние конечности, лишние пальцы, обрезанный персонаж, разные персонажи в разных клетках, меняющаяся одежда, меняющиеся цвета, пропавшее оружие, неоновые цвета, несколько персонажей в одной клетке, неровная сетка.
 ```
+
+## Изображения в проекте
+- **Дикий кабан — превью**: [assets/sprites/enemies/enemy_wild_boar/enemy_wild_boar_preview.png](../../../assets/sprites/enemies/enemy_wild_boar/enemy_wild_boar_preview.png)
+- **Дикий кабан — лист 4×8**: [assets/sprites/enemies/enemy_wild_boar/enemy_wild_boar_sheet.png](../../../assets/sprites/enemies/enemy_wild_boar/enemy_wild_boar_sheet.png)
+
+![Дикий кабан — превью](../../../assets/sprites/enemies/enemy_wild_boar/enemy_wild_boar_preview.png)
+![Дикий кабан — лист 4×8](../../../assets/sprites/enemies/enemy_wild_boar/enemy_wild_boar_sheet.png)

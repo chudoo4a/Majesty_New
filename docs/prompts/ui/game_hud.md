@@ -28,3 +28,14 @@ D) «Компактный рейнджер»: тонкая верхняя стр
 ```
 
 Сохранять в `art/concepts/ui_menu/ingame_variant_a..d.png`.
+
+## Изображения в проекте
+- **Вариант A — «Классика»**: [art/concepts/ui_menu/ingame_variant_a.png](../../../art/concepts/ui_menu/ingame_variant_a.png)
+- **Вариант B — «Военный планшет»**: [art/concepts/ui_menu/ingame_variant_b.png](../../../art/concepts/ui_menu/ingame_variant_b.png)
+- **Вариант C — «Пергамент и дерево»**: [art/concepts/ui_menu/ingame_variant_c.png](../../../art/concepts/ui_menu/ingame_variant_c.png)
+- **Вариант D — «Компактный рейнджер»**: [art/concepts/ui_menu/ingame_variant_d.png](../../../art/concepts/ui_menu/ingame_variant_d.png)
+
+![Вариант A — «Классика»](../../../art/concepts/ui_menu/ingame_variant_a.png)
+![Вариант B — «Военный планшет»](../../../art/concepts/ui_menu/ingame_variant_b.png)
+![Вариант C — «Пергамент и дерево»](../../../art/concepts/ui_menu/ingame_variant_c.png)
+![Вариант D — «Компактный рейнджер»](../../../art/concepts/ui_menu/ingame_variant_d.png)

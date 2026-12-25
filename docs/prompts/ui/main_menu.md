@@ -28,3 +28,14 @@
 - Все надписи на русском; без английского текста, лишних кнопок и водяных знаков.
 - Читаемость при 1280×720.
 - Сохранять в `art/concepts/ui_menu/menu_variant_a..d.png`.
+
+## Изображения в проекте
+- **Вариант A — «Король на дороге»**: [art/concepts/ui_menu/menu_variant_a.png](../../../art/concepts/ui_menu/menu_variant_a.png)
+- **Вариант B — «Лагерь гоблинов»**: [art/concepts/ui_menu/menu_variant_b.png](../../../art/concepts/ui_menu/menu_variant_b.png)
+- **Вариант C — «Трон из коряг»**: [art/concepts/ui_menu/menu_variant_c.png](../../../art/concepts/ui_menu/menu_variant_c.png)
+- **Вариант D — «Карта похода»**: [art/concepts/ui_menu/menu_variant_d.png](../../../art/concepts/ui_menu/menu_variant_d.png)
+
+![Вариант A — «Король на дороге»](../../../art/concepts/ui_menu/menu_variant_a.png)
+![Вариант B — «Лагерь гоблинов»](../../../art/concepts/ui_menu/menu_variant_b.png)
+![Вариант C — «Трон из коряг»](../../../art/concepts/ui_menu/menu_variant_c.png)
+![Вариант D — «Карта похода»](../../../art/concepts/ui_menu/menu_variant_d.png)

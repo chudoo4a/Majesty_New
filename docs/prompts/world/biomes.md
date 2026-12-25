@@ -28,3 +28,30 @@
 | `old_road` | Потрескавшиеся каменные плиты и утоптанная земля, грязные колеи, мох в трещинах, мелкие камни, приглушённые коричневые и серо-бежевые тона | Больше трещин и мха, другая раскладка плит, темнее колеи |
 | `rock_cliff` | Тёмный скальный грунт и каменные глыбы сверху, трещины, острые грани, мох, без ярких пятен | Похожий тёмный камень, другая раскладка глыб, чуть больше мха |
 ```
+
+## Изображения в проекте
+- **meadow v1**: [assets/textures/biomes/meadow_v1.png](../../../assets/textures/biomes/meadow_v1.png)
+- **meadow v2**: [assets/textures/biomes/meadow_v2.png](../../../assets/textures/biomes/meadow_v2.png)
+- **dark_forest v1**: [assets/textures/biomes/dark_forest_v1.png](../../../assets/textures/biomes/dark_forest_v1.png)
+- **dark_forest v2**: [assets/textures/biomes/dark_forest_v2.png](../../../assets/textures/biomes/dark_forest_v2.png)
+- **bog v1**: [assets/textures/biomes/bog_v1.png](../../../assets/textures/biomes/bog_v1.png)
+- **bog v2**: [assets/textures/biomes/bog_v2.png](../../../assets/textures/biomes/bog_v2.png)
+- **rocky_ridge v1**: [assets/textures/biomes/rocky_ridge_v1.png](../../../assets/textures/biomes/rocky_ridge_v1.png)
+- **rocky_ridge v2**: [assets/textures/biomes/rocky_ridge_v2.png](../../../assets/textures/biomes/rocky_ridge_v2.png)
+- **old_road v1**: [assets/textures/biomes/old_road_v1.png](../../../assets/textures/biomes/old_road_v1.png)
+- **old_road v2**: [assets/textures/biomes/old_road_v2.png](../../../assets/textures/biomes/old_road_v2.png)
+- **rock_cliff v1**: [assets/textures/biomes/rock_cliff_v1.png](../../../assets/textures/biomes/rock_cliff_v1.png)
+- **rock_cliff v2**: [assets/textures/biomes/rock_cliff_v2.png](../../../assets/textures/biomes/rock_cliff_v2.png)
+
+![meadow v1](../../../assets/textures/biomes/meadow_v1.png)
+![meadow v2](../../../assets/textures/biomes/meadow_v2.png)
+![dark_forest v1](../../../assets/textures/biomes/dark_forest_v1.png)
+![dark_forest v2](../../../assets/textures/biomes/dark_forest_v2.png)
+![bog v1](../../../assets/textures/biomes/bog_v1.png)
+![bog v2](../../../assets/textures/biomes/bog_v2.png)
+![rocky_ridge v1](../../../assets/textures/biomes/rocky_ridge_v1.png)
+![rocky_ridge v2](../../../assets/textures/biomes/rocky_ridge_v2.png)
+![old_road v1](../../../assets/textures/biomes/old_road_v1.png)
+![old_road v2](../../../assets/textures/biomes/old_road_v2.png)
+![rock_cliff v1](../../../assets/textures/biomes/rock_cliff_v1.png)
+![rock_cliff v2](../../../assets/textures/biomes/rock_cliff_v2.png)

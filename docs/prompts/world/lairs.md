@@ -47,3 +47,14 @@
 
 Негатив: пиксель-арт, низкое разрешение, 3D-рендер, фотореализм, пластиковая игрушка, размытость, сложный фон, пейзаж, сцена, текст, надписи, буквы, цифры, водяные знаки, логотипы, лишние конечности, лишние пальцы, обрезанный персонаж, разные персонажи в разных клетках, меняющаяся одежда, меняющиеся цвета, пропавшее оружие, неоновые цвета, несколько персонажей в одной клетке, неровная сетка.
 ```
+
+## Изображения в проекте
+- **Гнездо крыс**: [assets/textures/lairs/lair_rat_nest.png](../../../assets/textures/lairs/lair_rat_nest.png)
+- **Лагерь лучников**: [assets/textures/lairs/lair_bandit_camp.png](../../../assets/textures/lairs/lair_bandit_camp.png)
+- **Логово громилы**: [assets/textures/lairs/lair_brute_den.png](../../../assets/textures/lairs/lair_brute_den.png)
+- **Разрушенное логово**: [assets/textures/lairs/lair_destroyed.png](../../../assets/textures/lairs/lair_destroyed.png)
+
+![Гнездо крыс](../../../assets/textures/lairs/lair_rat_nest.png)
+![Лагерь лучников](../../../assets/textures/lairs/lair_bandit_camp.png)
+![Логово громилы](../../../assets/textures/lairs/lair_brute_den.png)
+![Разрушенное логово](../../../assets/textures/lairs/lair_destroyed.png)

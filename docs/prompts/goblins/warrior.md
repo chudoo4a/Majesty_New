@@ -25,3 +25,12 @@
 
 Негатив: пиксель-арт, низкое разрешение, 3D-рендер, фотореализм, пластиковая игрушка, размытость, сложный фон, пейзаж, сцена, текст, надписи, буквы, цифры, водяные знаки, логотипы, лишние конечности, лишние пальцы, обрезанный персонаж, разные персонажи в разных клетках, меняющаяся одежда, меняющиеся цвета, пропавшее оружие, неоновые цвета, несколько персонажей в одной клетке, неровная сетка.
 ```
+
+## Изображения в проекте
+- **Воин — контактный лист AI-анимаций**: [assets/sprites/goblin_warrior_ai/preview/contact.png](../../../assets/sprites/goblin_warrior_ai/preview/contact.png)
+- **Воин — базовый лист 4×8**: [assets/sprites/goblins/goblin_warrior/goblin_warrior_preview.png](../../../assets/sprites/goblins/goblin_warrior/goblin_warrior_preview.png)
+- **Воин — AI-лист**: [assets/sprites/goblin_warrior_ai/goblin_warrior_ai_sheet.png](../../../assets/sprites/goblin_warrior_ai/goblin_warrior_ai_sheet.png)
+
+![Воин — контактный лист AI-анимаций](../../../assets/sprites/goblin_warrior_ai/preview/contact.png)
+![Воин — базовый лист 4×8](../../../assets/sprites/goblins/goblin_warrior/goblin_warrior_preview.png)
+![Воин — AI-лист](../../../assets/sprites/goblin_warrior_ai/goblin_warrior_ai_sheet.png)

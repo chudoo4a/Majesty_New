@@ -20,3 +20,10 @@
 
 Негатив: пиксель-арт, низкое разрешение, 3D-рендер, фотореализм, пластиковая игрушка, размытость, сложный фон, пейзаж, сцена, текст, надписи, буквы, цифры, водяные знаки, логотипы, лишние конечности, лишние пальцы, обрезанный персонаж, разные персонажи в разных клетках, меняющаяся одежда, меняющиеся цвета, пропавшее оружие, неоновые цвета, несколько персонажей в одной клетке, неровная сетка.
 ```
+
+## Изображения в проекте
+- **Гигантская крыса — превью**: [assets/sprites/enemies/enemy_rat/enemy_rat_preview.png](../../../assets/sprites/enemies/enemy_rat/enemy_rat_preview.png)
+- **Гигантская крыса — лист 4×8**: [assets/sprites/enemies/enemy_rat/enemy_rat_sheet.png](../../../assets/sprites/enemies/enemy_rat/enemy_rat_sheet.png)
+
+![Гигантская крыса — превью](../../../assets/sprites/enemies/enemy_rat/enemy_rat_preview.png)
+![Гигантская крыса — лист 4×8](../../../assets/sprites/enemies/enemy_rat/enemy_rat_sheet.png)

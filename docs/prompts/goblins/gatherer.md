@@ -25,3 +25,12 @@
 
 Негатив: пиксель-арт, низкое разрешение, 3D-рендер, фотореализм, пластиковая игрушка, размытость, сложный фон, пейзаж, сцена, текст, надписи, буквы, цифры, водяные знаки, логотипы, лишние конечности, лишние пальцы, обрезанный персонаж, разные персонажи в разных клетках, меняющаяся одежда, меняющиеся цвета, пропавшее оружие, неоновые цвета, несколько персонажей в одной клетке, неровная сетка.
 ```
+
+## Изображения в проекте
+- **Собиратель — контактный лист AI-анимаций**: [assets/sprites/goblin_gatherer_ai/preview/contact.png](../../../assets/sprites/goblin_gatherer_ai/preview/contact.png)
+- **Собиратель — базовый лист 4×8**: [assets/sprites/goblins/goblin_gatherer/goblin_gatherer_preview.png](../../../assets/sprites/goblins/goblin_gatherer/goblin_gatherer_preview.png)
+- **Собиратель — AI-лист**: [assets/sprites/goblin_gatherer_ai/goblin_gatherer_ai_sheet.png](../../../assets/sprites/goblin_gatherer_ai/goblin_gatherer_ai_sheet.png)
+
+![Собиратель — контактный лист AI-анимаций](../../../assets/sprites/goblin_gatherer_ai/preview/contact.png)
+![Собиратель — базовый лист 4×8](../../../assets/sprites/goblins/goblin_gatherer/goblin_gatherer_preview.png)
+![Собиратель — AI-лист](../../../assets/sprites/goblin_gatherer_ai/goblin_gatherer_ai_sheet.png)
