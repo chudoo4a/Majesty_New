@@ -1,5 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "instructions": ["AGENTS.md"],
   // Модели подобраны под роли проекта «Король Гоблинов» с учётом цены.
   // Основной пул — OpenCode Go (уже оплаченная подписка), дорогие модели
   // (Claude Sonnet/Opus, GPT-6 Astra, Grok 4.7, Gemini 4 Argon, Kimi K3 и т.п.) не используются.
