@@ -108,6 +108,9 @@ const VILLAGER_SHOUT_SPEED_MULT := 0.85
 const VILLAGER_SHOUT_DAMAGE_MULT := 0.85
 const KING_ESCORT_SPEED_MULT := 1.35
 const KING_DANGER_RADIUS := 200.0
+# Улучшение короля «Королевское знамя»: аура +10% к скорости и урону рядом с королём.
+const ROYAL_BANNER_RADIUS := 260.0
+const ROYAL_BANNER_MULT := 1.10
 # Policy tree / utility AI: гистерезис выбора и commit-окна против осцилляций.
 const NEEDS_COMMIT_TIME := 2.5
 const ESCORT_COMMIT_TIME := 3.0
@@ -2401,6 +2404,17 @@ func _king_in_danger() -> bool:
 		return king.global_position.distance_to(e.global_position) <= KING_DANGER_RADIUS
 	return false
 
+func _royal_banner_mult() -> float:
+	if king == null or not is_instance_valid(king):
+		return 1.0
+	if world == null or not world.has_method("has_king_upgrade"):
+		return 1.0
+	if not bool(world.has_king_upgrade("royal_banner")):
+		return 1.0
+	if global_position.distance_to(king.global_position) > ROYAL_BANNER_RADIUS:
+		return 1.0
+	return ROYAL_BANNER_MULT
+
 func _should_escort_king() -> bool:
 	if not alive or state in [State.FLEEING, State.HEALING, State.CARRYING, State.ATTACKING]:
 		return false
@@ -2689,27 +2703,37 @@ func _on_arrived() -> void:
 				state = State.WANDER
 				_pick_wander_target()
 				return
+			var gold_target: Node = _gather_target
 			var gold_amount: int = 5
-			if "amount" in _gather_target:
-				gold_amount = int(_gather_target.amount)
+			if "amount" in gold_target:
+				gold_amount = int(gold_target.amount)
+			var is_gold_lure: bool = ("is_lure" in gold_target and bool(gold_target.is_lure))
 			var taken_ok := true
-			if _gather_target.has_method("take"):
-				taken_ok = _gather_target.take()
+			if gold_target.has_method("take"):
+				taken_ok = gold_target.take()
 			else:
-				_gather_target.queue_free()
-			var stim_id := str(_gather_target.name) if _gather_target != null and is_instance_valid(_gather_target) else ""
-			var stim_uid := str(_gather_target.get_instance_id()) if _gather_target != null and is_instance_valid(_gather_target) else ""
+				gold_target.queue_free()
+			var stim_id := str(gold_target.name) if is_instance_valid(gold_target) else ""
+			var stim_uid := str(gold_target.get_instance_id()) if is_instance_valid(gold_target) else ""
 			if taken_ok:
-				if specialization == "treasure_hunter":
-					gold_amount = int(ceil(float(gold_amount) * spec_gold_mult))
-				if world != null and world.has_method("add_gold"):
-					world.add_gold(gold_amount)
-				_add_aptitude("gather", GATHER_GOLD_APTITUDE)
-				gain_exp(10 if _has_talent("scout_keen_eye") else 8)
-				_stat("gold_picked")
-				_record_decision("pickup_gold", "gold_taken", float(gold_amount), _gather_target, {"gold": gold_amount, "stim_id": stim_id, "stim_uid": stim_uid})
-				if world != null and world.has_method("record_world_event"):
-					world.record_world_event("pickup_gold", {"by": goblin_name, "by_id": str(get_instance_id()), "stim_id": stim_id, "gold": gold_amount})
+				if is_gold_lure:
+					# Приманка игрока (G): только отвлекает/приманивает, без золота в казну, опыта и склонности.
+					if world != null and world.has_method("inc_stat"):
+						world.inc_stat("gold_lure_taken")
+					_record_decision("pickup_gold", "gold_lure_taken", 0.0, null, {"gold": 0, "lure": true, "stim_id": stim_id, "stim_uid": stim_uid})
+					if world != null and world.has_method("record_world_event"):
+						world.record_world_event("pickup_gold", {"by": goblin_name, "by_id": str(get_instance_id()), "stim_id": stim_id, "gold": 0, "lure": true})
+				else:
+					if specialization == "treasure_hunter":
+						gold_amount = int(ceil(float(gold_amount) * spec_gold_mult))
+					if world != null and world.has_method("add_gold"):
+						world.add_gold(gold_amount)
+					_add_aptitude("gather", GATHER_GOLD_APTITUDE)
+					gain_exp(10 if _has_talent("scout_keen_eye") else 8)
+					_stat("gold_picked")
+					_record_decision("pickup_gold", "gold_taken", float(gold_amount), gold_target, {"gold": gold_amount, "stim_id": stim_id, "stim_uid": stim_uid})
+					if world != null and world.has_method("record_world_event"):
+						world.record_world_event("pickup_gold", {"by": goblin_name, "by_id": str(get_instance_id()), "stim_id": stim_id, "gold": gold_amount})
 			_gather_target = null
 			state = State.WANDER
 			_pick_wander_target()
@@ -2726,6 +2750,9 @@ func _is_safe_enough() -> bool:
 
 func _calc_outgoing_damage(target: Variant, base_dmg: int) -> int:
 	var dmg: float = float(base_dmg) * spec_dmg_mult
+	var banner_m: float = _royal_banner_mult()
+	if banner_m > 1.0:
+		dmg *= banner_m
 	if villager_shout_timer > 0.0:
 		dmg *= VILLAGER_SHOUT_DAMAGE_MULT
 	if spec_low_hp_dmg_mult > 1.0 and float(hp) / float(maxi(1, max_hp)) < 0.50:
@@ -3210,7 +3237,8 @@ func _move_along_path(delta: float) -> void:
 	if global_position.distance_to(_home_pos()) > _personal_leash() * 1.5:
 		catchup_m = 1.3
 	var shout_m: float = VILLAGER_SHOUT_SPEED_MULT if villager_shout_timer > 0.0 else 1.0
-	var step: float = move_speed * boost * biome_mult * slow_m * flee_m * escort_m * catchup_m * shout_m * delta
+	var banner_m: float = _royal_banner_mult()
+	var step: float = move_speed * boost * biome_mult * slow_m * flee_m * escort_m * catchup_m * shout_m * banner_m * delta
 	if dist <= step:
 		global_position = next
 		if to_next.length_squared() > 0.0001:

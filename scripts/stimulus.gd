@@ -14,6 +14,8 @@ var lifetime: float = -1.0 # -1 = infinite
 var taken: bool = false
 var reward_gold: int = 0
 var reward_exp: int = 0
+var paid_gold: int = 0 # фактически уплачено казной за установку и усиления (для возврата при отмене)
+var is_lure: bool = false # приманка игрока (G): не даёт казне золота и опыта при подборе
 var target_enemy: Node = null
 var target_lair: int = -1
 var target_village: int = -1

@@ -8,6 +8,7 @@ const SpriteStorage = preload("res://scripts/sprite_storage.gd")
 class StubWorld extends Node:
 	var world_pressure_level: int = 0
 	var stats: Dictionary = {}
+	var king_upgrades: Array = []
 	var noise_pos: Vector2 = Vector2.ZERO
 	var enemies_list: Array = []
 	var goblins_list: Array = []
@@ -34,6 +35,8 @@ class StubWorld extends Node:
 		return []
 	func inc_stat(n: String, amt: int = 1) -> void:
 		stats[n] = int(stats.get(n, 0)) + amt
+	func has_king_upgrade(id: String) -> bool:
+		return king_upgrades.has(id)
 	func record_world_event(_event: String, _meta: Dictionary = {}) -> void:
 		pass
 	func record_decision(_d: Dictionary) -> void:
@@ -139,6 +142,7 @@ func _init() -> void:
 	_test_policy_tree()
 	_test_policy_hysteresis_p0()
 	_test_run_metrics_helper()
+	_test_economy_p0_fixes()
 	_test_archer_drummer_ai_and_range()
 	_test_flee_escort_and_party()
 	_test_monster_life_and_passive_xp()
@@ -776,6 +780,126 @@ func _test_run_metrics_helper() -> void:
 	_assert(int(m.get("aba_10s", 0)) == 1, "run metrics: detects A->B->A within 10s")
 	_assert(int(m.get("close_gap", 0)) == 1, "run metrics: counts close score gap")
 	_assert(absf(float(m.get("osc_index", 0.0)) - 33.33) < 0.05, "run metrics: osc_index = 100*aba/choices")
+
+
+func _test_economy_p0_fixes() -> void:
+	var M = load("res://scripts/map_generator.gd")
+	var G = load("res://scripts/goblin.gd")
+	var S = load("res://scripts/stimulus.gd")
+	var MainScript = load("res://scripts/main.gd")
+	# --- 1) Отмена/усиление флага разведки: возврат ровно уплаченного, без прибыли ---
+	var m = MainScript.new()
+	m.map = M.new()
+	m.map.map_width = 12
+	m.map.map_height = 12
+	m.map.map_seed = 7
+	m.map.generate()
+	m.tile_size = 32
+	var pos: Vector2 = m.map.grid_to_world(Vector2i(4, 4)) + Vector2(16, 16)
+	m.gold = 50
+	m._place_explore_reward_at(pos)
+	_assert(m.gold == 45, "economy: explore flag costs 5")
+	var fm: Node = null
+	for s: Variant in m.stimuli:
+		if is_instance_valid(s) and int(s.stimulus_type) == int(S.StimulusType.EXPLORE):
+			fm = s
+	_assert(fm != null and int(fm.paid_gold) == 5 and int(fm.reward_gold) == 7, "economy: explore marker separates paid (5) and reward (7)")
+	m._boost_reward_marker(fm)
+	_assert(m.gold == 43 and int(fm.paid_gold) == 7 and int(fm.reward_gold) == 9, "economy: boost adds 2 to both paid and reward")
+	m._cancel_reward_marker(fm)
+	_assert(m.gold == 50, "economy: cancel refunds paid gold (no profit)")
+	for _i in range(10):
+		m.stim_cd_left.clear()
+		m._place_explore_reward_at(pos)
+		var mk: Node = m.stimuli[m.stimuli.size() - 1]
+		m._cancel_reward_marker(mk)
+	_assert(m.gold == 50, "economy: 10 place/cancel cycles leave treasury unchanged")
+	# --- 2) G — приманка: при подборе не даёт золота, опыта и склонности ---
+	m.stim_cd_left.clear()
+	m.stimuli.clear()
+	m.gold = 50
+	m._place_stimulus_at(pos, S.StimulusType.GOLD)
+	_assert(m.gold == 50, "economy: G lure is free")
+	var lure_m: Node = null
+	for s: Variant in m.stimuli:
+		if is_instance_valid(s) and int(s.stimulus_type) == int(S.StimulusType.GOLD):
+			lure_m = s
+	_assert(lure_m != null and bool(lure_m.is_lure) and int(lure_m.amount) == 0, "economy: G creates a lure with 0 amount")
+	var stub = StubWorld.new()
+	var g = G.new()
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	g.world = stub
+	g.global_position = Vector2.ZERO
+	g.state = G.State.GATHERING
+	var lure = S.new()
+	lure.stimulus_type = S.StimulusType.GOLD
+	lure.is_lure = true
+	lure.amount = 0
+	lure.global_position = Vector2.ZERO
+	g._gather_target = lure
+	var gold0: int = stub.gold
+	var exp0: int = g.exp_points
+	var apt0: float = float(g.aptitude.get("gather", 0.0))
+	g._on_arrived()
+	_assert(stub.gold == gold0, "economy: picking up G lure gives no treasury gold")
+	_assert(g.exp_points == exp0, "economy: picking up G lure gives no exp")
+	_assert(absf(float(g.aptitude.get("gather", 0.0)) - apt0) < 0.001, "economy: picking up G lure gives no gather aptitude")
+	_assert(int(stub.stats.get("gold_lure_taken", 0)) == 1, "economy: gold_lure_taken counter increments")
+	# Настоящая добыча золота (не приманка) по-прежнему даёт казну и опыт.
+	var real_gold = S.new()
+	real_gold.stimulus_type = S.StimulusType.GOLD
+	real_gold.is_loot = true
+	real_gold.amount = 5
+	real_gold.global_position = Vector2.ZERO
+	g._gather_target = real_gold
+	g.state = G.State.GATHERING
+	var gold1: int = stub.gold
+	var exp1: int = g.exp_points
+	g._on_arrived()
+	_assert(stub.gold == gold1 + 5, "economy: real gold loot still adds treasury gold")
+	_assert(g.exp_points > exp1 or g.level > 1, "economy: real gold loot still gives exp")
+	g.free()
+	stub.free()
+	m.free()
+	# --- 3) «Королевское знамя»: +10% скорость и урон в радиусе 260 px ---
+	var stub2 = StubWorld.new()
+	var sk = StubKing.new()
+	var g2 = G.new()
+	g2.goblin_type = G.GoblinType.PEON
+	g2._apply_type_base_stats()
+	g2._recalc_stats()
+	g2.personality = "normal"
+	g2.world = stub2
+	g2.king = sk
+	g2.global_position = Vector2.ZERO
+	sk.global_position = Vector2(100, 0)
+	_assert(g2._calc_outgoing_damage(null, 10) == 10, "banner: no damage bonus without upgrade")
+	stub2.king_upgrades.append("royal_banner")
+	_assert(g2._calc_outgoing_damage(null, 10) == 11, "banner: +10% damage inside 260 px aura")
+	sk.global_position = Vector2(300, 0)
+	_assert(g2._calc_outgoing_damage(null, 10) == 10, "banner: no damage bonus outside aura")
+	# Скорость: near (100 px) -> 50*1.1=55; far (265 px, до catch-up 270 px) -> 50.
+	sk.global_position = Vector2(100, 0)
+	g2.move_speed = 50.0
+	g2.path = PackedVector2Array([Vector2(1000, 0)])
+	g2.path_index = 0
+	g2.global_position = Vector2.ZERO
+	g2.state = G.State.WANDER
+	g2._move_along_path(1.0)
+	_assert(absf(g2.global_position.x - 55.0) < 0.05, "banner: +10% speed inside aura")
+	sk.global_position = Vector2(265, 0)
+	g2.move_speed = 50.0
+	g2.path = PackedVector2Array([Vector2(1000, 0)])
+	g2.path_index = 0
+	g2.global_position = Vector2.ZERO
+	g2.state = G.State.WANDER
+	g2._move_along_path(1.0)
+	_assert(absf(g2.global_position.x - 50.0) < 0.05, "banner: no speed bonus outside aura")
+	g2.free()
+	stub2.free()
+	sk.free()
 
 
 func _test_archer_drummer_ai_and_range() -> void:

@@ -2,7 +2,7 @@ extends Node2D
 ## Main prototype scene.
 ## Controls:
 ## - RMB: set stretcher destination (flag marker)
-## - G: place GOLD (motivates gold-activities)
+## - G: place GOLD lure (no treasury/XP)
 ## - H: place FOOD (motivates carriers to carry)
 ## - B: place DRUM (motivates carriers to carry / rally)
 ## - V: place WHIP (motivates carriers by fear)
@@ -170,7 +170,7 @@ var king_upgrades := {
 	"reinforced_straps": {"name":"Усиленные ремни", "cost":60, "desc":"-20% расход мотивации при переноске", "prereq":["padded_litter"]},
 	"war_drum_skin": {"name":"Кожа барабана", "cost":55, "desc":"Барабан: радиус +25%, эффект +15%", "prereq":["royal_coin_purse"]},
 	"hearty_stew_pot": {"name":"Сытная похлёбка", "cost":55, "desc":"Еда: бонус мотивации +40%", "prereq":["royal_coin_purse"]},
-	"royal_banner": {"name":"Королевское знамя", "cost":100, "desc":"Аура короля: +10% скорость и урон рядом", "prereq":["reinforced_straps","war_drum_skin"]},
+	"royal_banner": {"name":"Королевское знамя", "cost":100, "desc":"Аура короля (260 px): +10% скорость и урон рядом", "prereq":["reinforced_straps","war_drum_skin"]},
 }
 var king_upgrades_order := ["padded_litter","royal_coin_purse","reinforced_straps","war_drum_skin","hearty_stew_pot","royal_banner"]
 var owned_king_upgrades: Dictionary = {}
@@ -263,6 +263,7 @@ var sim_stats := {
 	"human_anger_added": 0,
 	"human_anger_decay": 0,
 	# P1: карательный отряд
+	"gold_lure_taken": 0,
 	"punitive_squad_approaching": 0,
 	"punitive_squad_called": 0,
 	"punitive_squad_arrived": 0,
@@ -482,6 +483,7 @@ func get_ai_config() -> Dictionary:
 		"stim_cooldowns": stim_cooldowns.duplicate(),
 		"stim_max_active": stim_max_active.duplicate(),
 		"king_upgrades_owned": owned_king_upgrades.keys(),
+		"royal_banner": {"radius": Goblin.ROYAL_BANNER_RADIUS, "mult": Goblin.ROYAL_BANNER_MULT},
 		"goblin_ai": {
 			"FLEE_HP_RATIO": 0.30, "FLEE_BURST_RATIO": 0.35, "MORALE_FLEE": 0.25,
 			"ATTACK_RATIO_REQUIRED": 1.00, "BOUNTY_RATIO_DISCOUNT": 0.25,
@@ -592,7 +594,7 @@ func _setup_hud() -> void:
 	controls_panel.add_child(cm)
 	var controls_label := Label.new()
 	controls_label.add_theme_font_size_override("font_size", 9)
-	controls_label.text = "ПКМ цель | H еда B барабан V кнут G золото T награда E разведка\n1-4 наём | 7-9 враги | U прокачка | R новый уровень | Z лазарет | L лидер\n2xЛКМ подгон короля | ЛКМ по награде — отмена/усиление | Esc — выйти из полного экрана | F11 — полный экран"
+	controls_label.text = "ПКМ цель | H еда B барабан V кнут G приманка-золото T награда E разведка (Ctrl+ЛКМ отмена)\n1-4 наём | 7-9 враги | U прокачка | R новый уровень | Z лазарет | L лидер\n2xЛКМ подгон короля | ЛКМ по награде — отмена/усиление | Esc — выйти из полного экрана | F11 — полный экран"
 	cm.add_child(controls_label)
 
 	var lair_box := VBoxContainer.new()
@@ -1156,6 +1158,7 @@ func _place_village_raid_marker(v: Node) -> void:
 	s.power = 1.0
 	s.reward_gold = 0
 	s.reward_exp = 0
+	s.paid_gold = cost
 	s.target_village = int(v.village_id)
 	s.world = self
 	s.name = "VillageRaid_%d" % _stim_id_seq
@@ -1720,18 +1723,22 @@ func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> void
 			s.lifetime = 20.0
 			s.radius = 220.0
 		Stimulus.StimulusType.GOLD:
+			# G — приманка игрока: бесплатная, но при подборе не даёт казне золота и опыта.
 			s.lifetime = -1.0
 			s.radius = 220.0
+			s.is_lure = true
+			s.amount = 0
 		Stimulus.StimulusType.BOUNTY:
 			s.lifetime = 15.0
 			s.radius = 260.0
 			s.power = 1.5
 	s.name = "Stim_%d" % _stim_id_seq
 	_stim_id_seq += 1
+	s.paid_gold = cost
 	add_child(s)
 	stimuli.append(s)
 	record_noise(snapped, 350.0, "stimulus")
-	record_world_event("place_stimulus", {"type": str(type), "x": snapped.x, "y": snapped.y, "cost": cost, "id": s.name})
+	record_world_event("place_stimulus", {"type": str(type), "x": snapped.x, "y": snapped.y, "cost": cost, "id": s.name, "lure": s.is_lure})
 	if cost > 0:
 		gold -= cost
 	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
@@ -1784,6 +1791,7 @@ func _boost_reward_marker(marker: Node) -> void:
 		_show_note("Не хватает золота для усиления награды (%dg)" % add_gold)
 		return
 	gold -= add_gold
+	if "paid_gold" in marker: marker.paid_gold = int(marker.paid_gold) + add_gold
 	if "reward_gold" in marker: marker.reward_gold = int(marker.reward_gold) + add_gold
 	if "reward_exp" in marker: marker.reward_exp = int(marker.reward_exp) + 2
 	if "radius" in marker: marker.radius = minf(float(marker.radius) + 20.0, 420.0)
@@ -1805,7 +1813,9 @@ func _cancel_reward_marker(marker: Node) -> void:
 	if not did_take:
 		return
 	var refund: int = 0
-	if "reward_gold" in marker:
+	if "paid_gold" in marker:
+		refund = int(marker.paid_gold)
+	elif "reward_gold" in marker:
 		refund = int(marker.reward_gold)
 	if refund > 0:
 		gold += refund
@@ -1850,6 +1860,7 @@ func _place_attack_bounty_at(world_pos: Vector2) -> void:
 		ls.radius = 420.0
 		ls.reward_gold = cost
 		ls.reward_exp = 18
+		ls.paid_gold = cost
 		ls.target_lair = int(lair.lair_id)
 		ls.world = self
 		ls.name = "Stim_%d" % _stim_id_seq
@@ -1882,6 +1893,7 @@ func _place_attack_bounty_at(world_pos: Vector2) -> void:
 	s.radius = 260.0
 	s.reward_gold = cost
 	s.reward_exp = 12
+	s.paid_gold = cost
 	s.target_enemy = enemy
 	s.name = "Stim_%d" % _stim_id_seq
 	_stim_id_seq += 1
@@ -1919,6 +1931,7 @@ func _place_explore_reward_at(world_pos: Vector2) -> void:
 	s.radius = 80.0
 	s.reward_gold = 7
 	s.reward_exp = 14
+	s.paid_gold = cost
 	s.name = "Stim_%d" % _stim_id_seq
 	_stim_id_seq += 1
 	add_child(s)
