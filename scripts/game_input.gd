@@ -10,6 +10,7 @@ const Enemy = preload("res://scripts/enemy.gd")
 # Открытое поле между панелями HUD в координатах виртуального экрана.
 const PLAY_AREA := Rect2(322, 78, 648, 548)
 
+var play_area := PLAY_AREA
 var main = null
 var camera: Camera2D = null
 
@@ -22,7 +23,7 @@ func setup(main_ref) -> void:
 func center_on_king() -> void:
 	if main != null and main.king != null and camera != null:
 		camera.global_position = main.king.global_position
-		_clamp_camera()
+		_clamp_camera(true)
 
 func mouse_world_snapped() -> Vector2:
 	if main == null or main.map == null:
@@ -67,22 +68,49 @@ func handle_camera_pan(delta: float) -> void:
 		camera.global_position += dir.normalized() * speed * delta
 		_clamp_camera()
 
-func _clamp_camera() -> void:
+func layout_changed() -> void:
+	play_area = main.hud.panels.map_area()
+	if camera == null or not camera.is_inside_tree():
+		return
+	var keep_king := false
+	if main.king != null:
+		var point: Vector2 = main.get_canvas_transform() * main.king.global_position
+		keep_king = camera.get_viewport_rect().has_point(point)
+		if keep_king and not main.hud.panels.accepts_point(point):
+			camera.global_position = main.king.global_position
+	_clamp_camera(keep_king)
+	camera.force_update_scroll()
+
+func accepts_map_point(point: Vector2) -> bool:
+	if not main.hud.panels.accepts_point(point):
+		return false
+	var pos: Vector2 = main.get_canvas_transform().affine_inverse() * point
+	return Rect2(Vector2.ZERO, Vector2(main.map_width, main.map_height) * main.tile_size).has_point(pos)
+
+func _clamp_camera(keep_king := false) -> void:
 	if not camera.is_inside_tree():
 		return
 	# Края мира могут уходить под раму, но не внутрь игрового поля.
 	var bounds: Vector2 = Vector2(main.map_width, main.map_height) * main.tile_size
 	var center := camera.get_viewport_rect().size * 0.5
-	var minimum := maxf(PLAY_AREA.size.x / bounds.x, PLAY_AREA.size.y / bounds.y)
+	var minimum := maxf(play_area.size.x / bounds.x, play_area.size.y / bounds.y)
 	camera.zoom = Vector2.ONE * maxf(camera.zoom.x, minimum)
-	var low := (center - PLAY_AREA.position) / camera.zoom
-	var high: Vector2 = bounds - (PLAY_AREA.end - center) / camera.zoom
-	camera.global_position = camera.global_position.clamp(low, high.max(low))
+	var low := (center - play_area.position) / camera.zoom
+	var high: Vector2 = bounds - (play_area.end - center) / camera.zoom
+	var pos := camera.global_position.clamp(low, high.max(low))
+	if keep_king and main.hud != null:
+		var king_pos: Vector2 = main.king.global_position
+		var screen_y: float = center.y + (king_pos.y - pos.y) * camera.zoom.y
+		var safe: Rect2 = main.hud.panels.map_area(screen_y)
+		var margin := 32.0
+		pos.x = clampf(pos.x, king_pos.x + (center.x - safe.end.x + margin) / camera.zoom.x,
+			king_pos.x + (center.x - safe.position.x - margin) / camera.zoom.x)
+	camera.global_position = pos
 
 func handle_unhandled_input(event: InputEvent) -> void:
 	if main == null or camera == null:
 		return
-	if main.hud != null and event is InputEventMouse and not PLAY_AREA.has_point(event.position):
+	if main.hud != null and event is InputEventMouse and not accepts_map_point(event.position):
 		return
 	if event.is_action_pressed("set_target"):
 		if main.is_sim_active():

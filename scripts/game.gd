@@ -13,6 +13,8 @@ const VIEW := Vector2(1280,720)
 
 var run: Journey
 var world = null
+var folded_panels: Array[String] = []
+var overview := false
 var overlay := CanvasLayer.new()
 var page: Control
 var seed_edit: LineEdit
@@ -104,6 +106,8 @@ func _button(text: String, x: int, y: int, width: int, callback: Callable, prima
 
 func _drop_world() -> void:
 	if world != null:
+		folded_panels = world.hud.panels.folded.duplicate()
+		overview = world.hud.panels.overview
 		world.process_mode = Node.PROCESS_MODE_DISABLED
 		remove_child(world)
 		world.queue_free()
@@ -226,6 +230,8 @@ func _launch() -> void:
 		world.mission = Mission.new(run)
 		world.mission_finished.connect(_finished,CONNECT_DEFERRED)
 	add_child(world)
+	if overview or not folded_panels.is_empty():
+		world.hud.panels.restore(folded_panels, overview)
 	if pending != null and run == pending:
 		world._show_note("Ошибка сохранения похода. Прогресс только в памяти.")
 

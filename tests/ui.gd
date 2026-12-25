@@ -41,6 +41,7 @@ func _run() -> void:
 			var screen: Vector2 = world.get_canvas_transform() * point
 			check(area.grow(-30).has_point(screen), "hidden objective at zoom %s" % zoom)
 	world._center_camera_on_king()
+	await _panels(world)
 	var mouse := InputEventMouseButton.new()
 	mouse.pressed = true
 	mouse.button_index = MOUSE_BUTTON_RIGHT
@@ -73,8 +74,10 @@ func _run() -> void:
 	esc.pressed = true
 	game._input(esc)
 	check(not world.revive_open and game.page == null, "Esc skipped dialog")
+	hud.panels.toggle("route")
 	game._menu()
 	game._launch()
+	check(game.world.hud.panels.tabs.route.visible, "layout lost on scene change")
 	game.world._show_status("Победа")
 	game.world._regenerate()
 	check(not game.world.hud._status_panel.visible, "status left after restart")
@@ -83,3 +86,70 @@ func _run() -> void:
 	await process_frame
 	print("[UI] failures=", failures)
 	quit(1 if failures else 0)
+
+func _click(point: Vector2) -> void:
+	for down in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.position = point
+		click.pressed = down
+		root.push_input(click, true)
+
+func _tab() -> void:
+	for down in [true, false]:
+		var key := InputEventKey.new()
+		key.keycode = KEY_TAB
+		key.physical_keycode = KEY_TAB
+		key.pressed = down
+		root.push_input(key, true)
+
+func _panels(world) -> void:
+	var dock = world.hud.panels
+	var controls = world.input_controller
+	var normal: Rect2 = controls.play_area
+	check(dock.bodies.size() == 6, "missing side panel")
+	world.camera.global_position = Vector2(1400, 1100)
+	world.camera.force_update_scroll()
+	await process_frame
+	for id in dock.bodies:
+		var body: Control = dock.bodies[id]
+		var point := body.get_global_rect().get_center()
+		if point.y >= 626:
+			point.y = 601
+		check(not controls.accepts_map_point(point), "input through " + id)
+		var header: Button = body.get_node("Collapse")
+		_click(header.get_global_rect().get_center())
+		await process_frame
+		check(not body.visible and dock.tabs[id].visible, "collapse " + id)
+		check(controls.accepts_map_point(point), "blocked after collapse " + id)
+		var tab: Control = dock.tabs[id]
+		check(not controls.accepts_map_point(tab.get_global_rect().get_center()), "input through tab")
+		_click(tab.get_global_rect().get_center())
+		await process_frame
+		check(body.visible and not tab.visible, "expand " + id)
+	dock.toggle("goals")
+	_tab()
+	await process_frame
+	check(dock.overview and controls.play_area.size.x > 1200, "Tab did not expand map")
+	world._show_note("Событие в обзоре")
+	_tab()
+	await process_frame
+	check(not dock.overview and dock.folded == ["goals"], "Tab changed preferences")
+	check(world.hud._event_labels.back().text == "Событие в обзоре", "hidden events lost")
+	dock.toggle("goals")
+	check(controls.play_area == normal, "camera bounds not restored")
+	world.camera.zoom = Vector2.ONE
+	world._center_camera_on_king()
+	world.camera.force_update_scroll()
+	for id in dock.bodies:
+		dock.toggle(id)
+		check(controls.play_area.size.x > normal.size.x, "viewport did not grow for " + id)
+		check(controls.accepts_map_point(world.get_canvas_transform() * world.king.global_position), "hidden king after folding " + id)
+		dock.toggle(id)
+		check(controls.accepts_map_point(world.get_canvas_transform() * world.king.global_position), "hidden king after restoring " + id)
+	dock.toggle_all()
+	dock.toggle("map")
+	check(dock.folded.size() == 5 and dock.bodies.map.visible, "restore one panel from overview")
+	dock.toggle("map")
+	dock.toggle_all()
+	check(dock.folded.is_empty() and not dock.overview, "restore manually folded panels")

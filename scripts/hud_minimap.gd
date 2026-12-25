@@ -124,7 +124,7 @@ func _draw() -> void:
 			draw_circle(gp, 2.6, Color(0.10, 0.08, 0.04, 0.8))
 			draw_circle(gp, 1.8, Color(0.55, 0.81, 0.34))
 	if main.camera != null:
-		var area: Rect2 = main.input_controller.PLAY_AREA
+		var area: Rect2 = main.input_controller.play_area
 		var transform_to_world: Transform2D = main.get_canvas_transform().affine_inverse()
 		var corner := _to_mini(transform_to_world * area.position, m)
 		var opposite := _to_mini(transform_to_world * area.end, m)
