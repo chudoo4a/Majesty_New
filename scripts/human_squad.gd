@@ -6,6 +6,7 @@ extends Node2D
 class_name HumanSquad
 
 const SoldierScript = preload("res://scripts/human_soldier.gd")
+const NavigationScript = preload("res://scripts/navigation.gd")
 
 enum SquadState { SEARCHING, CAMPING, WITHDRAWING, FINISHED }
 
@@ -191,7 +192,7 @@ func _set_goal(pos: Vector2) -> void:
 		var p: PackedVector2Array = map.get_path_world(global_position, pos)
 		if not p.is_empty():
 			path = p
-			path_i = 1 if global_position.distance_to(p[0]) < 6.0 else 0
+			path_i = NavigationScript.start_index(path, global_position, 6.0)
 
 func _tick_move(delta: float) -> bool:
 	if global_position.distance_to(current_goal) <= ARRIVE_DIST:
@@ -207,18 +208,9 @@ func _tick_move(delta: float) -> bool:
 			return false
 		return false
 	var step: float = SQUAD_SPEED * delta
-	while step > 0.0 and path_i < path.size():
-		var next: Vector2 = path[path_i]
-		var d: float = global_position.distance_to(next)
-		if d <= step:
-			global_position = next
-			step -= d
-			path_i += 1
-		else:
-			if d > 0.001:
-				global_position += (next - global_position).normalized() * step
-			step = 0.0
-			break
+	var res: Dictionary = NavigationScript.step_along_path(path, path_i, global_position, step, true)
+	global_position = res.position
+	path_i = int(res.path_index)
 	return global_position.distance_to(current_goal) <= ARRIVE_DIST
 
 func _track_king_goal() -> void:

@@ -18,6 +18,9 @@ const PoiMarker = preload("res://scripts/poi_marker.gd")
 const HumanSquadScript = preload("res://scripts/human_squad.gd")
 const PunitiveMarkerScript = preload("res://scripts/punitive_marker.gd")
 const RunMetrics = preload("res://scripts/run_metrics.gd")
+const GameEconomyScript = preload("res://scripts/game_economy.gd")
+const TelemetryLogScript = preload("res://scripts/telemetry_log.gd")
+const CampaignScript = preload("res://scripts/campaign.gd")
 
 @export var map_width: int = 112
 @export var map_height: int = 84
@@ -98,7 +101,13 @@ var campaign_leaders: Array[Dictionary] = []
 var revive_panel: PanelContainer = null
 var revive_list: VBoxContainer = null
 var revive_open: bool = false
-var gold: int = START_GOLD
+# Архитектурный модуль экономики: main.gold — совместимое свойство-делегат.
+var economy: GameEconomy = GameEconomyScript.new(START_GOLD)
+var gold: int:
+	get:
+		return economy.gold
+	set(value):
+		economy.reset(value)
 var _stim_id_seq: int = 1
 # World pressure (gradual difficulty, no hard timer)
 var world_pressure_level: int = 0
@@ -274,21 +283,25 @@ var sim_stats := {
 }
 
 # Decision/event log for AI debugging (capped)
-var decision_log: Array = []
+# Архитектурный модуль телеметрии: свойства ниже совместимы с прежними полями.
 const DECISION_LOG_MAX := 2000
-var total_decisions_recorded: int = 0
-var total_world_events_recorded: int = 0
+const WORLD_EVENT_LOG_MAX := 1000
+var telemetry_log: TelemetryLog = TelemetryLogScript.new(DECISION_LOG_MAX, WORLD_EVENT_LOG_MAX)
+var decision_log: Array:
+	get:
+		return telemetry_log.decisions
+var world_event_log: Array:
+	get:
+		return telemetry_log.events
+var total_decisions_recorded: int:
+	get:
+		return telemetry_log.decisions_total
+var total_world_events_recorded: int:
+	get:
+		return telemetry_log.events_total
 
 func record_decision(d: Dictionary) -> void:
-	d["t"] = _world_time
-	decision_log.append(d)
-	total_decisions_recorded += 1
-	# Обрезаем пачкой, а не копируем массив на каждую запись (важно для часового прогона).
-	if decision_log.size() > DECISION_LOG_MAX + 200:
-		decision_log = decision_log.slice(decision_log.size() - DECISION_LOG_MAX, decision_log.size())
-
-var world_event_log: Array = []
-const WORLD_EVENT_LOG_MAX := 1000
+	telemetry_log.add_decision(d, _world_time)
 
 # --- Запись ручных (живых) игровых прогонов ---------------------------------
 # Ручная игра автоматически сохраняется в tools/sim_dashboard/data/live_runs/ и
@@ -311,10 +324,7 @@ var _live_finalized: bool = false
 var _live_reason: String = ""
 
 func record_world_event(event: String, meta: Dictionary = {}) -> void:
-	world_event_log.append({"t": _world_time, "event": event, "meta": meta})
-	total_world_events_recorded += 1
-	if world_event_log.size() > WORLD_EVENT_LOG_MAX + 200:
-		world_event_log = world_event_log.slice(world_event_log.size() - WORLD_EVENT_LOG_MAX, world_event_log.size())
+	telemetry_log.add_world_event(event, meta, _world_time)
 
 func _init_live_session() -> void:
 	_live_elapsed = 0.0
@@ -411,12 +421,12 @@ func _build_live_payload(is_final: bool, reason: String) -> Dictionary:
 		"saved_at": Time.get_datetime_string_from_system(true),
 		"map_width": int(map.map_width) if map_ok else 0,
 		"map_height": int(map.map_height) if map_ok else 0,
-		"decisions_total": total_decisions_recorded,
-		"decisions_exported": decision_log.size(),
-		"decisions_truncated": total_decisions_recorded > decision_log.size(),
-		"world_events_total": total_world_events_recorded,
-		"world_events_exported": world_event_log.size(),
-		"world_events_truncated": total_world_events_recorded > world_event_log.size(),
+		"decisions_total": telemetry_log.decisions_total,
+		"decisions_exported": telemetry_log.decisions_exported(),
+		"decisions_truncated": telemetry_log.decisions_truncated(),
+		"world_events_total": telemetry_log.events_total,
+		"world_events_exported": telemetry_log.world_events_exported(),
+		"world_events_truncated": telemetry_log.world_events_truncated(),
 	}
 	if has_method("get_ai_config"):
 		config["world"] = get_ai_config()
@@ -465,7 +475,7 @@ func _write_live_run(is_final: bool, reason: String) -> bool:
 		if FileAccess.file_exists(partial_path):
 			DirAccess.remove_absolute(partial_path)
 		print("[LIVE] saved manual run %s (%s, %.1fs, seed %d)" % [_live_session_id, reason, _live_elapsed, int(map.map_seed) if (map != null and is_instance_valid(map)) else int(start_seed)])
-		world_event_log.append({"t": _world_time, "event": "live_run_saved", "meta": {"session_id": _live_session_id, "reason": reason, "seconds": snappedf(_live_elapsed, 0.1), "file": path}})
+		record_world_event("live_run_saved", {"session_id": _live_session_id, "reason": reason, "seconds": snappedf(_live_elapsed, 0.1), "file": path})
 	return true
 
 func _finalize_live_run(reason: String) -> void:
@@ -722,32 +732,17 @@ func _spawn_campaign_leaders(start: Vector2) -> void:
 
 
 func _live_leaders_count() -> int:
-	var n: int = 0
-	for g: Variant in get_goblins():
-		if is_instance_valid(g) and ("is_leader" in g) and bool(g.is_leader):
-			n += 1
-	return n
+	return CampaignScript.live_leaders_count(get_goblins())
 
 
 func _capture_campaign_leaders() -> void:
 	# Всегда заменяем список актуальным составом лидеров, в том числе пустым:
 	# снятый лидер (L) не должен возвращаться на следующей карте.
-	var alive_leaders: Array[Dictionary] = []
-	for g: Variant in get_goblins():
-		if not is_instance_valid(g):
-			continue
-		if ("is_leader" in g) and bool(g.is_leader) and g.has_method("make_snapshot"):
-			alive_leaders.append(g.make_snapshot())
-	campaign_leaders = alive_leaders.slice(0, MAX_LEADERS)
+	campaign_leaders = CampaignScript.capture_leader_snapshots(get_goblins(), MAX_LEADERS)
 
 
 func revive_cost_for(snap: Dictionary) -> int:
-	var lvl: int = maxi(1, int(snap.get("level", 1)))
-	var tal_n: int = 0
-	var tal_src: Variant = snap.get("talents", [])
-	if tal_src is Array:
-		tal_n = (tal_src as Array).size()
-	return maxi(1, REVIVE_BASE_COST + (lvl - 1) * REVIVE_LEVEL_COST + tal_n * REVIVE_TALENT_COST)
+	return CampaignScript.revive_cost(snap, REVIVE_BASE_COST, REVIVE_LEVEL_COST, REVIVE_TALENT_COST)
 
 
 func _try_spawn_goblin_paid(type: Goblin.GoblinType, at_pos: Vector2 = Vector2.INF) -> bool:
@@ -755,10 +750,11 @@ func _try_spawn_goblin_paid(type: Goblin.GoblinType, at_pos: Vector2 = Vector2.I
 		_show_note("Отряд заполнен: максимум %d гоблинов" % MAX_GOBLINS)
 		return false
 	var cost: int = int(goblin_spawn_costs.get(type, 0))
-	if gold < cost:
+	if not economy.can_afford(cost):
 		_show_note("Не хватает золота: гоблин стоит %d зол." % cost)
 		return false
-	gold -= cost
+	if not economy.spend(cost):
+		return false
 	var spawn_pos: Vector2 = _mouse_world_snapped() if at_pos == Vector2.INF else _snap_world_pos(at_pos)
 	_spawn_goblin(type, spawn_pos)
 	record_world_event("goblin_hired", {"type": str(type), "cost": cost, "gold": gold})
@@ -1160,7 +1156,7 @@ func _place_village_raid_marker(v: Node) -> void:
 	if _count_active_stimuli(type) >= int(stim_max_active.get(type, 99)):
 		_show_note("Лимит меток грабежа")
 		return
-	if gold < cost:
+	if not economy.can_afford(cost):
 		_show_note("Не хватает золота (%d)" % cost)
 		return
 	if not v.has_loot():
@@ -1187,7 +1183,7 @@ func _place_village_raid_marker(v: Node) -> void:
 	_stim_id_seq += 1
 	add_child(s)
 	stimuli.append(s)
-	gold -= cost
+	economy.spend(cost)
 	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
 	record_noise(v.global_position, 350.0, "village_raid_marker")
 	record_world_event("village_raid_marked", {"stim_id": s.name, "village_id": int(v.village_id), "name": v.display_name_ru, "cost": cost})
@@ -1759,7 +1755,7 @@ func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> void
 		if _count_active_stimuli(type) >= max_active:
 			_show_note("Лимит активных стимулов этого типа")
 			return
-	if gold < cost:
+	if not economy.can_afford(cost):
 		_show_note("Не хватает золота (%d)" % cost)
 		return
 	var snapped := _snap_world_pos(world_pos)
@@ -1794,8 +1790,7 @@ func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> void
 	stimuli.append(s)
 	record_noise(snapped, 350.0, "stimulus")
 	record_world_event("place_stimulus", {"type": str(type), "x": snapped.x, "y": snapped.y, "cost": cost, "id": s.name, "lure": s.is_lure})
-	if cost > 0:
-		gold -= cost
+	economy.spend(cost)
 	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
 	_poke_goblins()
 
@@ -1842,10 +1837,11 @@ func _boost_reward_marker(marker: Node) -> void:
 	if st != int(Stimulus.StimulusType.BOUNTY) and st != int(Stimulus.StimulusType.EXPLORE):
 		return
 	var add_gold := 2
-	if gold < add_gold:
+	if not economy.can_afford(add_gold):
 		_show_note("Не хватает золота для усиления награды (%dg)" % add_gold)
 		return
-	gold -= add_gold
+	if not economy.spend(add_gold):
+		return
 	if "paid_gold" in marker: marker.paid_gold = int(marker.paid_gold) + add_gold
 	if "reward_gold" in marker: marker.reward_gold = int(marker.reward_gold) + add_gold
 	if "reward_exp" in marker: marker.reward_exp = int(marker.reward_exp) + 2
@@ -1873,7 +1869,7 @@ func _cancel_reward_marker(marker: Node) -> void:
 	elif "reward_gold" in marker:
 		refund = int(marker.reward_gold)
 	if refund > 0:
-		gold += refund
+		economy.refund(refund)
 	_log("cancel_reward refund=%d type=%s" % [refund, str(marker.stimulus_type) if "stimulus_type" in marker else "?"])
 	record_world_event("reward_cancelled", {"type": str(marker.stimulus_type) if "stimulus_type" in marker else "?", "refund": refund, "stim_id": str(marker.name)})
 	_show_note("Награда отменена (+%dg в казну)" % refund)
@@ -1896,7 +1892,7 @@ func _place_attack_bounty_at(world_pos: Vector2) -> void:
 	if _count_active_stimuli(type) >= int(stim_max_active.get(type, 99)):
 		_show_note("Лимит наград за атаку")
 		return
-	if gold < cost:
+	if not economy.can_afford(cost):
 		_show_note("Не хватает золота (%d)" % cost)
 		return
 	var lair: Node = _find_lair_near_point(world_pos, 32.0)
@@ -1922,7 +1918,7 @@ func _place_attack_bounty_at(world_pos: Vector2) -> void:
 		_stim_id_seq += 1
 		add_child(ls)
 		stimuli.append(ls)
-		gold -= cost
+		economy.spend(cost)
 		stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
 		record_noise(lair.global_position, 350.0, "stimulus")
 		record_world_event("bounty_placed_lair", {"stim_id": ls.name, "lair_id": int(lair.lair_id), "name": str(lair.lair_name_ru), "gold": cost, "exp": ls.reward_exp})
@@ -1956,7 +1952,7 @@ func _place_attack_bounty_at(world_pos: Vector2) -> void:
 	stimuli.append(s)
 	record_noise(s.global_position, 350.0, "stimulus")
 	record_world_event("bounty_placed", {"stim_id": s.name, "enemy": str(enemy.name), "enemy_id": str(enemy.get_instance_id()), "x": s.global_position.x, "y": s.global_position.y, "gold": cost})
-	gold -= cost
+	economy.spend(cost)
 	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
 	_poke_goblins()
 	_show_note("Награда за врага назначена (%dg)" % cost)
@@ -1975,7 +1971,7 @@ func _place_explore_reward_at(world_pos: Vector2) -> void:
 	if _count_active_stimuli(type) >= int(stim_max_active.get(type, 99)):
 		_show_note("Лимит флагов разведки")
 		return
-	if gold < cost:
+	if not economy.can_afford(cost):
 		_show_note("Не хватает золота (%d)" % cost)
 		return
 	var snapped := _snap_world_pos(world_pos)
@@ -1993,7 +1989,7 @@ func _place_explore_reward_at(world_pos: Vector2) -> void:
 	stimuli.append(s)
 	record_noise(snapped, 350.0, "stimulus")
 	record_world_event("explore_placed", {"stim_id": s.name, "x": snapped.x, "y": snapped.y, "cost": cost, "reward_gold": s.reward_gold, "reward_exp": s.reward_exp})
-	gold -= cost
+	economy.spend(cost)
 	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
 	_poke_goblins()
 	_show_note("Флаг разведки поставлен (%dg)" % cost)
@@ -2023,7 +2019,7 @@ func _regenerate() -> void:
 		var sp := status_label.get_parent().get_parent() as CanvasItem
 		if sp: sp.visible = false
 	hud_note = ""; hud_note_timer = 0.0
-	gold = START_GOLD
+	economy.reset(START_GOLD)
 	owned_king_upgrades.clear()
 	upgrades_open = false
 	if upgrades_panel != null:
@@ -2031,10 +2027,7 @@ func _regenerate() -> void:
 	_refresh_upgrades_ui()
 	_refresh_revive_ui()
 	_init_stim_cooldowns()
-	decision_log.clear()
-	world_event_log.clear()
-	total_decisions_recorded = 0
-	total_world_events_recorded = 0
+	telemetry_log.reset()
 	for k in sim_stats.keys():
 		sim_stats[k] = 0
 	world_pressure_level = 0
@@ -2427,7 +2420,7 @@ func _spawn_pressure_wave() -> void:
 	record_world_event("pressure_wave_spawned", {"level": world_pressure_level, "count": spawned_meta.size(), "biomes": biome_counts, "spawned": spawned_meta})
 	# small economy drip so player can respond
 	if world_pressure_level % 2 == 0:
-		gold += 2
+		economy.earn(2)
 
 func _find_pressure_spawn_pos() -> Vector2:
 	if king == null or not is_instance_valid(king) or map == null:
@@ -2584,7 +2577,7 @@ func add_gold(amount: int) -> void:
 	var final_amount: int = amount
 	if has_king_upgrade("royal_coin_purse"):
 		final_amount = int(ceil(float(amount) * 1.2))
-	gold += final_amount
+	economy.earn(final_amount)
 
 func on_goblin_died(g: Node, attacker: Node = null) -> void:
 	sim_stats["goblin_died"] = int(sim_stats.get("goblin_died",0)) + 1
@@ -2841,13 +2834,12 @@ func _refresh_revive_ui() -> void:
 		var tal_src: Variant = snap.get("talents", [])
 		var tal_n: int = (tal_src as Array).size() if tal_src is Array else 0
 		var cost: int = revive_cost_for(snap)
-		var is_fallen_leader: bool = bool(snap.get("is_leader", false))
+		var leader_status: String = CampaignScript.revive_leader_status(snap, live_leaders, MAX_LEADERS)
 		var leader_tag: String = ""
-		if is_fallen_leader:
-			if live_leaders >= MAX_LEADERS:
-				leader_tag = " ★лидер (оживёт без статуса: лимит лидеров %d/%d)" % [live_leaders, MAX_LEADERS]
-			else:
-				leader_tag = " ★лидер"
+		if leader_status == CampaignScript.LEADER_DEMOTED:
+			leader_tag = " ★лидер (оживёт без статуса: лимит лидеров %d/%d)" % [live_leaders, MAX_LEADERS]
+		elif leader_status == CampaignScript.LEADER_ACTIVE:
+			leader_tag = " ★лидер"
 		var label := Label.new()
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2883,19 +2875,20 @@ func revive_goblin(index: int) -> bool:
 		return false
 	var snap: Dictionary = fallen_goblins[index]
 	var cost: int = revive_cost_for(snap)
-	if gold < cost:
+	if not economy.can_afford(cost):
 		_show_note("Не хватает золота на оживление: нужно %dg" % cost)
 		return false
-	gold -= cost
+	if not economy.spend(cost):
+		return false
 	fallen_goblins.remove_at(index)
 	var pos: Vector2 = _snap_world_pos(king.global_position + Vector2(randf_range(-34, 34), randf_range(-34, 34))) if king != null and is_instance_valid(king) else Vector2.ZERO
 	# Правило лимита: павший лидер не резервирует место. Если живых лидеров уже MAX_LEADERS,
 	# персонаж возрождается обычным гоблином (игрок видит это в тексте кнопки/строки лазарета).
 	var live_leaders: int = _live_leaders_count()
-	var demoted: bool = bool(snap.get("is_leader", false)) and live_leaders >= MAX_LEADERS
+	var demoted: bool = CampaignScript.revive_leader_status(snap, live_leaders, MAX_LEADERS) == CampaignScript.LEADER_DEMOTED
 	var g: Goblin = _spawn_goblin_from_snapshot(snap, pos)
 	if g == null:
-		gold += cost
+		economy.refund(cost)
 		fallen_goblins.insert(index, snap)
 		return false
 	if demoted:
@@ -2946,7 +2939,7 @@ func _can_buy_king_upgrade(id: String) -> bool:
 		return false
 	if not _prereqs_ok(id):
 		return false
-	return gold >= int(king_upgrades[id]["cost"])
+	return economy.can_afford(int(king_upgrades[id]["cost"]))
 
 func _buy_king_upgrade(id: String) -> void:
 	if phase != GamePhase.PLAYING:
@@ -2954,7 +2947,8 @@ func _buy_king_upgrade(id: String) -> void:
 	if not _can_buy_king_upgrade(id):
 		return
 	var up: Dictionary = king_upgrades[id]
-	gold -= int(up["cost"])
+	if not economy.spend(int(up["cost"])):
+		return
 	owned_king_upgrades[id] = true
 	_apply_king_upgrade(id)
 	record_world_event("buy_upgrade", {"id": id, "gold_left": gold})

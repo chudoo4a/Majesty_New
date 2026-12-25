@@ -162,6 +162,7 @@ func _init() -> void:
 	_test_hostile_villages_p0()
 	_test_punitive_squad_p1()
 	_test_nav_lifecycle_review_fixes()
+	_test_architecture_modules()
 	_test_lair_defense_and_damage()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
@@ -2319,6 +2320,101 @@ func _test_nav_lifecycle_review_fixes() -> void:
 	nav_map.free()
 
 
+func _test_architecture_modules() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var MainScript = load("res://scripts/main.gd")
+	var Economy = load("res://scripts/game_economy.gd")
+	var Telemetry = load("res://scripts/telemetry_log.gd")
+	var CampaignRules = load("res://scripts/campaign.gd")
+	var Nav = load("res://scripts/navigation.gd")
+
+	# --- GameEconomy: казна и запрет отрицательного баланса ---
+	var eco = Economy.new(30)
+	_assert(eco.gold == 30, "economy: initializes with start gold")
+	_assert(eco.can_afford(30) == true and eco.can_afford(31) == false, "economy: affordability check")
+	_assert(eco.spend(31) == false and eco.gold == 30, "economy: failed spend leaves balance untouched")
+	_assert(eco.spend(12) == true and eco.gold == 18, "economy: successful spend deducts gold")
+	_assert(eco.earn(7) == 7 and eco.gold == 25, "economy: earn adds gold")
+	_assert(eco.earn(-5) == 0 and eco.gold == 25, "economy: negative earn ignored")
+	_assert(eco.refund(5) == 5 and eco.gold == 30, "economy: refund returns paid gold")
+	eco.reset(0)
+	_assert(eco.gold == 0 and eco.spend(1) == false, "economy: reset to zero and blocks spending")
+	var m_eco = MainScript.new()
+	_assert(m_eco.gold == 30 and m_eco.economy.gold == 30, "economy: main gold delegates to GameEconomy")
+	m_eco.gold = 45
+	_assert(m_eco.economy.gold == 45, "economy: main gold setter updates GameEconomy")
+	_assert(m_eco.economy.spend(10) == true and m_eco.gold == 35, "economy: main gold getter reads GameEconomy")
+	m_eco.add_gold(4)
+	_assert(m_eco.gold == 39, "economy: add_gold routes through GameEconomy")
+	m_eco.gold = -10
+	_assert(m_eco.gold == 0, "economy: main gold never negative")
+	m_eco.free()
+
+	# --- TelemetryLog: лимиты, обрезка и счётчики ---
+	var tl = Telemetry.new(2, 2)
+	tl.add_decision({"action": "a"}, 1.0)
+	tl.add_decision({"action": "b"}, 2.0)
+	_assert(tl.decisions_total == 2 and tl.decisions.size() == 2 and tl.decisions[0]["t"] == 1.0, "telemetry: stores decisions with time")
+	_assert(tl.decisions_truncated() == false, "telemetry: not truncated within batch margin")
+	for i in range(203):
+		tl.add_decision({"action": "x%d" % i}, float(i))
+	_assert(tl.decisions_total == 205 and tl.decisions_truncated() == true, "telemetry: trims decisions but counts total")
+	_assert(tl.decisions.size() <= 2 + Telemetry.TRIM_MARGIN, "telemetry: decision buffer bounded by max + trim margin")
+	var counts: Dictionary = tl.export_counts()
+	_assert(int(counts.get("decisions_exported", -1)) == tl.decisions.size(), "telemetry: export counts match buffer size")
+	tl.add_world_event("evt", {"k": 1}, 12.5)
+	_assert(tl.events_total == 1 and str(tl.events[0]["event"]) == "evt" and float(tl.events[0]["t"]) == 12.5, "telemetry: stores world events with time")
+	tl.reset()
+	_assert(tl.decisions.is_empty() and tl.events.is_empty() and tl.decisions_total == 0 and tl.events_total == 0, "telemetry: reset clears logs and counters")
+	var m_tel = MainScript.new()
+	m_tel._world_time = 7.5
+	m_tel.record_world_event("test_event", {"x": 1})
+	m_tel.record_decision({"action": "wander", "reason": "idle"})
+	_assert(m_tel.world_event_log.size() == 1 and float(m_tel.world_event_log[0]["t"]) == 7.5, "telemetry: main world_event_log delegates to TelemetryLog")
+	_assert(m_tel.decision_log.size() == 1 and m_tel.total_decisions_recorded == 1, "telemetry: main decision_log and counters delegate")
+	m_tel.telemetry_log.reset()
+	_assert(m_tel.world_event_log.is_empty() and m_tel.total_world_events_recorded == 0, "telemetry: main reset clears delegated logs")
+	m_tel.free()
+
+	# --- Campaign: цена оживления, лидеры и лимит ---
+	_assert(CampaignRules.revive_cost({"level": 1, "talents": []}, 8, 6, 8) == 8, "campaign: revive cost base")
+	_assert(CampaignRules.revive_cost({"level": 3, "talents": ["a", "b"]}, 8, 6, 8) == 8 + 12 + 16, "campaign: revive cost grows with level and talents")
+	_assert(CampaignRules.revive_cost({"level": 0, "talents": []}, 8, 6, 8) == 8, "campaign: revive cost clamps level to 1")
+	var c1 = G.new(); c1.alive = true; c1.goblin_type = G.GoblinType.WARRIOR; c1._apply_type_base_stats(); c1._recalc_stats(); c1.goblin_name = "К1"; c1.is_leader = true
+	var c2 = G.new(); c2.alive = true; c2.goblin_type = G.GoblinType.ARCHER; c2._apply_type_base_stats(); c2._recalc_stats(); c2.goblin_name = "К2"; c2.is_leader = true
+	var c3 = G.new(); c3.alive = true; c3.goblin_type = G.GoblinType.PEON; c3._apply_type_base_stats(); c3._recalc_stats(); c3.goblin_name = "К3"
+	var caps: Array[Dictionary] = CampaignRules.capture_leader_snapshots([c1, c2, c3], 2)
+	_assert(caps.size() == 2 and str(caps[0].get("name", "")) == "К1" and str(caps[1].get("name", "")) == "К2", "campaign: captures only leaders")
+	var cap1: Array[Dictionary] = CampaignRules.capture_leader_snapshots([c1, c2, c3], 1)
+	_assert(cap1.size() == 1, "campaign: capture respects max leaders")
+	var cap0: Array[Dictionary] = CampaignRules.capture_leader_snapshots([c3], 2)
+	_assert(cap0.is_empty(), "campaign: capture returns empty when no leaders")
+	_assert(CampaignRules.live_leaders_count([c1, c2, c3]) == 2, "campaign: live leaders count")
+	_assert(CampaignRules.revive_leader_status({"is_leader": false}, 0, 2) == CampaignRules.LEADER_NONE, "campaign: non-leader revive status")
+	_assert(CampaignRules.revive_leader_status({"is_leader": true}, 1, 2) == CampaignRules.LEADER_ACTIVE, "campaign: leader restored with free slot")
+	_assert(CampaignRules.revive_leader_status({"is_leader": true}, 2, 2) == CampaignRules.LEADER_DEMOTED, "campaign: leader demoted at cap")
+	c1.free(); c2.free(); c3.free()
+
+	# --- Navigation: общий шаг по пути ---
+	var path_n: PackedVector2Array = PackedVector2Array([Vector2(10, 0), Vector2(20, 0)])
+	_assert(Nav.start_index(PackedVector2Array(), Vector2.ZERO, 4.0) == 0, "navigation: empty path start index")
+	_assert(Nav.start_index(path_n, Vector2(9, 0), 4.0) == 1, "navigation: skips first point when already near")
+	_assert(Nav.start_index(path_n, Vector2(0, 0), 4.0) == 0, "navigation: starts at first point when far")
+	var single5: Dictionary = Nav.step_along_path(path_n, 0, Vector2.ZERO, 5.0, false)
+	_assert((single5.position as Vector2).is_equal_approx(Vector2(5, 0)) and int(single5.path_index) == 0, "navigation: partial single step moves along segment")
+	var single15: Dictionary = Nav.step_along_path(path_n, 0, Vector2.ZERO, 15.0, false)
+	_assert((single15.position as Vector2).is_equal_approx(Vector2(10, 0)) and int(single15.path_index) == 1, "navigation: single step stops at waypoint")
+	var multi15: Dictionary = Nav.step_along_path(path_n, 0, Vector2.ZERO, 15.0, true)
+	_assert((multi15.position as Vector2).is_equal_approx(Vector2(15, 0)) and int(multi15.path_index) == 1, "navigation: multi step spends remaining budget on next segment")
+	var multi99: Dictionary = Nav.step_along_path(path_n, 0, Vector2.ZERO, 99.0, true)
+	_assert((multi99.position as Vector2).is_equal_approx(Vector2(20, 0)) and int(multi99.path_index) == 2 and Nav.is_finished(path_n, int(multi99.path_index)), "navigation: multi step finishes path")
+	_assert(Nav.arrived(path_n, 2, Vector2(20, 0), Vector2(20, 0), 6.0) == true, "navigation: arrived when path finished")
+	_assert(Nav.arrived(path_n, 1, Vector2(19, 0), Vector2(20, 0), 6.0) == true, "navigation: arrived within distance")
+	_assert(Nav.arrived(path_n, 1, Vector2(0, 0), Vector2(20, 0), 6.0) == false, "navigation: not arrived while far")
+	var empty_step: Dictionary = Nav.step_along_path(PackedVector2Array(), 0, Vector2(3, 4), 10.0, true)
+	_assert((empty_step.position as Vector2).is_equal_approx(Vector2(3, 4)) and int(empty_step.path_index) == 0, "navigation: empty path leaves position unchanged")
+
+
 func _test_lair_defense_and_damage() -> void:
 	var L = load("res://scripts/lair.gd")
 	var E = load("res://scripts/enemy.gd")
@@ -2392,7 +2488,7 @@ func _test_sprite_storage_layout() -> void:
 		_assert(ResourceLoader.exists(SpriteStorage.sheet_path(cid)), "storage path matches manifest: " + cid)
 
 func _test_all_scripts_load() -> void:
-	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd"]:
+	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd"]:
 		var sc: Variant = load("res://scripts/" + f)
 		_assert(sc != null, "script loads: " + f)
 

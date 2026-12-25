@@ -6,6 +6,7 @@ extends Node2D
 class_name KingStretcher
 
 const SpriteStorage = preload("res://scripts/sprite_storage.gd")
+const NavigationScript = preload("res://scripts/navigation.gd")
 
 signal arrived
 signal carrier_count_changed(count: int, needed: int)
@@ -295,7 +296,6 @@ func _process(delta: float) -> void:
 
 	var next := path[path_index]
 	var to_next := next - global_position
-	var dist := to_next.length()
 	if to_next.length_squared() > 0.0001:
 		_facing_vec = to_next.normalized()
 	var boost: float = 1.35 if speed_boost_timer > 0.0 else 1.0
@@ -304,11 +304,9 @@ func _process(delta: float) -> void:
 		biome_mult = map.get_carry_mult_at_world(global_position)
 	var move_dist := speed * maxf(carrier_ratio(), 0.2) * boost * biome_mult * delta
 	var before_pos := global_position
-	if dist <= move_dist:
-		global_position = next
-		path_index += 1
-	else:
-		global_position += to_next.normalized() * move_dist
+	var res: Dictionary = NavigationScript.step_along_path(path, path_index, global_position, move_dist, false)
+	global_position = res.position
+	path_index = int(res.path_index)
 	_carry_progress_dist += global_position.distance_to(before_pos)
 	if _carry_progress_dist >= 96.0:
 		_carry_progress_dist = 0.0

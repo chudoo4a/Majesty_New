@@ -3,6 +3,7 @@ extends Node2D
 class_name Goblin
 
 const SpriteStorage = preload("res://scripts/sprite_storage.gd")
+const NavigationScript = preload("res://scripts/navigation.gd")
 
 enum GoblinType { PEON, CARRIER, WARRIOR, GATHERER, ARCHER, DRUMMER }
 enum State { IDLE, WANDER, MOVE_TO_TARGET, CARRYING, GATHERING, GUARDING, ATTACKING, FLEEING, HEALING, LOOTING }
@@ -3175,9 +3176,7 @@ func _recalc_path() -> bool:
 	if map == null:
 		path = PackedVector2Array(); path_index = 0; return false
 	path = map.get_path_world(global_position, target_pos)
-	path_index = 0
-	if path.size() > 0 and global_position.distance_to(path[0]) < 4.0:
-		path_index = 1
+	path_index = NavigationScript.start_index(path, global_position, 4.0)
 	if path.is_empty() and global_position.distance_to(target_pos) > 16.0:
 		_last_failed_pos = target_pos
 		_path_fail_streak += 1
@@ -3235,9 +3234,6 @@ func _try_unstuck_teleport() -> bool:
 func _move_along_path(delta: float) -> void:
 	if path_index >= path.size():
 		return
-	var next: Vector2 = path[path_index]
-	var to_next: Vector2 = next - global_position
-	var dist := to_next.length()
 	var boost: float = 1.25 if speed_boost_timer > 0.0 else 1.0
 	var biome_mult := 1.0
 	if map != null and map.has_method("get_move_mult_at_world"):
@@ -3251,15 +3247,12 @@ func _move_along_path(delta: float) -> void:
 	var shout_m: float = VILLAGER_SHOUT_SPEED_MULT if villager_shout_timer > 0.0 else 1.0
 	var banner_m: float = _royal_banner_mult()
 	var step: float = move_speed * boost * biome_mult * slow_m * flee_m * escort_m * catchup_m * shout_m * banner_m * delta
-	if dist <= step:
-		global_position = next
-		if to_next.length_squared() > 0.0001:
-			_facing_vec = to_next.normalized()
-		path_index += 1
-	else:
-		var move_dir: Vector2 = to_next.normalized()
+	var res: Dictionary = NavigationScript.step_along_path(path, path_index, global_position, step, false)
+	global_position = res.position
+	path_index = int(res.path_index)
+	var move_dir: Vector2 = res.dir
+	if move_dir.length_squared() > 0.0001:
 		_facing_vec = move_dir
-		global_position += move_dir * step
 	_stuck_check_t -= delta
 	if _stuck_check_t <= 0.0:
 		_stuck_check_t = 0.6
@@ -3280,7 +3273,7 @@ func _move_along_path(delta: float) -> void:
 		_stuck_last_pos = global_position
 
 func _arrived_at_target() -> bool:
-	return path_index >= path.size() or global_position.distance_to(target_pos) < 6.0
+	return NavigationScript.arrived(path, path_index, global_position, target_pos, 6.0)
 
 func _find_nearest_stimulus(kind: String) -> Node2D:
 	if world == null or not world.has_method("get_stimuli"):

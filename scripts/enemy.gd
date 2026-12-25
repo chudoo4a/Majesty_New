@@ -3,6 +3,7 @@ extends Node2D
 class_name Enemy
 
 const SpriteStorage = preload("res://scripts/sprite_storage.gd")
+const NavigationScript = preload("res://scripts/navigation.gd")
 
 enum EnemyType { RAT, ARCHER, BRUTE, WILD_BOAR, FOREST_SPIDER, ROAD_RAIDER }
 enum EnemyState { HOME_IDLE, WANDER_HOME, SLEEP, PATROL, GUARD, ALERT, CHASE, RETURN_HOME, ROAM, RETREAT }
@@ -889,9 +890,7 @@ func _move_toward(pos: Vector2, delta: float) -> void:
 	if path.is_empty() or path_index >= path.size() or randf() < 0.02:
 		if map != null:
 			path = map.get_path_world(global_position, pos)
-			path_index = 0
-			if path.size() > 0 and global_position.distance_to(path[0]) < 4.0:
-				path_index = 1
+			path_index = NavigationScript.start_index(path, global_position, 4.0)
 	# Кабан: рывок при погоне
 	if enemy_type == EnemyType.WILD_BOAR and state == EnemyState.CHASE:
 		var old := move_speed
@@ -912,32 +911,24 @@ func _go_to(pos: Vector2) -> void:
 	if map == null:
 		return
 	path = map.get_path_world(global_position, pos)
-	path_index = 0
-	if path.size() > 0 and global_position.distance_to(path[0]) < 4.0:
-		path_index = 1
+	path_index = NavigationScript.start_index(path, global_position, 4.0)
 
 func _move_along_path(delta: float) -> void:
 	if path_index >= path.size():
 		return
-	var next: Vector2 = path[path_index]
-	var to_next: Vector2 = next - global_position
-	var dist: float = to_next.length()
 	var biome_mult := 1.0
 	if map != null and map.has_method("get_move_mult_at_world"):
 		biome_mult = map.get_move_mult_at_world(global_position)
 	var step: float = move_speed * biome_mult * delta
-	if dist <= step:
-		global_position = next
-		if to_next.length_squared() > 0.0001:
-			_facing_vec = to_next.normalized()
-		path_index += 1
-	else:
-		var move_dir: Vector2 = to_next.normalized()
+	var res: Dictionary = NavigationScript.step_along_path(path, path_index, global_position, step, false)
+	global_position = res.position
+	path_index = int(res.path_index)
+	var move_dir: Vector2 = res.dir
+	if move_dir.length_squared() > 0.0001:
 		_facing_vec = move_dir
-		global_position += move_dir * step
 
 func _arrived_path_end() -> bool:
-	return path_index >= path.size()
+	return NavigationScript.is_finished(path, path_index)
 
 func _try_attack() -> void:
 	if _attack_cd > 0.0 or _target == null or not is_instance_valid(_target):
