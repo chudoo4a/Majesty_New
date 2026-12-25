@@ -40,6 +40,7 @@ var path: PackedVector2Array = PackedVector2Array()
 var path_i: int = 0
 var repath_timer: float = 0.0
 var arrived_logged: bool = false
+var _path_unreachable: bool = false
 var hunt_time_left: float = 180.0
 var camp_duration: float = 90.0
 var camp_time_left: float = 0.0
@@ -105,17 +106,24 @@ func _build_units() -> void:
 			banner = u
 
 func _process(delta: float) -> void:
-	if auto_process:
-		tick(delta)
+	if not auto_process:
+		return
+	tick(delta)
+
+func is_combat_active() -> bool:
+	return state == SquadState.SEARCHING or state == SquadState.CAMPING
 
 func tick(delta: float) -> void:
 	if state == SquadState.FINISHED or delta <= 0.0:
+		return
+	# После победы/поражения мир замирает: отряд не двигается, не бьёт и не получает урон.
+	if world != null and world.has_method("is_sim_active") and not bool(world.is_sim_active()):
 		return
 	_cleanup_units()
 	if state == SquadState.WITHDRAWING:
 		withdraw_timeout -= delta
 		var arrived: bool = _tick_move(delta)
-		if arrived or withdraw_timeout <= 0.0:
+		if arrived or _path_unreachable or withdraw_timeout <= 0.0:
 			_finish_and_free()
 			return
 		_tick_units(delta, null)
@@ -131,12 +139,27 @@ func tick(delta: float) -> void:
 			if combat_target == null or combat_target == king:
 				if _tick_move(delta):
 					_reach_current_goal()
+				elif _path_unreachable:
+					_handle_unreachable_goal()
 	elif state == SquadState.CAMPING:
 		camp_time_left -= delta
 		if camp_time_left <= 0.0:
 			_end_expedition("withdrew")
 			return
 	_tick_units(delta, combat_target)
+
+func _handle_unreachable_goal() -> void:
+	# Цель недостижима: не засчитываем прибытие, помечаем сигналом и идём к следующей.
+	_path_unreachable = false
+	if world != null and world.has_method("inc_stat"):
+		world.inc_stat("punitive_stuck_detected")
+	if world != null and world.has_method("record_world_event"):
+		world.record_world_event("punitive_goal_unreachable", {"wave": wave, "x": current_goal.x, "y": current_goal.y, "goal_index": goal_index, "units": _alive_count()})
+	goal_index += 1
+	if goal_index >= goals.size():
+		_enter_camp("goals_unreachable")
+		return
+	_set_goal(goals[goal_index])
 
 func _cleanup_units() -> void:
 	units = units.filter(func(u): return is_instance_valid(u) and bool(u.alive))
@@ -163,6 +186,7 @@ func _set_goal(pos: Vector2) -> void:
 	path = PackedVector2Array()
 	path_i = 0
 	repath_timer = REPATH_INTERVAL
+	_path_unreachable = false
 	if map != null and map.has_method("get_path_world") and global_position.distance_to(pos) > 8.0:
 		var p: PackedVector2Array = map.get_path_world(global_position, pos)
 		if not p.is_empty():
@@ -177,8 +201,10 @@ func _tick_move(delta: float) -> bool:
 		if repath_timer > 0.0:
 			return false
 		_set_goal(current_goal)
-		if path.is_empty():
-			return true
+		if path.is_empty() and global_position.distance_to(current_goal) > ARRIVE_DIST:
+			# Пустой маршрут — это недоступность цели, а не прибытие.
+			_path_unreachable = true
+			return false
 		return false
 	var step: float = SQUAD_SPEED * delta
 	while step > 0.0 and path_i < path.size():

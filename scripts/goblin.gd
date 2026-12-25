@@ -101,6 +101,7 @@ const FLEE_SPEED_MULT := 1.35
 const LOOT_TIME := 3.0
 const LOOT_INTERRUPT_SHOUT_TIME := 1.5
 const LOOT_ABORT_COOLDOWN := 6.0
+const LOOT_REACH_DIST := 64.0
 const RAID_MARKED_RADIUS := 1200.0
 const RAID_MIN_RATIO_MARKED := 0.60
 const RAID_MIN_RATIO_GREEDY := 1.15
@@ -2772,6 +2773,9 @@ func _can_complete_raid_target() -> bool:
 		return false
 	if not _raid_village.has_method("can_loot"):
 		return false
+	var target_pos: Vector2 = _loot_target.get("pos", (_raid_village as Node2D).global_position)
+	if global_position.distance_to(target_pos) > LOOT_REACH_DIST:
+		return false
 	return bool(_raid_village.can_loot(str(_loot_target.get("kind", "")), int(_loot_target.get("index", 0))))
 
 func _start_loot(v: Node, target: Dictionary) -> void:
@@ -2779,12 +2783,21 @@ func _start_loot(v: Node, target: Dictionary) -> void:
 		return
 	_cancel_roam()
 	_clear_intents()
+	var pos: Vector2 = target.get("pos", v.global_position)
+	# Недостижимая деревня/цель: не начинаем рейд, если AStar не построил путь.
+	if not _go_to(pos):
+		_raid_cooldown = maxf(_raid_cooldown, LOOT_ABORT_COOLDOWN)
+		if world != null and world.has_method("record_world_event"):
+			world.record_world_event("village_raid_failed", {"by": goblin_name, "village_id": int(v.village_id) if "village_id" in v else -1, "reason": "unreachable", "x": pos.x, "y": pos.y})
+		_record_decision("loot_abort", "unreachable", 0.0, v, {"kind": str(target.get("kind", "")), "loot_index": int(target.get("index", 0))})
+		_log("RAID unreachable village=%s kind=%s dist=%.0f" % [str(v.village_id) if "village_id" in v else "?", str(target.get("kind", "")), global_position.distance_to(pos)])
+		state = State.WANDER
+		_pick_wander_target(true)
+		return
 	_raid_village = v
 	_loot_target = target.duplicate()
 	_loot_timer = 0.0
 	_loot_shout_timer = 0.0
-	var pos: Vector2 = target.get("pos", v.global_position)
-	_go_to(pos)
 	state = State.MOVE_TO_TARGET
 	set_meta("want_loot", true)
 	_record_decision("raid_village", str(target.get("reason", "village_raid")), 0.0, v, {"kind": str(target.get("kind", "")), "loot_index": int(target.get("index", 0))})
@@ -3097,9 +3110,9 @@ func _detach_from_king() -> void:
 		if world != null and world.has_method("record_world_event"):
 			world.record_world_event("carry_detach", {"by": goblin_name, "by_id": str(get_instance_id()), "motivation": carry_motivation, "hp": hp})
 
-func _go_to(pos: Vector2) -> void:
+func _go_to(pos: Vector2) -> bool:
 	target_pos = pos
-	_recalc_path()
+	return _recalc_path()
 
 func _pick_wander_target(away_from_king: bool = false) -> void:
 	_wander_timer = randf_range(0.5, 1.5)

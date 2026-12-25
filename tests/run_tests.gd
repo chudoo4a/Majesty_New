@@ -21,6 +21,9 @@ class StubWorld extends Node:
 	var last_mode: String = ""
 	var last_min_count: int = 0
 	var king: Node = null
+	var sim_active: bool = true
+	func is_sim_active() -> bool:
+		return sim_active
 	func get_enemies() -> Array:
 		return enemies_list
 	func get_goblins() -> Array:
@@ -73,8 +76,6 @@ class StubWorld extends Node:
 		return pos
 	func notify_punitive_squad_finished(_squad: Node) -> void:
 		pass
-	func is_sim_active() -> bool:
-		return true
 	func get_recent_noise(_pos: Vector2, _max_dist: float = 220.0, _max_age: float = 6.0) -> Vector2:
 		return noise_pos
 	func promote_lair_sally(_lair: Node, min_count: int = 0, mode: String = "promote") -> bool:
@@ -98,6 +99,10 @@ class StubKing extends Node2D:
 class StubSquadMap extends Node:
 	func get_path_world(_from: Vector2, to: Vector2) -> PackedVector2Array:
 		return PackedVector2Array([to])
+
+class StubNoPathSquadMap extends Node:
+	func get_path_world(_from: Vector2, _to: Vector2) -> PackedVector2Array:
+		return PackedVector2Array()
 
 class DummyTarget extends Node2D:
 	var hp: int = 25
@@ -156,6 +161,7 @@ func _init() -> void:
 	_test_balance_p0_p1_round()
 	_test_hostile_villages_p0()
 	_test_punitive_squad_p1()
+	_test_nav_lifecycle_review_fixes()
 	_test_lair_defense_and_damage()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
@@ -2066,6 +2072,251 @@ func _test_punitive_squad_p1() -> void:
 	stub3.free()
 	smap3.free()
 	sk.free()
+
+
+func _test_nav_lifecycle_review_fixes() -> void:
+	var V = load("res://scripts/village.gd")
+	var G = load("res://scripts/goblin.gd")
+	var HS = load("res://scripts/human_squad.gd")
+	var M = load("res://scripts/map_generator.gd")
+	var MainScript = load("res://scripts/main.gd")
+	var KS = load("res://scripts/king_stretcher.gd")
+
+	# --- №4: недоступная деревня не грабится на расстоянии ---
+	var stub4 = StubWorld.new()
+	var v4 = _make_test_village(V, stub4, 11, 2, false)
+	var g4 = G.new()
+	g4.alive = true
+	g4.goblin_type = G.GoblinType.PEON
+	g4._apply_type_base_stats()
+	g4._recalc_stats()
+	g4.world = stub4
+	g4.goblin_name = "Рейдер"
+	g4.global_position = Vector2.ZERO
+	var raid_target: Dictionary = v4.lootable_targets()[0]
+	g4._start_loot(v4, raid_target)
+	_assert(int(g4.state) == int(G.State.WANDER), "raid #4: unreachable path aborts raid to WANDER")
+	_assert(g4._raid_village == null and g4._loot_target.is_empty(), "raid #4: unreachable raid leaves no active loot target")
+	_assert(g4._raid_cooldown >= g4.LOOT_ABORT_COOLDOWN - 0.01, "raid #4: unreachable raid sets cooldown")
+	_assert(int(stub4.stats.get("village_raid_started", 0)) == 0 and v4.barn_loot_left == 3, "raid #4: unreachable raid gives no loot")
+	g4._raid_cooldown = 0.0
+	g4._raid_village = v4
+	g4._loot_target = raid_target.duplicate()
+	_assert(g4._can_complete_raid_target() == false, "raid #4: distant loot target rejected by proximity check")
+	g4.global_position = (raid_target.get("pos", v4.global_position) as Vector2) + Vector2(20, 0)
+	_assert(g4._can_complete_raid_target() == true, "raid #4: nearby loot target accepted")
+	g4.global_position = Vector2.ZERO
+	g4.state = G.State.MOVE_TO_TARGET
+	g4.set_meta("want_loot", true)
+	g4._on_arrived()
+	_assert(int(g4.state) == int(G.State.WANDER) and g4._loot_target.is_empty(), "raid #4: arrival far from building aborts instead of looting")
+	_assert(int(stub4.stats.get("village_raid_started", 0)) == 0 and v4.barn_loot_left == 3, "raid #4: no loot started from afar")
+	g4.free()
+	v4.free()
+	stub4.free()
+
+	# --- №5: выбор входа карателей связан с основной частью карты ---
+	var nav_map = M.new()
+	nav_map.map_width = 36
+	nav_map.map_height = 12
+	nav_map.tile_size = 32
+	nav_map.grid = []
+	for y in range(nav_map.map_height):
+		var row: Array = []
+		for x in range(nav_map.map_width):
+			row.append(1 if x == 20 else 0)
+		nav_map.grid.append(row)
+	nav_map.start_cell = Vector2i(2, 6)
+	nav_map.finish_cell = Vector2i(33, 6)
+	nav_map._build_astar()
+	var m5 = MainScript.new()
+	m5.map = nav_map
+	m5.tile_size = 32
+	var ks5 = KS.new()
+	m5.king = ks5
+	ks5.global_position = Vector2(5 * 32 + 16, 6 * 32 + 16)
+	var entry: Dictionary = m5._pick_punitive_entry(Vector2(30 * 32 + 16, 6 * 32 + 16))
+	_assert(not entry.is_empty(), "punitive #5: entry point selected")
+	var entry_pos: Vector2 = entry.get("pos", Vector2.ZERO)
+	_assert(nav_map.world_to_grid(entry_pos).x < 20, "punitive #5: entry stays in king-connected component")
+	_assert(not nav_map.get_path_world(entry_pos, ks5.global_position).is_empty(), "punitive #5: chosen entry has path to king")
+	# Путь к цели пуст — это недоступность, а не прибытие.
+	var stub5 = StubWorld.new()
+	var np_map = StubNoPathSquadMap.new()
+	var sk5 = StubKing.new()
+	sk5.global_position = Vector2(2200, 1000)
+	var sq5 = HS.new()
+	sq5.auto_process = false
+	sq5.setup(stub5, np_map, sk5, 1, [Vector2(2500, 1000)], Vector2(1000, 1000))
+	for _i in range(12):
+		sq5.tick(0.1)
+	_assert(int(stub5.stats.get("punitive_squad_arrived", 0)) == 0, "punitive #5: empty path is not counted as arrival")
+	_assert(int(stub5.stats.get("punitive_stuck_detected", 0)) >= 1, "punitive #5: unreachable goal raises stuck signal")
+	_assert(sq5.global_position.distance_to(Vector2(2500, 1000)) > 100.0, "punitive #5: squad does not teleport/arrive at unreachable goal")
+	_assert(int(sq5.state) == 1, "punitive #5: unreachable goals lead to camp, not arrival")
+	# Отход по недостижимому маршруту не зависает.
+	var stub5b = StubWorld.new()
+	var sq5b = HS.new()
+	sq5b.auto_process = false
+	sq5b.setup(stub5b, np_map, sk5, 1, [Vector2(2500, 1000)], Vector2(1000, 1000))
+	sq5b.state = 2
+	sq5b.withdraw_timeout = 100.0
+	sq5b._set_goal(Vector2(2500, 1000))
+	for _i in range(12):
+		sq5b.tick(0.1)
+	_assert(int(sq5b.state) == 3, "punitive #5: unreachable withdrawal finishes instead of hanging")
+	sq5b.free()
+	sq5.free()
+	np_map.free()
+	stub5.free()
+	stub5b.free()
+	sk5.free()
+
+	# --- №6: после завершения партии каратели не воюют ---
+	var stub6 = StubWorld.new()
+	var smap6 = StubSquadMap.new()
+	var sk6 = StubKing.new()
+	sk6.global_position = Vector2(1040, 1000)
+	var sq6 = HS.new()
+	sq6.auto_process = false
+	sq6.setup(stub6, smap6, sk6, 1, [Vector2(3000, 1000)], Vector2(1000, 1000))
+	var gt6 = DummyTarget.new()
+	gt6.global_position = Vector2(1080, 1000)
+	stub6.goblins_list = [gt6]
+	for _i in range(5):
+		sq6.tick(0.1)
+	_assert(sq6.combat_target == gt6 or sq6.combat_target == sk6, "punitive #6: squad acquires combat target while game is active")
+	_assert(gt6.hp < 25 or sk6.hp < 100, "punitive #6: squad deals damage while game is active")
+	stub6.sim_active = false
+	var sk_hp6: int = sk6.hp
+	var gob_hp6: int = gt6.hp
+	var sq_pos6: Vector2 = sq6.global_position
+	var sq_state6: int = int(sq6.state)
+	for _i in range(20):
+		sq6.tick(0.1)
+	_assert(sk6.hp == sk_hp6 and gt6.hp == gob_hp6, "punitive #6: no damage after game ends")
+	_assert(sq6.global_position == sq_pos6 and int(sq6.state) == sq_state6, "punitive #6: squad does not move or change state after game ends")
+	var m6 = MainScript.new()
+	_assert(m6.is_sim_active() == true, "lifecycle #6: active in PLAYING")
+	m6.phase = MainScript.GamePhase.WON
+	_assert(m6.is_sim_active() == false, "lifecycle #6: inactive in WON")
+	m6.phase = MainScript.GamePhase.LOST
+	_assert(m6.is_sim_active() == false, "lifecycle #6: inactive in LOST")
+	m6.free()
+	gt6.free()
+	sq6.free()
+	sk6.free()
+	smap6.free()
+	stub6.free()
+
+	# --- №8: снятый лидер не возвращается; две смены карты ---
+	var m8 = MainScript.new()
+	m8.map = nav_map
+	m8.tile_size = 32
+	var l1 = G.new(); l1.alive = true; l1.goblin_type = G.GoblinType.WARRIOR; l1._apply_type_base_stats(); l1._recalc_stats(); l1.goblin_name = "Лидер-1"
+	var l2 = G.new(); l2.alive = true; l2.goblin_type = G.GoblinType.ARCHER; l2._apply_type_base_stats(); l2._recalc_stats(); l2.goblin_name = "Лидер-2"
+	m8.goblins = [l1, l2]
+	m8.selected_goblin = l1; m8._toggle_selected_leader()
+	m8.selected_goblin = l2; m8._toggle_selected_leader()
+	m8._capture_campaign_leaders()
+	_assert(m8.campaign_leaders.size() == 2, "leaders #8: both leaders captured for next map")
+	# Смена карты 1→2: переносим одного, затем снимаем лидерство.
+	m8.selected_goblin = l1; m8._toggle_selected_leader()
+	m8._capture_campaign_leaders()
+	_assert(m8.campaign_leaders.size() == 1 and str(m8.campaign_leaders[0].get("name", "")) == "Лидер-2", "leaders #8: removed leader dropped from campaign list")
+	m8.goblins = []
+	m8._spawn_campaign_leaders(Vector2.ZERO)
+	_assert(m8.get_goblins().size() == 1 and str(m8.get_goblins()[0].goblin_name) == "Лидер-2", "leaders #8: only remaining leader spawns on next map")
+	# Смена карты 2→3: снимаем последнего лидера — следующий уровень пуст.
+	var carried2: Variant = m8.get_goblins()[0]
+	m8.selected_goblin = carried2
+	m8._toggle_selected_leader()
+	m8._capture_campaign_leaders()
+	_assert(m8.campaign_leaders.is_empty(), "leaders #8: removing last leader clears campaign list")
+	m8.goblins = []
+	m8._spawn_campaign_leaders(Vector2.ZERO)
+	_assert(m8.get_goblins().is_empty(), "leaders #8: removed last leader is not restored on next map")
+	m8.free()
+
+	# --- №9: оживление не превышает лимит лидеров ---
+	var m9 = MainScript.new()
+	var a9 = G.new(); a9.alive = true; a9.goblin_type = G.GoblinType.WARRIOR; a9._apply_type_base_stats(); a9._recalc_stats(); a9.goblin_name = "Живой лидер A"; a9.is_leader = true
+	var b9 = G.new(); b9.alive = true; b9.goblin_type = G.GoblinType.ARCHER; b9._apply_type_base_stats(); b9._recalc_stats(); b9.goblin_name = "Живой лидер B"; b9.is_leader = true
+	m9.goblins = [a9, b9]
+	var f9 = G.new(); f9.alive = true; f9.goblin_type = G.GoblinType.DRUMMER; f9._apply_type_base_stats(); f9._recalc_stats(); f9.goblin_name = "Павший лидер"; f9.is_leader = true
+	var fsnap: Dictionary = f9.make_snapshot()
+	f9.free()
+	var fallen9: Array[Dictionary] = [fsnap]
+	m9.fallen_goblins = fallen9
+	m9.gold = 500
+	_assert(m9.revive_goblin(0) == true, "leaders #9: fallen leader can be revived even when leader cap is full")
+	var revived9: Variant = null
+	for gg: Variant in m9.get_goblins():
+		if str(gg.goblin_name) == "Павший лидер":
+			revived9 = gg
+	_assert(revived9 != null and not bool(revived9.is_leader), "leaders #9: revived leader demoted when cap is full")
+	_assert(m9._live_leaders_count() == 2, "leaders #9: live leader count never exceeds MAX_LEADERS")
+	var demoted_ev: bool = false
+	for ev: Variant in m9.world_event_log:
+		var ev_d: Dictionary = ev
+		if str(ev_d.get("event", "")) == "goblin_revived":
+			var meta: Dictionary = ev_d.get("meta", {})
+			if bool(meta.get("leader_demoted", false)):
+				demoted_ev = true
+	_assert(demoted_ev, "leaders #9: revive event reports leader demotion")
+	# Если место свободно — статус лидера возвращается.
+	var m9b = MainScript.new()
+	var c9 = G.new(); c9.alive = true; c9.goblin_type = G.GoblinType.WARRIOR; c9._apply_type_base_stats(); c9._recalc_stats(); c9.goblin_name = "Один лидер"; c9.is_leader = true
+	m9b.goblins = [c9]
+	var fallen9b: Array[Dictionary] = [fsnap.duplicate(true)]
+	m9b.fallen_goblins = fallen9b
+	m9b.gold = 500
+	_assert(m9b.revive_goblin(0) == true, "leaders #9: fallen leader revived with free slot")
+	var revived9b: Variant = null
+	for gg: Variant in m9b.get_goblins():
+		if str(gg.goblin_name) == "Павший лидер":
+			revived9b = gg
+	_assert(revived9b != null and bool(revived9b.is_leader), "leaders #9: leader status restored when slot is free")
+	_assert(m9b._live_leaders_count() == 2, "leaders #9: restored leader keeps count at cap")
+	for old_g: Variant in m9.goblins:
+		if is_instance_valid(old_g):
+			old_g.queue_free()
+	for old_g: Variant in m9b.goblins:
+		if is_instance_valid(old_g):
+			old_g.queue_free()
+	m9.free()
+	m9b.free()
+
+	# --- №10: отступающий отряд сохраняет ссылку и очищается миром ---
+	var m10 = MainScript.new()
+	var stub10 = StubWorld.new()
+	var smap10 = StubSquadMap.new()
+	var sk10 = StubKing.new()
+	sk10.global_position = Vector2(1200, 1000)
+	var sq10 = HS.new()
+	sq10.auto_process = false
+	sq10.setup(stub10, smap10, sk10, 1, [Vector2(1200, 1000)], Vector2(1000, 1000))
+	sq10.state = 2 # WITHDRAWING
+	m10._punitive_squad = sq10
+	m10.notify_punitive_squad_ended(sq10, "withdrew")
+	_assert(m10._punitive_squad == sq10, "punitive #10: reference retained until node actually finishes")
+	_assert(int(m10.sim_stats.get("punitive_squad_withdrew", 0)) == 1, "punitive #10: withdrawal result recorded once")
+	_assert(sq10.is_combat_active() == false, "punitive #10: withdrawing squad is not combat-active")
+	_assert(m10.get_human_combatants().is_empty(), "punitive #10: withdrawing squad excluded from combatant targets")
+	sq10.state = 0 # SEARCHING
+	_assert(sq10.is_combat_active() == true and m10.get_human_combatants().size() == sq10.units.size(), "punitive #10: active squad listed as combatants")
+	sq10.state = 2
+	m10._clear_villages()
+	_assert(m10._punitive_squad == null, "punitive #10: world cleanup releases withdrawing squad")
+	_assert(int(sq10.state) == 3, "punitive #10: cleared squad finished and queued for deletion")
+	m10.free()
+	sk10.free()
+	smap10.free()
+	stub10.free()
+
+	ks5.free()
+	m5.free()
+	nav_map.free()
 
 
 func _test_lair_defense_and_damage() -> void:

@@ -721,23 +721,24 @@ func _spawn_campaign_leaders(start: Vector2) -> void:
 			record_world_event("leader_carried", {"name": g.goblin_name, "type": str(g.goblin_type), "level": g.level, "talents": g.talents.size(), "personal_gold": g.personal_gold})
 
 
+func _live_leaders_count() -> int:
+	var n: int = 0
+	for g: Variant in get_goblins():
+		if is_instance_valid(g) and ("is_leader" in g) and bool(g.is_leader):
+			n += 1
+	return n
+
+
 func _capture_campaign_leaders() -> void:
+	# Всегда заменяем список актуальным составом лидеров, в том числе пустым:
+	# снятый лидер (L) не должен возвращаться на следующей карте.
 	var alive_leaders: Array[Dictionary] = []
-	var any_leader: bool = false
-	for g: Variant in goblins:
+	for g: Variant in get_goblins():
 		if not is_instance_valid(g):
 			continue
-		if ("is_leader" in g) and bool(g.is_leader):
-			any_leader = true
-			if g.has_method("make_snapshot"):
-				alive_leaders.append(g.make_snapshot())
-	for snap: Dictionary in fallen_goblins:
-		if bool(snap.get("is_leader", false)):
-			any_leader = true
-	if alive_leaders.size() > 0:
-		campaign_leaders = alive_leaders.slice(0, MAX_LEADERS)
-	elif any_leader:
-		campaign_leaders.clear()
+		if ("is_leader" in g) and bool(g.is_leader) and g.has_method("make_snapshot"):
+			alive_leaders.append(g.make_snapshot())
+	campaign_leaders = alive_leaders.slice(0, MAX_LEADERS)
 
 
 func revive_cost_for(snap: Dictionary) -> int:
@@ -880,7 +881,12 @@ func _clear_poi_markers() -> void:
 
 func _clear_villages() -> void:
 	if _punitive_squad != null and is_instance_valid(_punitive_squad):
-		_punitive_squad.queue_free()
+		# Ссылку храним до фактического удаления узла; при очистке мира снимаем её принудительно,
+		# чтобы отступающий отряд не остался на новой карте.
+		if _punitive_squad.has_method("_finish_and_free"):
+			_punitive_squad._finish_and_free()
+		else:
+			_punitive_squad.queue_free()
 	_punitive_squad = null
 	_clear_punitive_marker()
 	_punitive_warning_timer = 0.0
@@ -1023,9 +1029,12 @@ func get_human_combatants() -> Array:
 			if is_instance_valid(vill) and vill.has_method("is_combatant") and vill.is_combatant():
 				out.append(vill)
 	if _punitive_squad != null and is_instance_valid(_punitive_squad) and "_alive_count" in _punitive_squad and int(_punitive_squad._alive_count()) > 0:
-		if "units" in _punitive_squad:
+		var squad_combat_active: bool = true
+		if _punitive_squad.has_method("is_combat_active"):
+			squad_combat_active = bool(_punitive_squad.is_combat_active())
+		if squad_combat_active and "units" in _punitive_squad:
 			for u: Variant in _punitive_squad.units:
-				if is_instance_valid(u) and ("alive" in u) and bool(u.alive):
+				if is_instance_valid(u) and (("alive" in u) and bool(u.alive)):
 					out.append(u)
 	return out
 
@@ -1244,6 +1253,15 @@ func _pick_punitive_entry(target_pos: Vector2) -> Dictionary:
 		start_edges.append("S")
 	var best: Dictionary = {}
 	var best_score: float = 1e12
+	var best_connected: Dictionary = {}
+	var best_connected_score: float = 1e12
+	var best_target_connected: Dictionary = {}
+	var best_target_connected_score: float = 1e12
+	var king_pos: Vector2 = Vector2.ZERO
+	var have_king: bool = king != null and is_instance_valid(king)
+	if have_king:
+		king_pos = (king as Node2D).global_position
+	var can_path: bool = map.has_method("get_path_world")
 	for cand: Variant in candidates:
 		var cd: Dictionary = cand
 		var cell: Vector2i = map.find_nearest_walkable(cd["cell"], 28)
@@ -1253,9 +1271,31 @@ func _pick_punitive_entry(target_pos: Vector2) -> Dictionary:
 		var score: float = target_pos.distance_to(pos)
 		if start_edges.has(str(cd["edge"])):
 			score *= 1.8
+		var to_target_ok: bool = true
+		var to_main_ok: bool = true
+		if can_path:
+			to_target_ok = not map.get_path_world(pos, target_pos).is_empty()
+			if have_king:
+				to_main_ok = not map.get_path_world(pos, king_pos).is_empty()
+			else:
+				to_main_ok = to_target_ok
 		if score < best_score:
 			best_score = score
 			best = {"edge": str(cd["edge"]), "pos": pos}
+		if to_main_ok:
+			if score < best_connected_score:
+				best_connected_score = score
+				best_connected = {"edge": str(cd["edge"]), "pos": pos}
+			if to_target_ok and score < best_target_connected_score:
+				best_target_connected_score = score
+				best_target_connected = {"edge": str(cd["edge"]), "pos": pos}
+	# Вход должен быть связан с основной частью карты (где король/маршрут),
+	# чтобы отряд не появлялся в изолированной области. Если цель недостижима,
+	# всё равно выбираем связанный с королём вход — цель обработается как недоступная.
+	if not best_target_connected.is_empty():
+		return best_target_connected
+	if not best_connected.is_empty():
+		return best_connected
 	return best
 
 func _nearest_edge_point(pos: Vector2) -> Vector2:
@@ -1369,8 +1409,8 @@ func notify_punitive_squad_ended(squad: Node, result: String) -> void:
 		add_human_anger(-25, "punitive_squad_withdrew")
 		_show_note("Карательный отряд ушёл ни с чем. Люди остывают.")
 	_punitive_cooldown = PUNITIVE_COOLDOWN
-	if _punitive_squad == squad:
-		_punitive_squad = null
+	# Ссылку не обнуляем: отряд ещё отступает и должен быть очищен миром или
+	# уведомить через notify_punitive_squad_finished после фактического удаления.
 	record_world_event("punitive_squad_ended", {"wave": wave_n, "result": result, "anger": human_anger, "cooldown": PUNITIVE_COOLDOWN})
 
 func notify_punitive_squad_finished(squad: Node) -> void:
@@ -1379,6 +1419,8 @@ func notify_punitive_squad_finished(squad: Node) -> void:
 
 func _punitive_status_text() -> String:
 	if _punitive_squad != null and is_instance_valid(_punitive_squad):
+		if _punitive_squad.has_method("is_combat_active") and not bool(_punitive_squad.is_combat_active()):
+			return "отряд отступает"
 		return "отряд на карте"
 	if _punitive_warning_timer > 0.0:
 		return "подход через %d с (край: %s)" % [int(ceil(_punitive_warning_timer)), _edge_name_ru(_punitive_entry_edge)]
@@ -2780,8 +2822,9 @@ func _refresh_revive_ui() -> void:
 	for c in revive_list.get_children():
 		c.queue_free()
 	var alive_n: int = get_goblins().size()
+	var live_leaders: int = _live_leaders_count()
 	var info := Label.new()
-	info.text = "Отряд: %d/%d | Казна: %dg" % [alive_n, MAX_GOBLINS, gold]
+	info.text = "Отряд: %d/%d | Казна: %dg | Лидеры: %d/%d" % [alive_n, MAX_GOBLINS, gold, live_leaders, MAX_LEADERS]
 	revive_list.add_child(info)
 	if fallen_goblins.is_empty():
 		var empty := Label.new()
@@ -2798,12 +2841,19 @@ func _refresh_revive_ui() -> void:
 		var tal_src: Variant = snap.get("talents", [])
 		var tal_n: int = (tal_src as Array).size() if tal_src is Array else 0
 		var cost: int = revive_cost_for(snap)
+		var is_fallen_leader: bool = bool(snap.get("is_leader", false))
+		var leader_tag: String = ""
+		if is_fallen_leader:
+			if live_leaders >= MAX_LEADERS:
+				leader_tag = " ★лидер (оживёт без статуса: лимит лидеров %d/%d)" % [live_leaders, MAX_LEADERS]
+			else:
+				leader_tag = " ★лидер"
 		var label := Label.new()
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.text = "%s — %s, ур.%d, талантов: %d, кошелёк: %dg%s | Оживить: %dg" % [
 			str(snap.get("name", "?")), _goblin_type_ru(int(snap.get("type", 0))), lvl, tal_n,
-			int(snap.get("personal_gold", 0)), (" ★лидер" if bool(snap.get("is_leader", false)) else ""), cost
+			int(snap.get("personal_gold", 0)), leader_tag, cost
 		]
 		row.add_child(label)
 		var btn := Button.new()
@@ -2839,14 +2889,23 @@ func revive_goblin(index: int) -> bool:
 	gold -= cost
 	fallen_goblins.remove_at(index)
 	var pos: Vector2 = _snap_world_pos(king.global_position + Vector2(randf_range(-34, 34), randf_range(-34, 34))) if king != null and is_instance_valid(king) else Vector2.ZERO
+	# Правило лимита: павший лидер не резервирует место. Если живых лидеров уже MAX_LEADERS,
+	# персонаж возрождается обычным гоблином (игрок видит это в тексте кнопки/строки лазарета).
+	var live_leaders: int = _live_leaders_count()
+	var demoted: bool = bool(snap.get("is_leader", false)) and live_leaders >= MAX_LEADERS
 	var g: Goblin = _spawn_goblin_from_snapshot(snap, pos)
 	if g == null:
 		gold += cost
 		fallen_goblins.insert(index, snap)
 		return false
+	if demoted:
+		g.is_leader = false
 	inc_stat("goblin_revived")
-	record_world_event("goblin_revived", {"name": g.goblin_name, "type": str(g.goblin_type), "level": g.level, "talents": g.talents.size(), "personal_gold": g.personal_gold, "stones": g.stones, "cost": cost, "gold_left": gold, "is_leader": g.is_leader})
-	_show_note("%s оживлён за %dg (ур.%d, талантов: %d)" % [g.goblin_name, cost, g.level, g.talents.size()])
+	record_world_event("goblin_revived", {"name": g.goblin_name, "type": str(g.goblin_type), "level": g.level, "talents": g.talents.size(), "personal_gold": g.personal_gold, "stones": g.stones, "cost": cost, "gold_left": gold, "is_leader": g.is_leader, "leader_demoted": demoted})
+	if demoted:
+		_show_note("%s оживлён за %dg как обычный гоблин: лимит лидеров %d/%d занят" % [g.goblin_name, cost, MAX_LEADERS, MAX_LEADERS])
+	else:
+		_show_note("%s оживлён за %dg (ур.%d, талантов: %d)" % [g.goblin_name, cost, g.level, g.talents.size()])
 	_refresh_revive_ui()
 	_refresh_hud()
 	return true
@@ -2864,11 +2923,7 @@ func _toggle_selected_leader() -> void:
 		selected_goblin.is_leader = false
 		_show_note("%s больше не лидер" % str(selected_goblin.goblin_name))
 	else:
-		var leaders_n: int = 0
-		for g: Variant in get_goblins():
-			if is_instance_valid(g) and ("is_leader" in g) and bool(g.is_leader):
-				leaders_n += 1
-		if leaders_n >= MAX_LEADERS:
+		if _live_leaders_count() >= MAX_LEADERS:
 			_show_note("Максимум лидеров: %d" % MAX_LEADERS)
 			return
 		selected_goblin.is_leader = true
