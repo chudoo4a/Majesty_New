@@ -11,6 +11,7 @@ const GOLD := UI.GOLD
 const CREAM := UI.TEXT
 const INK := UI.INK
 const VIEW := Vector2(1280,720)
+const UI_SCALE := 0.8
 
 var run: Journey
 var world = null
@@ -18,6 +19,7 @@ var folded_panels: Array[String] = []
 var overview := false
 var overlay := CanvasLayer.new()
 var page: Control
+var content: Control
 var seed_edit: LineEdit
 var selected := -1
 var atlas: Atlas
@@ -45,6 +47,7 @@ func _resize() -> void:
 func _clear_page() -> void:
 	atlas = null
 	routes.clear()
+	content = null
 	if page != null:
 		page.hide()
 		page.queue_free()
@@ -66,13 +69,22 @@ func _page(image: Texture2D, dim: float) -> void:
 	shade.color = Color(UI.INK, dim)
 	shade.size = VIEW
 	page.add_child(shade)
+	# Содержимое экрана (пластины, текст, кнопки) уменьшено на 20% и центрировано;
+	# фоновая иллюстрация остаётся на весь экран.
+	content = Control.new()
+	content.name = "PageContent"
+	content.size = VIEW
+	content.scale = Vector2.ONE * UI_SCALE
+	content.position = (VIEW - VIEW * UI_SCALE) * 0.5
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_child(content)
 
 func _plate(rect: Rect2) -> void:
 	var plate := Panel.new()
 	plate.add_theme_stylebox_override("panel", UI.panel())
 	plate.position = rect.position
 	plate.size = rect.size
-	page.add_child(plate)
+	content.add_child(plate)
 
 func _label(text: String, x: int, y: int, width: int, font_size: int, color := CREAM) -> Label:
 	var label := Label.new()
@@ -82,7 +94,7 @@ func _label(text: String, x: int, y: int, width: int, font_size: int, color := C
 	label.add_theme_font_size_override("font_size",font_size)
 	label.add_theme_color_override("font_color",color)
 	label.text = text
-	page.add_child(label)
+	content.add_child(label)
 	return label
 
 func _button(text: String, x: int, y: int, width: int, callback: Callable, primary := false) -> Button:
@@ -92,7 +104,7 @@ func _button(text: String, x: int, y: int, width: int, callback: Callable, prima
 	btn.text = text
 	UI.button(btn, 17, primary)
 	btn.pressed.connect(callback)
-	page.add_child(btn)
+	content.add_child(btn)
 	return btn
 
 func _drop_world() -> void:
@@ -137,7 +149,7 @@ func _menu() -> void:
 	seed_edit.add_theme_color_override("caret_color", UI.MINT)
 	seed_edit.position = Vector2(210,331)
 	seed_edit.size = Vector2(175,44)
-	page.add_child(seed_edit)
+	content.add_child(seed_edit)
 	_button("Случайный",393,330,117,func(): seed_edit.text = str(randi_range(1,2147483647)))
 	_button(Journey.STORIES[Journey.BELL].title,84,398,426,_new.bind(Journey.BELL),true)
 	_button(Journey.STORIES[Journey.FEAST].title,84,456,426,_new.bind(Journey.FEAST))
@@ -184,7 +196,7 @@ func _atlas() -> void:
 	atlas.size = Vector2(920,460)
 	atlas.run = run
 	atlas.chosen.connect(_select_route)
-	page.add_child(atlas)
+	content.add_child(atlas)
 	_plate(Rect2(958,150,302,460))
 	_label("ПЕРЕХОД %d / 4" % (run.history.size() + 1),974,163,266,15,GOLD)
 	for i in range(run.choices().size()):

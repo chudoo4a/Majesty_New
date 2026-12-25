@@ -4063,16 +4063,23 @@ func _draw() -> void:
 		draw_arc(Vector2(0, -16 + bob), 4, 0, TAU, 12, Color(0.3, 1.0, 0.4, 0.7), 1.0)
 
 	var details := selected or debug
-	if details or hp < max_hp:
-		# hp bar (над фигуркой: новые AI-спрайты выше, чем старые пеоны)
-		var hp_ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
-		draw_rect(Rect2(-7, -30 + bob, 14, 2), Color(0.1,0.1,0.1,0.6))
-		draw_rect(Rect2(-7, -30 + bob, 14 * hp_ratio, 2), Color(0.4,0.9,0.3,0.9))
-	if details or state == State.CARRYING or carry_motivation < 25:
-		# carry motivation bar
-		var mot_ratio := clampf(carry_motivation / 100.0, 0.0, 1.0)
-		draw_rect(Rect2(-7, -33 + bob, 14, 2), Color(0.1,0.1,0.1,0.6))
-		draw_rect(Rect2(-7, -33 + bob, 14 * mot_ratio, 2), Color(0.95,0.75,0.2,0.9))
+	# Полоски статуса всегда видны над каждым живым гоблином:
+	# здоровье (зелёная), мотивация (золотая), опыт (синяя).
+	var hp_ratio := clampf(float(hp) / float(maxi(1, max_hp)), 0.0, 1.0)
+	var mot_ratio := clampf(carry_motivation / 100.0, 0.0, 1.0)
+	var xp_ratio := clampf(float(exp_points) / float(maxi(1, exp_to_next)), 0.0, 1.0)
+	var bar_w := 16.0
+	var bar_h := 2.0
+	var bar_x := -bar_w * 0.5
+	var hp_y := -30.0 + bob
+	draw_rect(Rect2(bar_x, hp_y, bar_w, bar_h), Color(0.06, 0.08, 0.07, 0.78))
+	draw_rect(Rect2(bar_x, hp_y, bar_w * hp_ratio, bar_h), Color(0.4, 0.9, 0.3, 0.96))
+	var mot_y := hp_y - 3.0
+	draw_rect(Rect2(bar_x, mot_y, bar_w, bar_h), Color(0.06, 0.08, 0.07, 0.78))
+	draw_rect(Rect2(bar_x, mot_y, bar_w * mot_ratio, bar_h), Color(0.95, 0.75, 0.2, 0.96))
+	var xp_y := mot_y - 3.0
+	draw_rect(Rect2(bar_x, xp_y, bar_w, bar_h), Color(0.06, 0.08, 0.07, 0.78))
+	draw_rect(Rect2(bar_x, xp_y, bar_w * xp_ratio, bar_h), Color(0.35, 0.72, 1.0, 0.96))
 	# stones indicator
 	if stones > 0:
 		draw_circle(Vector2(9, -8 + bob), 3, Color(0.6,0.6,0.62))
@@ -4084,6 +4091,6 @@ func _draw() -> void:
 		var text := "%s · ур. %d" % [label, level] if details else ""
 		if is_leader:
 			text = "★ " + text
-		var pos := Vector2(-40, -38 + bob)
+		var pos := Vector2(-40, -40 + bob)
 		draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, 80, 11, 3, Color("201904"))
 		draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, 80, 11, Color("ffe691"))

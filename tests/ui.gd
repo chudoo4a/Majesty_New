@@ -17,6 +17,7 @@ func _run() -> void:
 	game.save_path = "user://hud_%d.save" % Time.get_ticks_usec()
 	root.add_child(game)
 	game._new("bell")
+	check(game.content != null and game.content.scale.is_equal_approx(Vector2(0.8, 0.8)), "menu screens not shrunk by 20%")
 	var atlas = game.atlas
 	game.routes[2].pressed.emit()
 	check(game.atlas == atlas and game.selected == 2 and game.routes[2].button_pressed, "route selection rebuilt atlas")
@@ -27,6 +28,12 @@ func _run() -> void:
 	var hud = world.hud
 	await process_frame
 	await process_frame
+	var top_bar: Control = hud.get_node("TopBar")
+	check(top_bar.scale.is_equal_approx(Vector2(0.8, 0.8)) and is_equal_approx(top_bar.size.y * top_bar.scale.y, 62.4), "top bar not shrunk to 80%")
+	for id in ["squad", "goals", "route", "inspector", "events"]:
+		check(hud.panels.bodies[id].scale.is_equal_approx(Vector2(0.8, 0.8)), "side panel not shrunk: " + id)
+	check(hud.panels.bodies.map.scale == Vector2.ONE, "minimap must keep its size")
+	check((hud._action_buttons.values()[0] as Control).scale.is_equal_approx(Vector2(0.8, 0.8)), "action bar not shrunk")
 	check(hud._insp_portrait.size == Vector2(54,54), "portrait overflow")
 	for bar in [hud._carriers_bar, hud._king_hp_bar, hud._avg_mot_bar, hud._anger_bar, hud._insp_hp_bar, hud._insp_mot_bar]:
 		check(bar.size.y > 0 and bar.size.y <= 7, "progress bar exceeds its row")
@@ -54,7 +61,7 @@ func _run() -> void:
 			world.input_controller._clamp_camera()
 			world.camera.force_update_scroll()
 			var screen: Vector2 = world.get_canvas_transform() * point
-			check(area.grow(-30).has_point(screen), "hidden objective at zoom %s" % zoom)
+			check(area.grow(-30).has_point(screen), "hidden objective at zoom %s point %s screen %s area %s" % [zoom, point, screen, area])
 	world._center_camera_on_king()
 	await _panels(world)
 	var mouse := InputEventMouseButton.new()
@@ -82,6 +89,7 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	check(not world.upgrades_open and hud.revive_panel.visible, "two dialogs")
+	check(hud.revive_panel.scale.is_equal_approx(Vector2(0.8, 0.8)) and hud.upgrades_panel.scale.is_equal_approx(Vector2(0.8, 0.8)), "modal screens not shrunk")
 	var scroll := hud.revive_list.get_parent() as ScrollContainer
 	check(scroll.get_v_scroll_bar().visible and hud.revive_panel.size.y <= 480, "fallen list overflow")
 	var esc := InputEventKey.new()

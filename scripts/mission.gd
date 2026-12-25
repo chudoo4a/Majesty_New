@@ -66,8 +66,10 @@ func start(world) -> void:
 func _build_panel(world) -> void:
 	var row := HBoxContainer.new()
 	row.name = "MissionControls"
-	row.position = Vector2(330, 5)
+	row.position = Vector2(404.8, 4.0)
 	row.size = Vector2(588, 26)
+	row.scale = Vector2.ONE * 0.8
+	row.pivot_offset = Vector2.ZERO
 	row.add_theme_constant_override("separation", 8)
 	world.hud.add_child(row)
 	caption = Label.new()

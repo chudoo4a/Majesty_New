@@ -3,8 +3,12 @@ extends Control
 
 signal layout_changed
 
-const FIELD := Rect2(0, 78, 1280, 548)
-const TAB_WIDTH := 36
+const UI_SCALE := 0.8
+const VIEW := Vector2(1280, 720)
+const TOP_BAR_H := 78.0 * UI_SCALE
+const BOTTOM_BAR_H := 94.0 * UI_SCALE
+const FIELD := Rect2(0, TOP_BAR_H, VIEW.x, VIEW.y - TOP_BAR_H - BOTTOM_BAR_H)
+const TAB_WIDTH := 36.0 * UI_SCALE
 const UI = preload("res://scripts/ui_style.gd")
 var bodies := {}
 var tabs := {}
@@ -16,9 +20,14 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	size = Vector2(1280, 720)
 
+## Визуальный прямоугольник панели/вкладки в координатах HUD (родитель — этот Control без масштаба).
+func _visual_rect(control: Control) -> Rect2:
+	return Rect2(control.position, control.size * control.scale)
+
 func register(id: String, title: String, body: Control) -> void:
 	bodies[id] = body
-	var left := body.position.x < FIELD.get_center().x
+	var body_rect := _visual_rect(body)
+	var left := body_rect.position.x < FIELD.get_center().x
 	var header := Button.new()
 	header.name = "Collapse"
 	header.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
@@ -38,8 +47,8 @@ func register(id: String, title: String, body: Control) -> void:
 
 	var tab := Button.new()
 	tab.name = id
-	tab.position = Vector2(3 if left else FIELD.end.x - TAB_WIDTH - 3, body.position.y)
-	tab.size = Vector2(TAB_WIDTH, minf(body.size.y, 156))
+	tab.position = Vector2(3.0 if left else FIELD.end.x - TAB_WIDTH - 3.0, body_rect.position.y)
+	tab.size = Vector2(TAB_WIDTH, minf(body_rect.size.y, 156.0 * UI_SCALE))
 	tab.focus_mode = Control.FOCUS_NONE
 	tab.tooltip_text = "Развернуть · " + title
 	tab.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -48,7 +57,7 @@ func register(id: String, title: String, body: Control) -> void:
 	tab.add_theme_stylebox_override("pressed", UI.box(UI.INK, UI.GOLD))
 	var label := Label.new()
 	label.text = title
-	label.add_theme_font_size_override("font_size", 14)
+	label.add_theme_font_size_override("font_size", maxi(9, roundi(14.0 * UI_SCALE)))
 	label.add_theme_color_override("font_color", UI.TEXT)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -95,18 +104,20 @@ func _apply() -> void:
 # Прямоугольник охватывает все открытые части карты. При центрировании
 # учитываем также панели, перекрывающие строку с королём.
 func map_area(focus_y := -1.0) -> Rect2:
+	# Как и раньше, свёрнутая панель (вкладка) расширяет доступную область карты до края вкладки;
+	# открытые панели по-прежнему перехватывают ввод в accepts_point().
 	var left := FIELD.get_center().x
 	var right := left
 	for id in bodies:
 		var panel: Control = bodies[id] if bodies[id].visible else tabs[id]
-		var rect := panel.get_rect()
+		var rect := _visual_rect(panel)
 		if rect.position.x < FIELD.get_center().x:
 			left = minf(left, rect.end.x)
 		else:
 			right = maxf(right, rect.position.x)
 	if focus_y >= 0:
 		for body: Control in bodies.values():
-			var rect := body.get_rect()
+			var rect := _visual_rect(body)
 			if not body.visible or focus_y < rect.position.y - 32 or focus_y > rect.end.y + 32:
 				continue
 			if rect.position.x < FIELD.get_center().x:
@@ -120,6 +131,6 @@ func accepts_point(point: Vector2) -> bool:
 		return false
 	for id in bodies:
 		var panel: Control = bodies[id] if bodies[id].visible else tabs[id]
-		if panel.get_rect().has_point(point):
+		if _visual_rect(panel).has_point(point):
 			return false
 	return true

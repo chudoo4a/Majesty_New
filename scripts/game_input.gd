@@ -8,7 +8,8 @@ const Goblin = preload("res://scripts/goblin.gd")
 const Enemy = preload("res://scripts/enemy.gd")
 
 # Открытое поле между панелями HUD в координатах виртуального экрана.
-const PLAY_AREA := Rect2(322, 78, 648, 548)
+# Боковые панели уменьшены до 0.8 (314 -> 251.2 px), мини-карта остаётся 314 px.
+const PLAY_AREA := Rect2(259.2, 62.4, 771.2, 582.4)
 
 var play_area := PLAY_AREA
 var main = null
