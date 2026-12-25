@@ -59,6 +59,17 @@ class StubWorld extends Node:
 		inc_stat("villager_killed")
 		var is_elder: bool = villager != null and ("role" in villager) and str(villager.role) == "elder"
 		add_human_anger(15 if is_elder else 10, "villager_killed")
+	var punitive_ended: Array = []
+	func notify_punitive_squad_ended(_squad: Node, result: String) -> void:
+		punitive_ended.append(result)
+		if result == "defeated":
+			inc_stat("punitive_squad_defeated")
+		else:
+			inc_stat("punitive_squad_withdrew")
+	func pick_punitive_exit_point(pos: Vector2) -> Vector2:
+		return pos
+	func notify_punitive_squad_finished(_squad: Node) -> void:
+		pass
 	func is_sim_active() -> bool:
 		return true
 	func get_recent_noise(_pos: Vector2, _max_dist: float = 220.0, _max_age: float = 6.0) -> Vector2:
@@ -76,6 +87,12 @@ class StubKing extends Node2D:
 	var has_target: bool = true
 	func can_move() -> bool:
 		return true
+	func take_damage(amount: int, _attacker: Node = null) -> void:
+		hp = maxi(0, hp - maxi(1, amount))
+
+class StubSquadMap extends Node:
+	func get_path_world(_from: Vector2, to: Vector2) -> PackedVector2Array:
+		return PackedVector2Array([to])
 
 class DummyTarget extends Node2D:
 	var hp: int = 25
@@ -126,6 +143,7 @@ func _init() -> void:
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
 	_test_hostile_villages_p0()
+	_test_punitive_squad_p1()
 	_test_lair_defense_and_damage()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
@@ -1631,6 +1649,95 @@ func _test_hostile_villages_p0() -> void:
 	stub4.free()
 
 
+func _test_punitive_squad_p1() -> void:
+	var HS = load("res://scripts/human_squad.gd")
+	var G = load("res://scripts/goblin.gd")
+	var stub = StubWorld.new()
+	var smap = StubSquadMap.new()
+	var sk = StubKing.new()
+	var squad = HS.new()
+	squad.auto_process = false
+	sk.global_position = Vector2(2200, 1000)
+	squad.setup(stub, smap, sk, 1, [Vector2(2200, 1000)], Vector2(2000, 1000))
+	_assert(squad.units.size() == 7, "P1 squad: first wave has 7 units")
+	var counts: Dictionary = {"captain": 0, "spearman": 0, "crossbowman": 0, "standard": 0}
+	for u: Variant in squad.units:
+		counts[str(u.role_key)] = int(counts.get(str(u.role_key), 0)) + 1
+	_assert(int(counts["captain"]) == 1 and int(counts["spearman"]) == 3 and int(counts["crossbowman"]) == 2 and int(counts["standard"]) == 1, "P1 squad: first wave is 1 captain / 3 spearmen / 2 crossbowmen / 1 standard")
+	_assert(int(squad.units[0].level) == 2, "P1 squad: first wave soldiers are level 2")
+	for _i in range(70):
+		squad.tick(0.1)
+	_assert(int(stub.stats.get("punitive_squad_arrived", 0)) == 1, "P1 squad: arrival at search goal is counted")
+	_assert(int(squad.state) == 1, "P1 squad: after search goals squad camps")
+	# Король рядом без гоблинов — каратели переключаются на него.
+	sk.hp = 100
+	squad.tick(0.1)
+	_assert(squad.combat_target == sk, "P1 squad: without goblins soldiers target the king")
+	sk.hp = 100
+	for _i in range(15):
+		squad.tick(0.1)
+	_assert(sk.hp < 100, "P1 squad: nearby king takes damage from soldiers")
+	sk.hp = 100
+	var g = G.new()
+	g.alive = true
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	g.world = stub
+	g.goblin_name = "Цель"
+	g.global_position = squad.global_position + Vector2(60, 0)
+	g.max_hp = 500
+	g.hp = 500
+	stub.goblins_list = [g]
+	for _i in range(25):
+		squad.tick(0.1)
+	_assert(g.hp < 500, "P1 squad: soldiers engage and damage a nearby goblin")
+	squad.captain.take_damage(99999, g)
+	_assert(squad.ended_notified == true and stub.punitive_ended.has("defeated"), "P1 squad: captain death ends squad as defeated")
+	_assert(int(stub.stats.get("punitive_units_killed", 0)) >= 1, "P1 squad: unit kill counter increments")
+	_assert(int(squad.state) == 2, "P1 squad: survivors switch to withdrawal")
+	squad.tick(0.1)
+	_assert(int(squad.state) == 3, "P1 squad: withdrawal completes to FINISHED")
+	g.free()
+	stub.free()
+	smap.free()
+	# Вторая волна: усиление состава и уровня.
+	var stub2 = StubWorld.new()
+	var smap2 = StubSquadMap.new()
+	var sq2 = HS.new()
+	sq2.auto_process = false
+	sk.global_position = Vector2(2200, 1000)
+	sq2.setup(stub2, smap2, sk, 2, [Vector2(2200, 1000)], Vector2(2000, 1000))
+	_assert(sq2.units.size() == 8, "P1 squad: second wave has 8 units")
+	var sp2: int = 0
+	for u2: Variant in sq2.units:
+		if str(u2.role_key) == "spearman":
+			sp2 += 1
+	_assert(sp2 == 4, "P1 squad: second wave has 4 spearmen")
+	_assert(int(sq2.units[0].level) == 3, "P1 squad: second wave soldiers are level 3")
+	sq2.free()
+	stub2.free()
+	smap2.free()
+	# Таймаут стоянки: отряд уходит, злость должна снизиться (через notify).
+	var stub3 = StubWorld.new()
+	var smap3 = StubSquadMap.new()
+	var sq3 = HS.new()
+	sq3.auto_process = false
+	sk.global_position = Vector2(2050, 1000)
+	sq3.setup(stub3, smap3, sk, 1, [Vector2(2050, 1000)], Vector2(2000, 1000))
+	for _i in range(10):
+		sq3.tick(0.1)
+	_assert(int(sq3.state) == 1, "P1 squad: short goal leads to camp")
+	sq3.camp_time_left = 0.05
+	sq3.tick(0.1)
+	_assert(stub3.punitive_ended.has("withdrew"), "P1 squad: camp timeout ends as withdrew")
+	sq3.tick(0.1)
+	_assert(int(sq3.state) == 3, "P1 squad: withdraw on timeout completes")
+	stub3.free()
+	smap3.free()
+	sk.free()
+
+
 func _test_lair_defense_and_damage() -> void:
 	var L = load("res://scripts/lair.gd")
 	var E = load("res://scripts/enemy.gd")
@@ -1704,7 +1811,7 @@ func _test_sprite_storage_layout() -> void:
 		_assert(ResourceLoader.exists(SpriteStorage.sheet_path(cid)), "storage path matches manifest: " + cid)
 
 func _test_all_scripts_load() -> void:
-	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd"]:
+	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd"]:
 		var sc: Variant = load("res://scripts/" + f)
 		_assert(sc != null, "script loads: " + f)
 

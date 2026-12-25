@@ -15,6 +15,8 @@ const Goblin = preload("res://scripts/goblin.gd")
 const Stimulus = preload("res://scripts/stimulus.gd")
 const Enemy = preload("res://scripts/enemy.gd")
 const PoiMarker = preload("res://scripts/poi_marker.gd")
+const HumanSquadScript = preload("res://scripts/human_squad.gd")
+const PunitiveMarkerScript = preload("res://scripts/punitive_marker.gd")
 
 @export var map_width: int = 112
 @export var map_height: int = 84
@@ -40,6 +42,20 @@ var _human_anger_decay_acc: float = 0.0
 const HUMAN_ANGER_MAX: int = 100
 const HUMAN_ANGER_DECAY_INTERVAL: float = 60.0
 const VILLAGE_RAID_MARKER_COST: int = 4
+# P1: карательный отряд короля людей.
+const PUNITIVE_ANGER_THRESHOLD: int = 100
+const PUNITIVE_WARNING_TIME: float = 75.0
+const PUNITIVE_COOLDOWN: float = 300.0
+const PUNITIVE_REWARD_GOLD: int = 45
+const PUNITIVE_XP_REWARD: int = 15
+var _punitive_squad: Node = null
+var _punitive_warning_timer: float = 0.0
+var _punitive_cooldown: float = 0.0
+var _punitive_wave: int = 0
+var _punitive_entry_pos: Vector2 = Vector2.ZERO
+var _punitive_entry_edge: String = ""
+var _punitive_marker: Node2D = null
+var _last_looted_village_pos: Vector2 = Vector2.ZERO
 var _lair_id_seq: int = 1
 var camp: Camp = null
 var _camp_id_seq: int = 1
@@ -245,6 +261,14 @@ var sim_stats := {
 	"villager_killed": 0,
 	"human_anger_added": 0,
 	"human_anger_decay": 0,
+	# P1: карательный отряд
+	"punitive_squad_approaching": 0,
+	"punitive_squad_called": 0,
+	"punitive_squad_arrived": 0,
+	"punitive_squad_defeated": 0,
+	"punitive_squad_withdrew": 0,
+	"punitive_units_killed": 0,
+	"punitive_stuck_detected": 0,
 }
 
 # Decision/event log for AI debugging (capped)
@@ -303,6 +327,7 @@ func get_ai_config() -> Dictionary:
 		},
 		"villages": Village.get_config_all(),
 		"human_anger": {"max": HUMAN_ANGER_MAX, "decay_interval": HUMAN_ANGER_DECAY_INTERVAL, "raid_marker_cost": VILLAGE_RAID_MARKER_COST},
+		"punitive": {"anger_threshold": PUNITIVE_ANGER_THRESHOLD, "warning_time": PUNITIVE_WARNING_TIME, "cooldown": PUNITIVE_COOLDOWN, "reward_gold": PUNITIVE_REWARD_GOLD, "xp_reward": PUNITIVE_XP_REWARD},
 		"pressure_interval_base": _pressure_interval,
 	}
 
@@ -613,6 +638,16 @@ func _clear_poi_markers() -> void:
 # ---------------------------------------------------------------------------
 
 func _clear_villages() -> void:
+	if _punitive_squad != null and is_instance_valid(_punitive_squad):
+		_punitive_squad.queue_free()
+	_punitive_squad = null
+	_clear_punitive_marker()
+	_punitive_warning_timer = 0.0
+	_punitive_cooldown = 0.0
+	_punitive_wave = 0
+	_punitive_entry_pos = Vector2.ZERO
+	_punitive_entry_edge = ""
+	_last_looted_village_pos = Vector2.ZERO
 	for v: Variant in villages:
 		if is_instance_valid(v):
 			v.queue_free()
@@ -746,6 +781,11 @@ func get_human_combatants() -> Array:
 		for vill: Variant in v.villagers:
 			if is_instance_valid(vill) and vill.has_method("is_combatant") and vill.is_combatant():
 				out.append(vill)
+	if _punitive_squad != null and is_instance_valid(_punitive_squad) and "_alive_count" in _punitive_squad and int(_punitive_squad._alive_count()) > 0:
+		if "units" in _punitive_squad:
+			for u: Variant in _punitive_squad.units:
+				if is_instance_valid(u) and ("alive" in u) and bool(u.alive):
+					out.append(u)
 	return out
 
 func _find_village_near_point(world_pos: Vector2, radius: float = 80.0) -> Node:
@@ -833,6 +873,7 @@ func notify_village_looted(v: Node) -> void:
 	if v == null or not is_instance_valid(v):
 		return
 	inc_stat("village_looted")
+	_last_looted_village_pos = v.global_position
 	record_world_event("village_looted", {"village_id": int(v.village_id), "name": v.display_name_ru, "x": v.global_position.x, "y": v.global_position.y, "anger": human_anger})
 	_show_note("%s разграблена! Она восстановится через некоторое время." % v.display_name_ru)
 
@@ -901,6 +942,207 @@ func _place_village_raid_marker(v: Node) -> void:
 	record_world_event("village_raid_marked", {"stim_id": s.name, "village_id": int(v.village_id), "name": v.display_name_ru, "cost": cost})
 	_poke_goblins()
 	_show_note("Гоблинам указано разграбить «%s» (-%dg)" % [v.display_name_ru, cost])
+
+func _clear_punitive_marker() -> void:
+	if _punitive_marker != null and is_instance_valid(_punitive_marker):
+		_punitive_marker.queue_free()
+	_punitive_marker = null
+
+func _update_punitive(delta: float) -> void:
+	_punitive_cooldown = maxf(0.0, _punitive_cooldown - delta)
+	if _punitive_squad != null and not is_instance_valid(_punitive_squad):
+		_punitive_squad = null
+	if _punitive_squad != null:
+		return
+	if _punitive_warning_timer > 0.0:
+		_punitive_warning_timer -= delta
+		if _punitive_marker != null and is_instance_valid(_punitive_marker) and _punitive_marker.has_method("update_timer"):
+			_punitive_marker.update_timer(delta, maxf(0.0, _punitive_warning_timer))
+		if _punitive_warning_timer <= 0.0:
+			_spawn_punitive_expedition()
+		return
+	if _punitive_cooldown <= 0.0 and human_anger >= PUNITIVE_ANGER_THRESHOLD:
+		_begin_punitive_alert()
+
+func _edge_name_ru(edge: String) -> String:
+	match edge:
+		"W": return "запад"
+		"E": return "восток"
+		"N": return "север"
+		"S": return "юг"
+	return edge
+
+func _pick_punitive_entry(target_pos: Vector2) -> Dictionary:
+	if map == null:
+		return {}
+	var w: int = map.map_width
+	var h: int = map.map_height
+	var c: Vector2i = map.world_to_grid(target_pos)
+	var min_x: int = 3
+	var max_x: int = w - 4
+	var min_y: int = 3
+	var max_y: int = h - 4
+	var cx: int = clampi(c.x, min_x, max_x)
+	var cy: int = clampi(c.y, min_y, max_y)
+	var candidates: Array = [
+		{"edge": "W", "cell": Vector2i(min_x, cy)},
+		{"edge": "E", "cell": Vector2i(max_x, cy)},
+		{"edge": "N", "cell": Vector2i(cx, min_y)},
+		{"edge": "S", "cell": Vector2i(cx, max_y)},
+	]
+	var sc: Vector2i = map.start_cell
+	var start_edges: Array = []
+	if float(sc.x) < float(w) * 0.3:
+		start_edges.append("W")
+	elif float(sc.x) > float(w) * 0.7:
+		start_edges.append("E")
+	if float(sc.y) < float(h) * 0.3:
+		start_edges.append("N")
+	elif float(sc.y) > float(h) * 0.7:
+		start_edges.append("S")
+	var best: Dictionary = {}
+	var best_score: float = 1e12
+	for cand: Variant in candidates:
+		var cd: Dictionary = cand
+		var cell: Vector2i = map.find_nearest_walkable(cd["cell"], 28)
+		if cell.x < 0:
+			continue
+		var pos: Vector2 = map.grid_to_world(cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+		var score: float = target_pos.distance_to(pos)
+		if start_edges.has(str(cd["edge"])):
+			score *= 1.8
+		if score < best_score:
+			best_score = score
+			best = {"edge": str(cd["edge"]), "pos": pos}
+	return best
+
+func _nearest_edge_point(pos: Vector2) -> Vector2:
+	if map == null:
+		return pos
+	var w: int = map.map_width
+	var h: int = map.map_height
+	var c: Vector2i = map.world_to_grid(pos)
+	var min_x: int = 3
+	var max_x: int = w - 4
+	var min_y: int = 3
+	var max_y: int = h - 4
+	var cx: int = clampi(c.x, min_x, max_x)
+	var cy: int = clampi(c.y, min_y, max_y)
+	var cells: Array = [Vector2i(min_x, cy), Vector2i(max_x, cy), Vector2i(cx, min_y), Vector2i(cx, max_y)]
+	var best: Vector2 = pos
+	var best_d: float = 1e12
+	for cell0: Variant in cells:
+		var cell: Vector2i = map.find_nearest_walkable(cell0, 28)
+		if cell.x < 0:
+			continue
+		var ep: Vector2 = map.grid_to_world(cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+		var d: float = pos.distance_to(ep)
+		if d < best_d:
+			best_d = d
+			best = ep
+	return best
+
+func pick_punitive_exit_point(pos: Vector2) -> Vector2:
+	return _nearest_edge_point(pos)
+
+func _begin_punitive_alert() -> void:
+	if _punitive_warning_timer > 0.0 or _punitive_marker != null:
+		return
+	var target_pos: Vector2 = _last_looted_village_pos
+	if target_pos == Vector2.ZERO and king != null and is_instance_valid(king):
+		target_pos = king.global_position
+	var entry: Dictionary = _pick_punitive_entry(target_pos)
+	if entry.is_empty():
+		_punitive_cooldown = 5.0
+		return
+	_punitive_entry_pos = entry.get("pos", Vector2.ZERO)
+	_punitive_entry_edge = str(entry.get("edge", ""))
+	_punitive_warning_timer = PUNITIVE_WARNING_TIME
+	_clear_punitive_marker()
+	_punitive_marker = PunitiveMarkerScript.new()
+	_punitive_marker.name = "PunitiveWarningMarker"
+	add_child(_punitive_marker)
+	_punitive_marker.setup(_punitive_entry_pos, _punitive_entry_edge, PUNITIVE_WARNING_TIME)
+	inc_stat("punitive_squad_approaching")
+	record_world_event("punitive_squad_approaching", {
+		"wave": _punitive_wave + 1, "edge": _punitive_entry_edge,
+		"x": _punitive_entry_pos.x, "y": _punitive_entry_pos.y,
+		"delay": PUNITIVE_WARNING_TIME, "anger": human_anger,
+	})
+	_show_note("Король людей шлёт карательный отряд! Край: %s, через %d с." % [_edge_name_ru(_punitive_entry_edge), int(PUNITIVE_WARNING_TIME)])
+
+func get_punitive_search_goals() -> Array:
+	var goals: Array = []
+	if _last_looted_village_pos != Vector2.ZERO:
+		goals.append(_last_looted_village_pos)
+	for v: Variant in get_villages():
+		if not is_instance_valid(v):
+			continue
+		if int(v.looted_cycles) > 0 and (v as Node2D).global_position.distance_to(_last_looted_village_pos) > 40.0:
+			goals.append((v as Node2D).global_position)
+	if camp != null and is_instance_valid(camp) and ("active" in camp) and bool(camp.active):
+		goals.append((camp as Node2D).global_position)
+	if king != null and is_instance_valid(king):
+		goals.append(king.global_position)
+	if goals.is_empty() and king != null and is_instance_valid(king):
+		goals.append(king.global_position)
+	return goals
+
+func _spawn_punitive_expedition() -> void:
+	_clear_punitive_marker()
+	if map == null or _punitive_entry_pos == Vector2.ZERO:
+		_punitive_cooldown = 5.0
+		return
+	var next_wave: int = _punitive_wave + 1
+	var squad: HumanSquad = HumanSquadScript.new()
+	squad.name = "PunitiveSquad_%d" % next_wave
+	add_child(squad)
+	squad.setup(self, map, king, next_wave, get_punitive_search_goals(), _punitive_entry_pos)
+	_punitive_squad = squad
+	_punitive_wave = next_wave
+	_punitive_warning_timer = 0.0
+	_punitive_entry_pos = Vector2.ZERO
+	_punitive_entry_edge = ""
+	inc_stat("punitive_squad_called")
+	record_world_event("punitive_squad_called", {
+		"wave": next_wave, "units": squad.units.size(), "x": squad.global_position.x, "y": squad.global_position.y,
+		"anger": human_anger, "leadership_level": int(squad.units[0].level) if not squad.units.is_empty() else 0,
+	})
+	_show_note("Карательный отряд короля людей вошёл на карту! (волна %d)" % next_wave)
+
+func notify_punitive_squad_ended(squad: Node, result: String) -> void:
+	if squad == null or not is_instance_valid(squad):
+		return
+	var wave_n: int = int(squad.wave) if "wave" in squad else _punitive_wave
+	if result == "defeated":
+		inc_stat("punitive_squad_defeated")
+		add_gold(PUNITIVE_REWARD_GOLD)
+		for g: Variant in get_goblins():
+			if is_instance_valid(g) and g.has_method("gain_exp") and g.global_position.distance_to(squad.global_position) <= 520.0:
+				g.gain_exp(PUNITIVE_XP_REWARD)
+		add_human_anger(-50, "punitive_squad_defeated")
+		_show_note("Карательный отряд разбит! +%d зол. в казну, злость людей снижена." % PUNITIVE_REWARD_GOLD)
+	else:
+		inc_stat("punitive_squad_withdrew")
+		add_human_anger(-25, "punitive_squad_withdrew")
+		_show_note("Карательный отряд ушёл ни с чем. Люди остывают.")
+	_punitive_cooldown = PUNITIVE_COOLDOWN
+	if _punitive_squad == squad:
+		_punitive_squad = null
+	record_world_event("punitive_squad_ended", {"wave": wave_n, "result": result, "anger": human_anger, "cooldown": PUNITIVE_COOLDOWN})
+
+func notify_punitive_squad_finished(squad: Node) -> void:
+	if _punitive_squad == squad:
+		_punitive_squad = null
+
+func _punitive_status_text() -> String:
+	if _punitive_squad != null and is_instance_valid(_punitive_squad):
+		return "отряд на карте"
+	if _punitive_warning_timer > 0.0:
+		return "подход через %d с (край: %s)" % [int(ceil(_punitive_warning_timer)), _edge_name_ru(_punitive_entry_edge)]
+	if _punitive_cooldown > 0.0 and human_anger >= PUNITIVE_ANGER_THRESHOLD:
+		return "люди остывают (%d с)" % int(ceil(_punitive_cooldown))
+	return "—"
 
 func pressure_hp_mult(level: int) -> float:
 	if level <= 0:
@@ -1003,7 +1245,7 @@ func _refresh_hud() -> void:
 		+ "Гоблины П/В/Л/Б: %d/%d/%d/%d | Враги К/Л/Бр/Каб/Паук/Рейд: %d/%d/%d/%d/%d/%d\n" % [gc[0],gc[1],gc[2],gc[3], ec[0],ec[1],ec[2],ec[3],ec[4],ec[5]] \
 		+ "Логова: %d живых | Привязано: %d | Враги (автолимит): %d/%d\n" % [lairs_alive, bound_total, get_enemies().size(), global_auto_enemy_cap()] \
 		+ "Стоянка: %s\n" % camp_txt \
-		+ "Злость людей: %d/%d (%s) | Деревни: %d | T по деревне — метка грабежа\n" % [human_anger, HUMAN_ANGER_MAX, _human_anger_label(), get_villages().size()] \
+		+ "Злость людей: %d/%d (%s) | Деревни: %d | Каратели: %s | T по деревне — грабёж\n" % [human_anger, HUMAN_ANGER_MAX, _human_anger_label(), get_villages().size(), _punitive_status_text()] \
 		+ "КД: Еда%d Барабан%d Кнут%d Награда%d | Цель: %s  Дист: %d  Seed: %d | Дебаг:%s" % [cd_h, cd_b, cd_v, cd_t, ("есть" if king.has_target else "нет"), int(dist), map.map_seed, ("ВКЛ" if debug_draw else "выкл")]
 	if hud_note != "":
 		info_label.text += "\n" + hud_note
@@ -1549,6 +1791,7 @@ func _process(delta: float) -> void:
 		_update_camp(delta)
 		_update_villages(delta)
 		_update_human_anger(delta)
+		_update_punitive(delta)
 		_update_world_automation(delta)
 		_check_win_lose()
 	# Debug-оверлеи перерисовываются только по явному переключению/изменению состояния,

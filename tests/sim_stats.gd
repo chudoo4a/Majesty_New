@@ -140,6 +140,20 @@ func _assert_metrics(main: Node, _elapsed: float) -> bool:
 		if anger < 20:
 			push_error("[SIM_ASSERT] human_anger_added < 20")
 			ok = false
+	if scenario == "punitive_expedition" and sim_seconds >= 120.0:
+		var assumed: int = int(st.get("punitive_squad_approaching", 0))
+		var called: int = int(st.get("punitive_squad_called", 0))
+		var arrived: int = int(st.get("punitive_squad_arrived", 0))
+		print("[SIM_ASSERT] punitive approaching=%d called=%d arrived=%d units_killed=%d" % [assumed, called, arrived, int(st.get("punitive_units_killed", 0))])
+		if assumed < 1:
+			push_error("[SIM_ASSERT] punitive_squad_approaching < 1")
+			ok = false
+		if called != 1:
+			push_error("[SIM_ASSERT] punitive_squad_called != 1")
+			ok = false
+		if arrived < 1:
+			push_error("[SIM_ASSERT] punitive_squad_arrived < 1")
+			ok = false
 	print("[SIM_ASSERT] %s" % ("PASS" if ok else "FAIL"))
 	return ok
 
@@ -215,6 +229,16 @@ func _apply_scenario(main: Node) -> void:
 				if best_v != null:
 					main.gold = maxi(main.gold, 8)
 					main._place_village_raid_marker(best_v)
+		"punitive_expedition":
+			# P1: король стоит, злость людей на пороге, цель — первая деревня (как будто её разграбили).
+			main.king.clear_target()
+			if main.has_method("get_villages"):
+				var pvs: Array = main.get_villages()
+				if not pvs.is_empty() and is_instance_valid(pvs[0]):
+					main._last_looted_village_pos = (pvs[0] as Node2D).global_position
+			main.human_anger = 100
+			if main.has_method("record_world_event"):
+				main.record_world_event("sim_punitive", {"source": "sim", "anger": 100})
 		"peaceful_300":
 			# Долгая мирная жизнь: король стоит, стимулы у логова будят умных монстров.
 			main.king.clear_target()

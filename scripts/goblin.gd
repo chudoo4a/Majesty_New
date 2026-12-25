@@ -2571,7 +2571,7 @@ func _calc_outgoing_damage(target: Variant, base_dmg: int) -> int:
 		dmg *= 1.30
 	if _has_talent("warrior_crit") and randf() < 0.15:
 		dmg *= 2.0
-	if target != null and is_instance_valid(target) and not ("enemy_type" in target) and not _is_villager_target(target):
+	if target != null and is_instance_valid(target) and not ("enemy_type" in target) and not _is_hostile_human_target(target):
 		if _has_talent("siege_ram"):
 			dmg *= 1.25
 	return maxi(1, int(round(dmg)))
@@ -2843,7 +2843,7 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 	if _attacker != null and is_instance_valid(_attacker) and _is_hostile_unit(_attacker):
 		_last_attacker = _attacker
 		_last_attacker_timer = 6.0
-	if hp > 0 and _attacker != null and is_instance_valid(_attacker) and _is_villager_target(_attacker):
+	if hp > 0 and _attacker != null and is_instance_valid(_attacker) and _is_hostile_human_target(_attacker):
 		if _raid_village != null and (state == State.LOOTING or state == State.MOVE_TO_TARGET):
 			_abort_loot(true)
 	# статус от лесного паука / кабана
@@ -3089,10 +3089,13 @@ func _find_nearest_stimulus(kind: String) -> Node2D:
 func _is_villager_target(t: Variant) -> bool:
 	return t != null and is_instance_valid(t) and ("is_villager" in t) and bool(t.is_villager)
 
+func _is_hostile_human_target(t: Variant) -> bool:
+	return t != null and is_instance_valid(t) and (("is_villager" in t) and bool(t.is_villager) or ("is_human_soldier" in t) and bool(t.is_human_soldier))
+
 func _is_hostile_unit(n: Variant) -> bool:
 	if n == null or not is_instance_valid(n):
 		return false
-	return ("enemy_type" in n) or (("is_villager" in n) and bool(n.is_villager))
+	return ("enemy_type" in n) or (("is_villager" in n) and bool(n.is_villager)) or (("is_human_soldier" in n) and bool(n.is_human_soldier))
 
 func _hostile_targets() -> Array:
 	# Все, кого гоблин считает боевой угрозой: монстры/логова-защитники + ополчение деревень.
