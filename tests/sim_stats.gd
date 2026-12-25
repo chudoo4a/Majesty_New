@@ -274,8 +274,15 @@ func _print_report(main: Node, elapsed: float) -> void:
 	var goblin_rows: Array = []
 	for g in main.get_goblins():
 		if not is_instance_valid(g): continue
-		print("  %s lvl=%d hp=%d/%d motiv=%.0f gold=%d state=%s talents=%d(%s)" % [
-			str(g.goblin_name), int(g.level), int(g.hp), int(g.max_hp), float(g.carry_motivation), int(g.personal_gold), str(g.state),
+		var g_type: String = str(g.type_name_ru()) if g.has_method("type_name_ru") else ""
+		var g_spec: String = str(g.specialization) if "specialization" in g else ""
+		print("  %s [%s%s] lvl=%d hp=%d/%d СИЛ=%d ЛОВ=%d рост=%d/%d apt=melee%.0f/rng%.0f/car%.0f/gat%.0f/sup%.0f motiv=%.0f gold=%d state=%s talents=%d(%s)" % [
+			str(g.goblin_name), g_type, ("/" + g_spec) if g_spec != "" else "", int(g.level), int(g.hp), int(g.max_hp),
+			int(g.strength), int(g.agility), int(g.str_growth) if "str_growth" in g else 0, int(g.agi_growth) if "agi_growth" in g else 0,
+			float(g.aptitude.get("melee", 0.0)) if "aptitude" in g else 0.0, float(g.aptitude.get("ranged", 0.0)) if "aptitude" in g else 0.0,
+			float(g.aptitude.get("carry", 0.0)) if "aptitude" in g else 0.0, float(g.aptitude.get("gather", 0.0)) if "aptitude" in g else 0.0,
+			float(g.aptitude.get("support", 0.0)) if "aptitude" in g else 0.0,
+			float(g.carry_motivation), int(g.personal_gold), str(g.state),
 			g.talents.size() if "talents" in g else 0, str(g.talent_branch) if "talent_branch" in g else ""
 		])
 		goblin_rows.append({
@@ -288,6 +295,13 @@ func _print_report(main: Node, elapsed: float) -> void:
 			"state": str(g.state),
 			"talents": g.talents.size() if "talents" in g else 0,
 			"talent_branch": str(g.talent_branch) if "talent_branch" in g else "",
+			"type": g_type,
+			"specialization": g_spec,
+			"strength": int(g.strength) if "strength" in g else 0,
+			"agility": int(g.agility) if "agility" in g else 0,
+			"str_growth": int(g.str_growth) if "str_growth" in g else 0,
+			"agi_growth": int(g.agi_growth) if "agi_growth" in g else 0,
+			"aptitude": (g.aptitude as Dictionary).duplicate(true) if "aptitude" in g else {},
 		})
 	var decisions: Array = []
 	if "decision_log" in main:

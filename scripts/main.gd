@@ -198,6 +198,13 @@ var sim_stats := {
 	"flee_reenter_count": 0,
 	"talent_tier_2_picked": 0,
 	"goblin_revived": 0,
+	"goblin_evolved": 0,
+	"goblin_specialized": 0,
+	"evolution_peon_to_warrior": 0,
+	"evolution_peon_to_archer": 0,
+	"evolution_peon_to_carrier": 0,
+	"evolution_peon_to_gatherer": 0,
+	"evolution_peon_to_drummer": 0,
 	"leader_carried": 0,
 	"return_to_king": 0,
 	"roam_events": 0,
@@ -251,6 +258,12 @@ func get_ai_config() -> Dictionary:
 		"camp": Camp.get_config_all(),
 		"global_auto_enemy_cap": global_auto_enemy_cap(),
 		"policy_tree_enabled": policy_tree_enabled,
+		"development": {
+			"evolution_level_min": Goblin.EVOLUTION_LEVEL_MIN,
+			"evolution_potential_min": Goblin.EVOLUTION_POTENTIAL_MIN,
+			"specialization_level": Goblin.SPECIALIZATION_LEVEL,
+			"growth_dominant": "+2 профильный стат / +0 второй (мел./переноска -> Сила; дальн./сбор -> Ловкость), иначе +1/+1",
+		},
 		"pressure_interval_base": _pressure_interval,
 	}
 
@@ -347,10 +360,10 @@ func _setup_hud() -> void:
 	var gob_panel := PanelContainer.new()
 	gob_panel.name = "GoblinInfoPanel"
 	gob_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	gob_panel.offset_left = -340
+	gob_panel.offset_left = -370
 	gob_panel.offset_top = 10
 	gob_panel.offset_right = -10
-	gob_panel.offset_bottom = 190
+	gob_panel.offset_bottom = 285
 	gob_panel.scale = Vector2(1.0, 1.0)
 	hud.add_child(gob_panel)
 	var gm := MarginContainer.new()
@@ -2213,13 +2226,32 @@ func _update_goblin_info() -> void:
 		status_extra += "\nПолитика: " + str(g.policy_path)
 	var eff_armor: int = int(g.armor) + int(g.armor_bonus) if "armor_bonus" in g else int(g.armor)
 	var leader_tag: String = " [★ ЛИДЕР]" if ("is_leader" in g and bool(g.is_leader)) else ""
-	goblin_info_label.text = "%s — %s (ур.%d) [%s]%s\nHP: %d/%d  СИЛ:%d ЛОВ:%d БРОН:%d\nОпыт: %d/%d  Урон:%d  Скор:%d\nМотивация:%d  Камни:%d  Кошелёк:%dg%s\nТаланты: %s\nДействие: %s\nПричина: %s\nЦель: %s\nВарианты: %s" % [
+	var dev_txt: String = ""
+	if g.has_method("development_summary_ru"):
+		dev_txt = "\n" + str(g.development_summary_ru())
+	var new_text: String = "%s — %s (ур.%d) [%s]%s\nHP: %d/%d  СИЛ:%d ЛОВ:%d БРОН:%d\nОпыт: %d/%d  Урон:%d  Скор:%d\nМотивация:%d  Камни:%d  Кошелёк:%dg%s\nТаланты: %s\nДействие: %s\nПричина: %s\nЦель: %s\nВарианты: %s%s" % [
 		str(g.goblin_name), role, g.level, pers_ru, leader_tag, g.hp, g.max_hp, g.strength, g.agility, eff_armor,
 		g.exp_points, g.exp_to_next, g.attack_damage, int(g.move_speed),
 		int(g.carry_motivation), g.stones, pg, status_extra, talents_txt,
-		why, why_reason, why_target, why_cands
+		why, why_reason, why_target, why_cands, dev_txt
 	]
-	if panel: panel.visible = true
+	var text_changed: bool = goblin_info_label.text != new_text
+	goblin_info_label.text = new_text
+	if panel:
+		panel.visible = true
+		if text_changed and panel is Control:
+			_fit_goblin_panel.call_deferred(panel)
+
+func _fit_goblin_panel(panel: Control) -> void:
+	# Панель инспектора растёт вниз под длину текста (склонности, потенциал, ветка), но не выше 560 px.
+	if panel == null or not is_instance_valid(panel) or goblin_info_label == null:
+		return
+	# Ждём кадр разметки, чтобы Label пересчитал высоту с учётом переноса по ширине панели.
+	await get_tree().process_frame
+	if panel == null or not is_instance_valid(panel) or goblin_info_label == null or not is_instance_valid(goblin_info_label):
+		return
+	var need_h: float = goblin_info_label.get_minimum_size().y + 40.0
+	panel.offset_bottom = panel.offset_top + clampf(maxf(need_h, 120.0), 120.0, 560.0)
 
 
 func spawn_damage_number(pos: Vector2, amount: int, color: Color = Color(1,0.4,0.3)) -> void:

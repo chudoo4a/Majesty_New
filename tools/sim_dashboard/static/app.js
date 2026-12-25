@@ -487,6 +487,23 @@ const COUNTER_META = {
   talent_tier_2_picked: ['Гоблины: талантов 2-го уровня', 'Сколько раз покупался второй талант ветки (12g).'],
   flee_reenter_count: ['Гоблины: повторные побеги', 'Сколько раз гоблин снова убегал во время 8-секундного кулдауна после лечения (детект цикла).'],
   goblin_revived: ['Гоблины: оживлено', 'Сколько павших гоблинов оживлено за золото через лазарет (Z).'],
+  goblin_evolved: ['Развитие: становление классом', 'Сколько пеонов сменили класс по склонностям (воин/лучник/носильщик/собиратель/барабанщик).'],
+  goblin_specialized: ['Развитие: ветка специализации', 'Сколько гоблинов 4+ уровня получили ветку специализации.'],
+  evolution_peon_to_warrior: ['Становление: в воина', 'Пеоны, ставшие воинами (доминирует ближний бой + Сила).'],
+  evolution_peon_to_archer: ['Становление: в лучника', 'Пеоны, ставшие лучниками (доминирует дальний бой + Ловкость).'],
+  evolution_peon_to_carrier: ['Становление: в носильщика', 'Пеоны, ставшие носильщиками (доминирует переноска + Сила).'],
+  evolution_peon_to_gatherer: ['Становление: в собирателя', 'Пеоны, ставшие собирателями (доминирует сбор + Ловкость).'],
+  evolution_peon_to_drummer: ['Становление: в барабанщика', 'Пеоны, ставшие барабанщиками (доминирует поддержка).'],
+  specialization_sniper: ['Ветка: Снайпер', 'Лучники с перевесом Ловкости: +25% дальность, +15% урон.'],
+  specialization_hunter: ['Ветка: Охотник', 'Лучники с перевесом Силы: +20% скорость, +10% урон.'],
+  specialization_veteran: ['Ветка: Ветеран', 'Воины с перевесом Силы: +20% HP, +15% урон.'],
+  specialization_berserker: ['Ветка: Берсерк', 'Воины с перевесом Ловкости: +25% скорость, +20% урон при HP < 50%.'],
+  specialization_foreman: ['Ветка: Старший носильщик', 'Носильщики с перевесом Ловкости: +20% HP, +15% скорость.'],
+  specialization_porter: ['Ветка: Грузчик', 'Носильщики с перевесом Силы: +20% HP, +1 броня.'],
+  specialization_treasure_hunter: ['Ветка: Кладоискатель', 'Собиратели с перевесом Силы: +20% золота с находок, +1 броня.'],
+  specialization_pathfinder: ['Ветка: Следопыт', 'Собиратели с перевесом Ловкости: +20% скорость, +60 к поводку.'],
+  specialization_shaman: ['Ветка: Шаман', 'Барабанщики с перевесом Ловкости: +30% радиус, +20% сила ауры.'],
+  specialization_chieftain: ['Ветка: Вожак', 'Барабанщики с перевесом Силы: +20% HP, +1 броня, +60 к поводку.'],
   leader_carried: ['Лидеры: перенесено на новый уровень', 'Сколько лидеров перенесено со снимком (уровень, таланты, вещи) на новый уровень.'],
   return_to_king: ['Гоблины: автовозврат к дому', 'Сколько раз гоблин уходил дальше 1.8× личного радиуса и возвращался к королю/стоянке.'],
   roam_events: ['Гоблины: roam-вылазки', 'Сколько раз гоблин начинал самостоятельную вылазку вокруг дома.'],
@@ -738,7 +755,16 @@ function renderRunDetail(r, unitFilter) {
   const states = Object.entries(r.state_samples||{}).map(([side, obj]) => {
     return Object.entries(obj||{}).map(([st,n]) => `<div>${esc(side==='enemy'?'Враг':'Гоблин')}: ${esc(stateName(side, st))}</div><div>${esc(n)}</div>`).join('');
   }).join('');
-  const gobs = (r.goblins||[]).map(g => `<tr><td>${esc(g.name)}</td><td>${esc(g.level)}</td><td>${esc(g.hp)}/${esc(g.max_hp)}</td><td>${esc(g.motivation)}</td><td>${esc(g.personal_gold)}</td><td>${esc(stateName('goblin', g.state))}</td></tr>`).join('');
+  const gobs = (r.goblins||[]).map(g => {
+    const cls = `${g.type||'—'}${g.specialization ? ' / ' + g.specialization : ''}`;
+    const ap = g.aptitude || {};
+    const aptRu = {melee:'ближний бой', ranged:'дальний бой', carry:'переноска', gather:'сбор', support:'поддержка'};
+    let dom = '', domv = 0, total = 0;
+    for (const [k,v] of Object.entries(ap)) { const n = Number(v)||0; total += n; if (n > domv) { domv = n; dom = k; } }
+    const growth = `СИЛ+${g.str_growth||0}/ЛОВ+${g.agi_growth||0}`;
+    const aptTxt = (total > 0 && domv > 0) ? `${aptRu[dom]||dom} ${Math.round(domv/total*100)}% (${growth})` : `ровная (${growth})`;
+    return `<tr><td>${esc(g.name)}</td><td>${esc(cls)}</td><td>${esc(g.level)}</td><td>${esc(g.hp)}/${esc(g.max_hp)}</td><td>${esc(aptTxt)}</td><td>${esc(g.motivation)}</td><td>${esc(g.personal_gold)}</td><td>${esc(stateName('goblin', g.state))}</td></tr>`;
+  }).join('');
   const reasons = (r.decision_reasons||[]).map(x => `<tr><td>${esc(ruAction(x.action))} <span class="small muted">(${esc(x.action)})</span></td><td>${esc(ruReason(x.reason))} <span class="small muted">(${esc(x.reason)})</span></td><td>${esc(x.n)}</td><td>${num(x.avg_score,2)}</td></tr>`).join('');
   const uf = (unitFilter||'').toLowerCase().trim();
   const af = (window._actionFilter||'').toLowerCase().trim();
@@ -790,7 +816,7 @@ function renderRunDetail(r, unitFilter) {
     <h3 style="margin:14px 0 8px 0;">Сэмплы состояний</h3>
     <div class="kv">${states || '<div class="muted">-</div><div></div>'}</div>
     <h3 style="margin:14px 0 8px 0;">Снимок гоблинов (конец прогона)</h3>
-    <table><thead><tr><th>Имя</th><th>Уровень</th><th>HP</th><th>Мотивация</th><th>Личное золото</th><th>Состояние</th></tr></thead><tbody>${gobs || '<tr><td colspan="6" class="muted">нет</td></tr>'}</tbody></table>
+    <table><thead><tr><th>Имя</th><th>Класс / ветка</th><th>Уровень</th><th>HP</th><th>Склонность (рост)</th><th>Мотивация</th><th>Личное золото</th><th>Состояние</th></tr></thead><tbody>${gobs || '<tr><td colspan="8" class="muted">нет</td></tr>'}</tbody></table>
     <h3 style="margin:14px 0 8px 0;">Причины решений (этот прогон)</h3>
     <table><thead><tr><th>Действие</th><th>Причина</th><th>Кол-во</th><th>Средний score</th></tr></thead><tbody>${reasons || '<tr><td colspan="4" class="muted">нет decision-логов</td></tr>'}</tbody></table>
     <h3 style="margin:14px 0 8px 0;">Журнал решений (до 120) ${uf ? `(фильтр: ${esc(uf)})` : ''}</h3>

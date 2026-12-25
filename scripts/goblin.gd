@@ -34,6 +34,7 @@ var world: Node = null
 
 var _think_timer: float = 0.0
 var _soft_accum: float = 0.0 # накопитель для «мягких» обновлений (мотивация/драйвы/мораль) на 10 Гц
+var _carry_exp_acc: float = 0.0 # опыт за переноску короля (дробный накопитель)
 var _wander_timer: float = 0.0
 var _bob_t: float = 0.0
 var _carry_slot: int = -1
@@ -144,6 +145,66 @@ var action_history: Dictionary = {}
 var talents: Array[String] = []
 var talent_branch: String = ""
 var armor_bonus: int = 0
+
+# --- Развитие по склонностям (эволюция пеонов и ветки специализации) ---
+const EVOLUTION_LEVEL_MIN := 2
+const EVOLUTION_POTENTIAL_MIN := 0.70
+const SPECIALIZATION_LEVEL := 4
+const EVOLUTION_TARGETS := ["warrior", "archer", "carrier", "gatherer", "drummer"]
+const EVOLUTION_TARGET_TYPES := {
+	"warrior": GoblinType.WARRIOR,
+	"archer": GoblinType.ARCHER,
+	"carrier": GoblinType.CARRIER,
+	"gatherer": GoblinType.GATHERER,
+	"drummer": GoblinType.DRUMMER,
+}
+const APTITUDE_KINDS := ["melee", "ranged", "carry", "gather", "support"]
+const APTITUDE_NAMES_RU := {
+	"melee": "ближний бой", "ranged": "дальний бой", "carry": "переноска",
+	"gather": "сбор", "support": "поддержка",
+}
+const POTENTIAL_APTITUDE := {
+	"warrior": "melee", "archer": "ranged", "carrier": "carry",
+	"gatherer": "gather", "drummer": "support",
+}
+# Ветки второго уровня (после 4 уровня): выбираются по тому, какой стат рос быстрее.
+const SPEC_BRANCHES := {
+	"warrior": {
+		"veteran": {"name_ru": "Ветеран", "desc": "+20% HP, +15% урона", "hp_mult": 1.20, "dmg_mult": 1.15},
+		"berserker": {"name_ru": "Берсерк", "desc": "+25% скорость, +20% урона при HP < 50%", "speed_mult": 1.25, "low_hp_dmg_mult": 1.20},
+	},
+	"archer": {
+		"sniper": {"name_ru": "Снайпер", "desc": "+25% дальность, +15% урона", "range_mult": 1.25, "dmg_mult": 1.15},
+		"hunter": {"name_ru": "Охотник", "desc": "+20% скорость, +10% урона", "speed_mult": 1.20, "dmg_mult": 1.10},
+	},
+	"carrier": {
+		"foreman": {"name_ru": "Старший носильщик", "desc": "+20% HP, +15% скорость", "hp_mult": 1.20, "speed_mult": 1.15},
+		"porter": {"name_ru": "Грузчик", "desc": "+20% HP, +1 броня", "hp_mult": 1.20, "flat_armor": 1},
+	},
+	"gatherer": {
+		"treasure_hunter": {"name_ru": "Кладоискатель", "desc": "+20% золота с находок, +1 броня", "gold_mult": 1.20, "flat_armor": 1},
+		"pathfinder": {"name_ru": "Следопыт", "desc": "+20% скорость, +60 к поводку", "speed_mult": 1.20, "leash_bonus": 60.0},
+	},
+	"drummer": {
+		"shaman": {"name_ru": "Шаман", "desc": "+30% радиус и +20% сила ауры", "aura_radius_mult": 1.30, "aura_power_mult": 1.20},
+		"chieftain": {"name_ru": "Вожак", "desc": "+20% HP, +1 броня, +60 к поводку", "hp_mult": 1.20, "flat_armor": 1, "leash_bonus": 60.0},
+	},
+}
+var aptitude: Dictionary = {"melee": 0.0, "ranged": 0.0, "carry": 0.0, "gather": 0.0, "support": 0.0}
+var str_growth: int = 0 # суммарный прирост Силы за уровни
+var agi_growth: int = 0 # суммарный прирост Ловкости за уровни
+var specialization: String = ""
+var base_attack_range: float = 20.0
+var spec_hp_mult: float = 1.0
+var spec_dmg_mult: float = 1.0
+var spec_speed_mult: float = 1.0
+var spec_range_mult: float = 1.0
+var spec_armor_bonus: int = 0
+var spec_leash_bonus: float = 0.0
+var spec_low_hp_dmg_mult: float = 1.0
+var spec_aura_radius_mult: float = 1.0
+var spec_aura_power_mult: float = 1.0
+var spec_gold_mult: float = 1.0
 
 # --- Drives / гибкая мотивация ---
 var drives: Dictionary = {
@@ -284,7 +345,13 @@ func setup(_map: Node, _king: Node, _world: Node) -> void:
 	camp_heal_acc = 0.0
 	if goblin_type == GoblinType.DRUMMER:
 		stones = 5
+	_refresh_visuals()
+	_pick_wander_target()
+
+func _refresh_visuals() -> void:
 	_sprite_tex = _load_sprite_texture()
+	_warrior_ai_ready = false
+	_warrior_ai_frames.clear()
 	if _has_ai_sprite():
 		_warrior_ai_ready = _load_ai_frames()
 		_warrior_face_left = _ai_source_faces_left()
@@ -292,7 +359,18 @@ func setup(_map: Node, _king: Node, _world: Node) -> void:
 		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	elif _sprite_tex != null:
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_pick_wander_target()
+	_warrior_anim = "idle"
+	_warrior_anim_t = 0.0
+	queue_redraw()
+
+func _base_attack_range_for_type() -> float:
+	match goblin_type:
+		GoblinType.WARRIOR:
+			return 24.0
+		GoblinType.ARCHER:
+			return 150.0
+		_:
+			return 20.0
 
 func _goblin_sheet_id() -> String:
 	match goblin_type:
@@ -513,6 +591,7 @@ func _apply_type_base_stats() -> void:
 		GoblinType.DRUMMER:
 			base_max_hp = 24; base_damage = 3; base_speed = 54.0
 			strength = 2; agility = 4; armor = 1
+	base_attack_range = attack_range
 	# personality (simple traits)
 	var roll := randf()
 	if roll < 0.34:
@@ -527,12 +606,51 @@ func _apply_type_base_stats() -> void:
 		base_max_hp = maxi(10, base_max_hp - 2)
 		agility += 1
 
+func _spec_key_for_type(t: int) -> String:
+	match t:
+		GoblinType.WARRIOR: return "warrior"
+		GoblinType.ARCHER: return "archer"
+		GoblinType.CARRIER: return "carrier"
+		GoblinType.GATHERER: return "gatherer"
+		GoblinType.DRUMMER: return "drummer"
+	return ""
+
+func _apply_spec_effects() -> void:
+	spec_hp_mult = 1.0
+	spec_dmg_mult = 1.0
+	spec_speed_mult = 1.0
+	spec_range_mult = 1.0
+	spec_armor_bonus = 0
+	spec_leash_bonus = 0.0
+	spec_low_hp_dmg_mult = 1.0
+	spec_aura_radius_mult = 1.0
+	spec_aura_power_mult = 1.0
+	spec_gold_mult = 1.0
+	var base_key: String = _spec_key_for_type(goblin_type)
+	if specialization == "" or base_key == "" or not SPEC_BRANCHES.has(base_key):
+		return
+	var branch: Dictionary = SPEC_BRANCHES[base_key]
+	if not branch.has(specialization):
+		return
+	var fx: Dictionary = branch[specialization]
+	spec_hp_mult = float(fx.get("hp_mult", 1.0))
+	spec_dmg_mult = float(fx.get("dmg_mult", 1.0))
+	spec_speed_mult = float(fx.get("speed_mult", 1.0))
+	spec_range_mult = float(fx.get("range_mult", 1.0))
+	spec_armor_bonus = int(fx.get("flat_armor", 0))
+	spec_leash_bonus = float(fx.get("leash_bonus", 0.0))
+	spec_low_hp_dmg_mult = float(fx.get("low_hp_dmg_mult", 1.0))
+	spec_aura_radius_mult = float(fx.get("aura_radius_mult", 1.0))
+	spec_aura_power_mult = float(fx.get("aura_power_mult", 1.0))
+	spec_gold_mult = float(fx.get("gold_mult", 1.0))
+
 func _recalc_stats() -> void:
-	var hp_mult_t: float = 1.0
+	_apply_spec_effects()
+	var hp_mult_t: float = spec_hp_mult
 	var hp_flat: float = 0.0
 	var dmg_mult_t: float = 1.0
-	var speed_mult_t: float = 1.0
-	armor_bonus = 0
+	var speed_mult_t: float = spec_speed_mult
+	armor_bonus = spec_armor_bonus
 	if _has_talent("survivor_tough_skin"):
 		hp_flat += 10.0
 		armor_bonus += 1
@@ -550,6 +668,7 @@ func _recalc_stats() -> void:
 	attack_damage = int(round((base_damage + int(floor(strength * 0.8)) + (level - 1)) * dmg_mult_t))
 	move_speed = (base_speed + agility * 1.8 + (level - 1) * 1.0) * speed_mult_t
 	attack_cooldown = maxf(0.35, 0.9 - agility * 0.03 - (level - 1) * 0.02)
+	attack_range = base_attack_range * spec_range_mult
 	exp_to_next = 20 + (level - 1) * 15
 
 func _has_talent(id: String) -> bool:
@@ -559,6 +678,251 @@ func _record_action_history(action: String) -> void:
 	if action == "":
 		return
 	action_history[action] = int(action_history.get(action, 0)) + 1
+
+func _add_aptitude(kind: String, amount: float = 1.0) -> void:
+	if amount <= 0.0 or not aptitude.has(kind):
+		return
+	aptitude[kind] = float(aptitude[kind]) + amount
+
+func _aptitude_ratio(kind: String) -> float:
+	var total: float = 0.0
+	for k: Variant in aptitude.keys():
+		total += float(aptitude[k])
+	if total <= 0.0:
+		return 0.0
+	return float(aptitude.get(kind, 0.0)) / total
+
+func dominant_aptitude() -> String:
+	# Явная склонность: вид деятельности даёт >= 38% очков и хотя бы 2 очка.
+	# Если перевеса нет — рост статов сбалансированный (+1/+1).
+	var total: float = 0.0
+	var best: String = ""
+	var best_v: float = 0.0
+	for k: Variant in APTITUDE_KINDS:
+		var v: float = float(aptitude.get(k, 0.0))
+		total += v
+		if v > best_v:
+			best_v = v
+			best = str(k)
+	if total <= 0.0 or best == "":
+		return ""
+	if best_v < 2.0 or best_v / total < 0.38:
+		return ""
+	return best
+
+func class_potential() -> Dictionary:
+	# Потенциал класса = деятельность (45%) + перевес прироста статов за уровни (40%) + база.
+	# Сила растёт от ближнего боя/переноски, Ловкость — от дальнего боя/сбора.
+	var diff: int = str_growth - agi_growth
+	var str_align: float = clampf(0.5 + 0.15 * float(diff), 0.0, 1.0)
+	var agi_align: float = clampf(0.5 - 0.15 * float(diff), 0.0, 1.0)
+	var body_str: float = clampf(0.5 + 0.10 * float(diff), 0.0, 1.0)
+	var body_agi: float = clampf(0.5 - 0.10 * float(diff), 0.0, 1.0)
+	return {
+		"warrior": clampf(0.15 + 0.45 * _aptitude_ratio("melee") + 0.40 * str_align, 0.0, 1.0),
+		"archer": clampf(0.15 + 0.45 * _aptitude_ratio("ranged") + 0.40 * agi_align, 0.0, 1.0),
+		"carrier": clampf(0.15 + 0.45 * _aptitude_ratio("carry") + 0.40 * body_str, 0.0, 1.0),
+		"gatherer": clampf(0.15 + 0.45 * _aptitude_ratio("gather") + 0.40 * body_agi, 0.0, 1.0),
+		"drummer": clampf(0.20 + 0.80 * _aptitude_ratio("support"), 0.0, 1.0),
+	}
+
+func evolution_candidate() -> String:
+	if is_leader or level < EVOLUTION_LEVEL_MIN or goblin_type != GoblinType.PEON:
+		return ""
+	var pot: Dictionary = class_potential()
+	var best: String = ""
+	var best_v: float = 0.0
+	for k: Variant in EVOLUTION_TARGETS:
+		var v: float = float(pot.get(k, 0.0))
+		if v > best_v:
+			best_v = v
+			best = str(k)
+	if best == "" or best_v < EVOLUTION_POTENTIAL_MIN:
+		return ""
+	var apt_kind: String = str(POTENTIAL_APTITUDE.get(best, ""))
+	if float(aptitude.get(apt_kind, 0.0)) < 3.0:
+		return ""
+	return best
+
+func _is_safe_to_evolve() -> bool:
+	if not alive:
+		return false
+	if state in [State.ATTACKING, State.FLEEING, State.HEALING, State.CARRYING]:
+		return false
+	if float(hp) / float(maxi(1, max_hp)) < 0.5:
+		return false
+	var e: Node2D = _find_nearest_enemy()
+	if e != null and is_instance_valid(e) and global_position.distance_to(e.global_position) < 220.0:
+		return false
+	var near_camp: bool = false
+	if world != null and world.has_method("get_camp"):
+		var c: Variant = world.get_camp()
+		if c != null and is_instance_valid(c) and ("active" in c) and bool(c.active):
+			near_camp = global_position.distance_to((c as Node2D).global_position) <= 240.0
+	if near_camp:
+		return true
+	if king != null and is_instance_valid(king):
+		return global_position.distance_to(king.global_position) <= 220.0
+	return false
+
+func _maybe_evolve() -> bool:
+	var target_key: String = evolution_candidate()
+	if target_key == "":
+		return false
+	if not _is_safe_to_evolve():
+		return false
+	return _evolve_to(target_key)
+
+func _apply_evolution_type_bases() -> void:
+	# Меняем базовые параметры класса, но сохраняем личность, уровень, таланты и накопленный рост.
+	match goblin_type:
+		GoblinType.WARRIOR:
+			base_max_hp = 30; base_damage = 6; base_speed = 52.0; base_attack_range = 24.0
+			strength = maxi(strength, 5)
+		GoblinType.ARCHER:
+			base_max_hp = 20; base_damage = 3; base_speed = 56.0; base_attack_range = 150.0
+			agility = maxi(agility, 5)
+		GoblinType.CARRIER:
+			base_max_hp = 24; base_damage = 3; base_speed = 56.0; base_attack_range = 20.0
+			strength = maxi(strength, 4)
+		GoblinType.GATHERER:
+			base_max_hp = 18; base_damage = 2; base_speed = 62.0; base_attack_range = 20.0
+			agility = maxi(agility, 5)
+		GoblinType.DRUMMER:
+			base_max_hp = 24; base_damage = 3; base_speed = 54.0; base_attack_range = 20.0
+			agility = maxi(agility, 4)
+			stones = maxi(stones, 5)
+		_:
+			pass
+
+func _evolve_to(target_key: String) -> bool:
+	if not EVOLUTION_TARGET_TYPES.has(target_key):
+		return false
+	var new_type: int = int(EVOLUTION_TARGET_TYPES[target_key])
+	if new_type == int(goblin_type) or is_leader:
+		return false
+	var old_type: int = int(goblin_type)
+	var pot_now: float = float(class_potential().get(target_key, 0.0))
+	var old_max: int = max_hp
+	goblin_type = new_type as GoblinType
+	_apply_evolution_type_bases()
+	_recalc_stats()
+	hp = mini(max_hp, hp + maxi(0, max_hp - old_max))
+	_refresh_visuals()
+	_clear_intents()
+	_attack_target = null
+	_gather_target = null
+	_pack_leader = null
+	_assigned_warrior = null
+	if state != State.CARRYING:
+		state = State.WANDER
+		_think_timer = 0.0
+	_stat("goblin_evolved")
+	_stat("evolution_peon_to_" + target_key)
+	if world != null and world.has_method("record_world_event"):
+		world.record_world_event("goblin_evolved", {
+			"name": goblin_name, "level": level, "from": _type_name_for_id(old_type),
+			"to": target_key, "class_ru": _type_name_for_id(new_type),
+			"strength": strength, "agility": agility, "str_growth": str_growth, "agi_growth": agi_growth,
+			"potential": pot_now, "aptitude": aptitude.duplicate(true),
+		})
+	_log("EVOLVE %s -> %s lv=%d pot=%.2f str_growth=%d agi_growth=%d" % [_type_name_for_id(old_type), _type_name_for_id(new_type), level, pot_now, str_growth, agi_growth])
+	if world != null and world.has_method("_show_note"):
+		world._show_note("%s становится: %s!" % [goblin_name, _type_name_for_id(new_type)])
+	if world != null and world.has_method("spawn_float_text"):
+		world.spawn_float_text(global_position + Vector2(0, -34), "→ %s!" % _type_name_for_id(new_type), Color(1.0, 0.86, 0.3))
+	_maybe_specialize()
+	return true
+
+func _pick_specialization() -> String:
+	var base_key: String = _spec_key_for_type(goblin_type)
+	if base_key == "" or not SPEC_BRANCHES.has(base_key):
+		return ""
+	match base_key:
+		"warrior":
+			return "veteran" if str_growth >= agi_growth else "berserker"
+		"archer":
+			return "sniper" if agi_growth >= str_growth else "hunter"
+		"carrier":
+			return "foreman" if agi_growth >= str_growth else "porter"
+		"gatherer":
+			return "pathfinder" if agi_growth >= str_growth else "treasure_hunter"
+		"drummer":
+			return "shaman" if agi_growth >= str_growth else "chieftain"
+	return ""
+
+func _maybe_specialize() -> bool:
+	if specialization != "" or goblin_type == GoblinType.PEON or level < SPECIALIZATION_LEVEL:
+		return false
+	var pick: String = _pick_specialization()
+	if pick == "":
+		return false
+	specialization = pick
+	var old_max: int = max_hp
+	_recalc_stats()
+	hp = mini(max_hp, hp + maxi(0, max_hp - old_max))
+	_stat("goblin_specialized")
+	_stat("specialization_" + pick)
+	if world != null and world.has_method("record_world_event"):
+		world.record_world_event("goblin_specialized", {"name": goblin_name, "type": _spec_key_for_type(goblin_type), "spec": pick, "spec_name": specialization_name_ru(), "level": level, "str_growth": str_growth, "agi_growth": agi_growth})
+	_log("SPECIALIZE %s %s lv=%d str_growth=%d agi_growth=%d" % [_spec_key_for_type(goblin_type), pick, level, str_growth, agi_growth])
+	if world != null and world.has_method("_show_note"):
+		world._show_note("%s — новая ветка: %s!" % [goblin_name, specialization_name_ru()])
+	return true
+
+func _type_name_for_id(t: int) -> String:
+	match t:
+		GoblinType.PEON: return "Пеон"
+		GoblinType.CARRIER: return "Носильщик"
+		GoblinType.WARRIOR: return "Воин"
+		GoblinType.GATHERER: return "Собиратель"
+		GoblinType.ARCHER: return "Лучник"
+		GoblinType.DRUMMER: return "Барабанщик"
+	return "Гоблин"
+
+func type_name_ru() -> String:
+	return _type_name_for_id(int(goblin_type))
+
+func specialization_name_ru() -> String:
+	if specialization == "":
+		return ""
+	var base_key: String = _spec_key_for_type(goblin_type)
+	if base_key == "" or not SPEC_BRANCHES.has(base_key) or not (SPEC_BRANCHES[base_key] as Dictionary).has(specialization):
+		return ""
+	return str(SPEC_BRANCHES[base_key][specialization].get("name_ru", specialization))
+
+func specialization_desc_ru() -> String:
+	if specialization == "":
+		return ""
+	var base_key: String = _spec_key_for_type(goblin_type)
+	if base_key == "" or not SPEC_BRANCHES.has(base_key) or not (SPEC_BRANCHES[base_key] as Dictionary).has(specialization):
+		return ""
+	return str(SPEC_BRANCHES[base_key][specialization].get("desc", ""))
+
+func development_summary_ru() -> String:
+	var dom: String = dominant_aptitude()
+	var apt_txt: String = "Склонность: ровная (СИЛ+%d/ЛОВ+%d)" % [str_growth, agi_growth]
+	if dom != "":
+		apt_txt = "Склонность: %s %d%% (СИЛ+%d/ЛОВ+%d)" % [str(APTITUDE_NAMES_RU.get(dom, dom)), int(round(_aptitude_ratio(dom) * 100.0)), str_growth, agi_growth]
+	var pot: Dictionary = class_potential()
+	var parts: Array = []
+	for k: Variant in EVOLUTION_TARGETS:
+		var cname: String = _type_name_for_id(int(EVOLUTION_TARGET_TYPES[k]))
+		parts.append("%s %d%%" % [cname, int(round(float(pot.get(k, 0.0)) * 100.0))])
+	var out: String = apt_txt + "\nПотенциал: " + " · ".join(parts)
+	if specialization != "":
+		out += "\nВетка: %s — %s" % [specialization_name_ru(), specialization_desc_ru()]
+	elif goblin_type == GoblinType.PEON and level >= EVOLUTION_LEVEL_MIN:
+		var cand: String = evolution_candidate()
+		if cand != "":
+			out += "\nГотов стать: %s — нужен покой у короля или на стоянке" % _type_name_for_id(int(EVOLUTION_TARGET_TYPES[cand]))
+		else:
+			out += "\nСтановление: нужен явный перевес склонности (порог %d%%)" % int(round(EVOLUTION_POTENTIAL_MIN * 100.0))
+	elif goblin_type == GoblinType.PEON:
+		out += "\nСтановление: со 2 уровня, по склонности и приросту статов"
+	elif level < SPECIALIZATION_LEVEL:
+		out += "\nВетка специализации: с %d уровня" % SPECIALIZATION_LEVEL
+	return out
 
 func _pick_talent_branch() -> String:
 	if talent_branch != "":
@@ -632,6 +996,11 @@ func make_snapshot() -> Dictionary:
 		"personal_gold": personal_gold,
 		"stones": stones,
 		"action_history": action_history.duplicate(true),
+		"specialization": specialization,
+		"str_growth": str_growth,
+		"agi_growth": agi_growth,
+		"aptitude": aptitude.duplicate(true),
+		"base_attack_range": base_attack_range,
 		"is_leader": is_leader,
 	}
 
@@ -650,13 +1019,21 @@ func apply_snapshot(snap: Dictionary) -> void:
 	base_max_hp = int(snap.get("base_max_hp", base_max_hp))
 	base_damage = int(snap.get("base_damage", base_damage))
 	base_speed = float(snap.get("base_speed", base_speed))
-	attack_range = float(snap.get("attack_range", attack_range))
+	base_attack_range = float(snap.get("base_attack_range", _base_attack_range_for_type()))
+	attack_range = float(snap.get("attack_range", base_attack_range))
 	talents.clear()
 	var tal_src: Variant = snap.get("talents", [])
 	if tal_src is Array:
 		for t: Variant in tal_src:
 			talents.append(str(t))
 	talent_branch = str(snap.get("talent_branch", ""))
+	specialization = str(snap.get("specialization", ""))
+	str_growth = int(snap.get("str_growth", 0))
+	agi_growth = int(snap.get("agi_growth", 0))
+	var apt_src: Variant = snap.get("aptitude", {})
+	if apt_src is Dictionary:
+		for k: Variant in aptitude.keys():
+			aptitude[k] = float((apt_src as Dictionary).get(k, 0.0))
 	personal_gold = int(snap.get("personal_gold", 0))
 	stones = int(snap.get("stones", 0))
 	var hist_src: Variant = snap.get("action_history", {})
@@ -711,14 +1088,31 @@ func receive_bounty_reward(gold_amount: int, exp_amount: int, _kind: String = ""
 
 func level_up() -> void:
 	level += 1
-	# growth per level
-	strength += 1
-	agility += 1
+	# Дифференцированный рост: ведущая склонность усиливает профильный стат (+2/+0),
+	# без явного перевеса — прежний сбалансированный рост (+1/+1).
+	var dom: String = dominant_aptitude()
+	var str_gain: int = 1
+	var agi_gain: int = 1
+	match dom:
+		"melee", "carry":
+			str_gain = 2
+			agi_gain = 0
+		"ranged", "gather":
+			str_gain = 0
+			agi_gain = 2
+		_:
+			str_gain = 1
+			agi_gain = 1
+	strength += str_gain
+	agility += agi_gain
+	str_growth += str_gain
+	agi_growth += agi_gain
 	if level % 2 == 0:
 		armor += 1
 	var old_max: int = max_hp
 	_recalc_stats()
 	hp = min(max_hp, hp + (max_hp - old_max))
+	_maybe_specialize()
 	_maybe_pick_talent()
 
 func _process(delta: float) -> void:
@@ -761,6 +1155,7 @@ func _process(delta: float) -> void:
 		_update_carry_motivation(soft_dt)
 		_update_healing(soft_dt)
 		_update_passive_regen(soft_dt)
+		_maybe_evolve()
 	_tick_combat_timers(delta)
 	_think_timer -= delta
 	if _think_timer <= 0.0:
@@ -897,6 +1292,7 @@ func _update_social_roles(delta: float) -> void:
 			_drum_call_timer = 25.0
 			if world != null and world.has_method("spawn_drum_call"):
 				world.spawn_drum_call(global_position, self)
+				_add_aptitude("support", 1.0)
 	if goblin_type != GoblinType.ARCHER and goblin_type != GoblinType.DRUMMER:
 		_pack_leader_timer -= delta
 		if _pack_leader_timer <= 0.0 or _pack_leader == null or not is_instance_valid(_pack_leader) or _unreachable_stimuli.has(int(_pack_leader.get_instance_id())):
@@ -976,6 +1372,13 @@ func _update_carry_motivation(delta: float) -> void:
 		if _has_talent("carrier_tireless"):
 			drain_mult *= 0.70
 		carry_motivation -= delta * CARRY_DRAIN_PER_SEC * drain_mult
+		_add_aptitude("carry", delta * 0.60)
+		# Переноска носилок — тоже труд и опыт: иначе пеоны никогда не растут и не становятся классами.
+		_carry_exp_acc += delta * 0.45
+		if _carry_exp_acc >= 1.0:
+			var ex_gain: int = int(floor(_carry_exp_acc))
+			_carry_exp_acc -= float(ex_gain)
+			gain_exp(ex_gain)
 	carry_motivation = clampf(carry_motivation, 0.0, 100.0)
 	if state == State.CARRYING and _has_talent("carrier_iron_grip"):
 		carry_motivation = maxf(carry_motivation, 10.0)
@@ -1587,15 +1990,22 @@ func _carry_need_factor() -> float:
 func _apply_drummer_aura(delta: float) -> void:
 	if world == null or not world.has_method("get_goblins"):
 		return
+	var aura_radius: float = DRUMMER_AURA_RADIUS * spec_aura_radius_mult
+	var affected: int = 0
 	for g: Variant in world.get_goblins():
 		if not is_instance_valid(g): continue
 		if g == self: continue
 		var d: float = global_position.distance_to((g as Node2D).global_position)
-		if d < DRUMMER_AURA_RADIUS:
-			var t: float = 1.0 - clampf(d / DRUMMER_AURA_RADIUS, 0.0, 1.0)
-			var mult: float = DRUMMER_AURA_OWN_WARRIOR_MULT if (g == _assigned_warrior) else 1.0
+		if d < aura_radius:
+			affected += 1
+			var t: float = 1.0 - clampf(d / aura_radius, 0.0, 1.0)
+			var mult: float = (DRUMMER_AURA_OWN_WARRIOR_MULT if (g == _assigned_warrior) else 1.0) * spec_aura_power_mult
 			if "carry_motivation" in g:
 				g.carry_motivation = clampf(g.carry_motivation + delta * 10.0 * t * mult, 0.0, 100.0)
+			if g.has_method("_add_aptitude"):
+				g._add_aptitude("support", 0.002)
+	if affected > 0:
+		_add_aptitude("support", delta * 0.25 * float(affected))
 
 func _stimulus_influence(kind: String) -> float:
 	# Returns 0..~1 influence based on nearest stimulus of kind and its radius/power.
@@ -1866,6 +2276,7 @@ func _on_arrived() -> void:
 			if slot != -1:
 				_carry_slot = slot
 				state = State.CARRYING
+				_add_aptitude("carry", 1.0)
 				set_meta("want_carry", false)
 				_log("CARRY attached slot=%d motiv=%.1f" % [slot, carry_motivation])
 				_stat("carry_attached")
@@ -1914,6 +2325,7 @@ func _on_arrived() -> void:
 					_gather_target.queue_free()
 				if taken_ok_e:
 					receive_bounty_reward(rg, re, "explore")
+					_add_aptitude("gather", 2.0)
 					var main_node := get_parent()
 					if main_node != null and main_node.has_method("spawn_float_text"):
 						main_node.spawn_float_text(global_position + Vector2(0, -28), "+%d зол. +%d опыта" % [rg, re], Color(0.6,0.9,1.0))
@@ -1934,6 +2346,7 @@ func _on_arrived() -> void:
 					if not _gather_target.has_method("take"):
 						_gather_target.queue_free()
 					stones += 1
+					_add_aptitude("gather", 1.0)
 					gain_exp(2)
 					_gather_target = null
 				state = State.WANDER
@@ -1950,8 +2363,11 @@ func _on_arrived() -> void:
 			var stim_id := str(_gather_target.name) if _gather_target != null and is_instance_valid(_gather_target) else ""
 			var stim_uid := str(_gather_target.get_instance_id()) if _gather_target != null and is_instance_valid(_gather_target) else ""
 			if taken_ok:
+				if specialization == "treasure_hunter":
+					gold_amount = int(ceil(float(gold_amount) * spec_gold_mult))
 				if world != null and world.has_method("add_gold"):
 					world.add_gold(gold_amount)
+				_add_aptitude("gather", 1.5)
 				gain_exp(10 if _has_talent("scout_keen_eye") else 8)
 				_stat("gold_picked")
 				_record_decision("pickup_gold", "gold_taken", float(gold_amount), _gather_target, {"gold": gold_amount, "stim_id": stim_id, "stim_uid": stim_uid})
@@ -1972,7 +2388,9 @@ func _is_safe_enough() -> bool:
 	return global_position.distance_to(enemy.global_position) > 140.0
 
 func _calc_outgoing_damage(target: Variant, base_dmg: int) -> int:
-	var dmg: float = float(base_dmg)
+	var dmg: float = float(base_dmg) * spec_dmg_mult
+	if spec_low_hp_dmg_mult > 1.0 and float(hp) / float(maxi(1, max_hp)) < 0.50:
+		dmg *= spec_low_hp_dmg_mult
 	if _has_talent("warrior_hard_hit"):
 		dmg *= 1.20
 	if _has_talent("warrior_berserk") and float(hp) / float(maxi(1, max_hp)) < 0.40:
@@ -2012,6 +2430,7 @@ func _do_attack(delta: float) -> void:
 			if _attack_target.has_method("take_damage"):
 				var throw_dmg: int = _calc_outgoing_damage(_attack_target, maxi(2, attack_damage))
 				_attack_target.take_damage(throw_dmg, self)
+				_add_aptitude("ranged", 1.2)
 				if not ("is_camp_vermin" in _attack_target and bool(_attack_target.is_camp_vermin)):
 					gain_exp(1)
 				_record_decision("attack_hit", "throw_hit", float(throw_dmg), _attack_target, {"kind":"stone","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
@@ -2033,6 +2452,7 @@ func _do_attack(delta: float) -> void:
 			if _attack_target.has_method("take_damage"):
 				var melee_dmg: int = _calc_outgoing_damage(_attack_target, attack_damage)
 				_attack_target.take_damage(melee_dmg, self)
+				_add_aptitude("ranged" if attack_range > 60.0 else "melee", 1.0)
 				if not ("is_camp_vermin" in _attack_target and bool(_attack_target.is_camp_vermin)):
 					gain_exp(1) # small exp for using attack skill
 				_record_decision("attack_hit", "melee_hit", float(melee_dmg), _attack_target, {"kind":"melee","target_hp": int(_attack_target.hp) if ("hp" in _attack_target) else -1, "target_hp_max": int(_attack_target.max_hp) if ("max_hp" in _attack_target) else -1})
@@ -2634,6 +3054,7 @@ func _personal_leash() -> float:
 		base += 60.0
 	if _has_talent("scout_shadow"):
 		base += 100.0
+	base += spec_leash_bonus
 	return maxf(80.0, base)
 
 
@@ -2970,6 +3391,13 @@ func _draw() -> void:
 
 	# shadow
 	draw_circle(Vector2(0, 6), 6, Color(0, 0, 0, 0.18))
+	# Золотой ромб над пеоном, который созрел для становления классом.
+	if goblin_type == GoblinType.PEON and level >= EVOLUTION_LEVEL_MIN and evolution_candidate() != "":
+		var marker_y: float = -27.0 + sin(_bob_t * 4.0) * 1.5
+		var mc := Color(1.0, 0.85, 0.25, 0.85 + 0.15 * sin(_bob_t * 5.0))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(0, marker_y + 5), Vector2(-4, marker_y), Vector2(0, marker_y - 5), Vector2(4, marker_y)
+		]), mc)
 
 	var drew_sprite: bool = _draw_goblin_sprite(is_moving, is_attacking, bob)
 	if not drew_sprite:

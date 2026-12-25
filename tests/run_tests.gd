@@ -78,6 +78,7 @@ func _init() -> void:
 	_test_analyst_p0_fixes()
 	_test_revive_and_leaders()
 	_test_local_life_leash()
+	_test_goblin_development()
 	_test_lair_defense_and_damage()
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
@@ -1095,6 +1096,158 @@ func _test_local_life_leash() -> void:
 	_assert(PT.evaluate_ctx({"hp_ratio": 0.9, "explore_dist": 200.0, "explore_eligible": 0.0}).get("action", "") != "explore", "explore: policy needs skips ineligible explorer")
 	p.free()
 	g.free()
+
+
+func _test_goblin_development() -> void:
+	var G = load("res://scripts/goblin.gd")
+	# 1) Без явной склонности — сбалансированный рост +1/+1, становление не готово.
+	var g = G.new()
+	g.alive = true
+	g.goblin_type = g.GoblinType.PEON
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	var s0: int = g.strength
+	var a0: int = g.agility
+	g.gain_exp(g.exp_to_next)
+	_assert(g.level == 2 and g.str_growth == 1 and g.agi_growth == 1, "dev: no aptitude -> balanced +1/+1 growth")
+	_assert(g.strength == s0 + 1 and g.agility == a0 + 1, "dev: balanced growth applies +1/+1 stats")
+	_assert(g.evolution_candidate() == "", "dev: peon without clear aptitude does not evolve")
+	g.free()
+	# 2) Доминирует ближний бой -> Сила растёт быстрее -> потенциал воина.
+	var w = G.new()
+	w.alive = true
+	w.goblin_type = w.GoblinType.PEON
+	w._apply_type_base_stats()
+	w._recalc_stats()
+	w.aptitude["melee"] = 10.0
+	var ws0: int = w.strength
+	var wa0: int = w.agility
+	w.gain_exp(w.exp_to_next)
+	_assert(w.strength == ws0 + 2 and w.agility == wa0, "dev: melee aptitude gives +2 STR / +0 AGI on level up")
+	_assert(w.str_growth == 2 and w.agi_growth == 0, "dev: str/agi growth counters track differential growth")
+	_assert(float(w.class_potential()["warrior"]) >= 0.75, "dev: STR growth + melee gives warrior potential >= 0.75")
+	_assert(float(w.class_potential()["archer"]) < 0.5, "dev: warrior build has low archer potential")
+	_assert(w.evolution_candidate() == "warrior", "dev: melee peon candidate is warrior")
+	_assert(w.development_summary_ru().contains("Воин"), "dev: inspector summary shows potentials")
+	# 3) Безопасность: без короля/стоянки становление не запускается, _maybe_evolve ждёт.
+	var stub = StubWorld.new()
+	var sk = StubKing.new()
+	sk.global_position = w.global_position
+	w.hp = w.max_hp
+	w.world = stub
+	w.king = sk
+	w.state = w.State.WANDER
+	# король рядом -> можно становиться
+	var evolved_ok: bool = w._maybe_evolve()
+	_assert(evolved_ok == true and int(w.goblin_type) == int(w.GoblinType.WARRIOR), "dev: peon evolves into warrior near king")
+	_assert(int(stub.stats.get("goblin_evolved", 0)) == 1 and int(stub.stats.get("evolution_peon_to_warrior", 0)) == 1, "dev: evolution counters recorded")
+	_assert(w.level == 2 and w.str_growth == 2, "dev: evolution preserves level and growth")
+	# 4) Лидеры не меняют класс.
+	var ldr = G.new()
+	ldr.alive = true
+	ldr.goblin_type = ldr.GoblinType.PEON
+	ldr._apply_type_base_stats()
+	ldr._recalc_stats()
+	ldr.aptitude["melee"] = 10.0
+	ldr.gain_exp(ldr.exp_to_next)
+	ldr.is_leader = true
+	_assert(ldr.evolution_candidate() == "" and ldr._evolve_to("warrior") == false, "dev: leaders do not evolve class")
+	ldr.free()
+	# 5) Дальний бой -> Ловкость -> лучник.
+	var r = G.new()
+	r.alive = true
+	r.goblin_type = r.GoblinType.PEON
+	r._apply_type_base_stats()
+	r._recalc_stats()
+	r.aptitude["ranged"] = 10.0
+	var rs0: int = r.strength
+	var ra0: int = r.agility
+	r.gain_exp(r.exp_to_next)
+	_assert(r.strength == rs0 and r.agility == ra0 + 2, "dev: ranged aptitude gives +0 STR / +2 AGI on level up")
+	_assert(r.evolution_candidate() == "archer", "dev: AGI growth + ranged gives archer candidate")
+	_assert(r._evolve_to("archer") == true and int(r.goblin_type) == int(r.GoblinType.ARCHER), "dev: peon evolves into archer")
+	_assert(r.attack_range >= 120.0, "dev: evolved archer has ranged attack_range")
+	r.free()
+	# 6) Сбор -> собиратель; переноска -> носильщик; поддержка -> барабанщик.
+	var ga = G.new()
+	ga.alive = true
+	ga.goblin_type = ga.GoblinType.PEON
+	ga._apply_type_base_stats()
+	ga.aptitude["gather"] = 10.0
+	ga.gain_exp(ga.exp_to_next)
+	_assert(ga.evolution_candidate() == "gatherer" and ga.agi_growth == 2, "dev: gather aptitude -> gatherer")
+	ga.free()
+	var ca = G.new()
+	ca.alive = true
+	ca.goblin_type = ca.GoblinType.PEON
+	ca._apply_type_base_stats()
+	ca.aptitude["carry"] = 10.0
+	ca.gain_exp(ca.exp_to_next)
+	_assert(ca.evolution_candidate() == "carrier" and ca.str_growth == 2, "dev: carry aptitude -> carrier")
+	ca.free()
+	var dr = G.new()
+	dr.alive = true
+	dr.goblin_type = dr.GoblinType.PEON
+	dr._apply_type_base_stats()
+	dr.aptitude["support"] = 10.0
+	dr.gain_exp(dr.exp_to_next)
+	_assert(dr.str_growth == 1 and dr.agi_growth == 1, "dev: support aptitude keeps balanced stat growth")
+	_assert(dr.evolution_candidate() == "drummer" and dr._evolve_to("drummer"), "dev: support aptitude -> drummer")
+	_assert(dr.stones >= 5, "dev: evolved drummer receives stones for throws")
+	dr.free()
+	# 7) Ветки второго уровня с 4 уровня: выбор по перевесу прироста статов.
+	var v = G.new()
+	v.alive = true
+	v.goblin_type = v.GoblinType.WARRIOR
+	v._apply_type_base_stats()
+	v._recalc_stats()
+	v.level = 3
+	v.str_growth = 4
+	v.agi_growth = 0
+	var hp_before: int = v.max_hp
+	v.gain_exp(v.exp_to_next)
+	_assert(v.level == 4 and v.specialization == "veteran", "dev: STR-growth warrior specializes into veteran at lv4")
+	_assert(v.specialization_name_ru() == "Ветеран" and v.max_hp > hp_before, "dev: veteran grants +20% HP")
+	_assert(v._calc_outgoing_damage(null, 100) == 115, "dev: veteran grants +15% damage")
+	v.free()
+	var b = G.new()
+	b.alive = true
+	b.goblin_type = b.GoblinType.WARRIOR
+	b._apply_type_base_stats()
+	b._recalc_stats()
+	b.agi_growth = 3
+	b.str_growth = 0
+	b._recalc_stats()
+	b.specialization = b._pick_specialization()
+	b._recalc_stats()
+	b.hp = int(b.max_hp * 0.3)
+	_assert(b.specialization == "berserker" and b._calc_outgoing_damage(null, 100) == 120, "dev: AGI-growth warrior -> berserker (low HP damage bonus)")
+	b.free()
+	var sn = G.new()
+	sn.alive = true
+	sn.goblin_type = sn.GoblinType.ARCHER
+	sn._apply_type_base_stats()
+	sn._recalc_stats()
+	sn.agi_growth = 3
+	sn.str_growth = 0
+	sn._recalc_stats()
+	sn.specialization = sn._pick_specialization()
+	sn._recalc_stats()
+	_assert(sn.specialization == "sniper" and absf(sn.attack_range - 187.5) < 0.01, "dev: AGI-growth archer -> sniper with +25% range")
+	sn.free()
+	# 8) Снимок сохраняет склонности, прирост и ветку.
+	var snap: Dictionary = w.make_snapshot()
+	_assert(snap.has("aptitude") and snap.has("str_growth") and snap.has("specialization"), "dev: snapshot includes development fields")
+	var w2 = G.new()
+	w2.goblin_type = w.GoblinType.PEON
+	w2._apply_type_base_stats()
+	w2._recalc_stats()
+	w2.apply_snapshot(snap)
+	_assert(w2.str_growth == 2 and w2.agi_growth == 0 and absf(float(w2.aptitude.get("melee", 0.0)) - 10.0) < 0.01, "dev: snapshot restores aptitude and growth")
+	w2.free()
+	w.free()
+	stub.free()
+	sk.free()
 
 
 func _test_lair_defense_and_damage() -> void:
