@@ -12,7 +12,8 @@ const HudBarScript = preload("res://scripts/hud_bar.gd")
 const HudRouteScript = preload("res://scripts/hud_route.gd")
 const HudMinimapScript = preload("res://scripts/hud_minimap.gd")
 
-const PLAY_AREA = preload("res://scripts/game_input.gd").PLAY_AREA
+const Panels = preload("res://scripts/hud_panels.gd")
+var panels := Panels.new()
 const SKIN := "res://assets/ui/skin/"
 const ICONS := "res://assets/ui/icons/"
 
@@ -116,6 +117,8 @@ func setup(main_ref) -> void:
 	_build_frame()
 	_build_hidden_info()
 	_build_top_bar()
+	add_child(panels)
+	panels.layout_changed.connect(_layout_changed)
 	_build_squad_panel()
 	_build_goals_panel()
 	_build_campaign_panel()
@@ -134,17 +137,38 @@ func setup(main_ref) -> void:
 # ---------------------------------------------------------------------------
 
 func _build_frame() -> void:
-	# Под панелями может оказаться пространство за краем карты.
-	var end := PLAY_AREA.end
-	var start := PLAY_AREA.position
-	for rect in [Rect2(0, 0, 1280, start.y), Rect2(0, end.y, 1280, 720 - end.y),
-			Rect2(0, start.y, start.x, PLAY_AREA.size.y), Rect2(end.x, start.y, 1280 - end.x, PLAY_AREA.size.y)]:
+	# Частично свёрнутая колонка может открывать край мира за границей карты.
+	var backdrop := CanvasLayer.new()
+	backdrop.layer = -1
+	add_child(backdrop)
+	var background := ColorRect.new()
+	background.color = Color("191912")
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	background.size = Vector2(1280, 720)
+	backdrop.add_child(background)
+	for rect in [Rect2(0, 0, 1280, Panels.FIELD.position.y), Rect2(0, Panels.FIELD.end.y, 1280, 720 - Panels.FIELD.end.y)]:
 		var strip := ColorRect.new()
-		strip.color = Color("191912")
+		strip.color = background.color
 		strip.position = rect.position
 		strip.size = rect.size
 		strip.mouse_filter = Control.MOUSE_FILTER_STOP
 		add_child(strip)
+
+func _layout_changed() -> void:
+	if main.input_controller != null:
+		main.input_controller.layout_changed()
+	if not panels.bodies.map.visible and main.poi_spawn_mode != "":
+		main._set_poi_spawn_mode("")
+	_refresh_event_labels()
+	refresh_hud()
+	update_goblin_info()
+
+func _side_panel(id: String, title: String, rect: Rect2) -> NinePatchRect:
+	var bg := _panel_bg(rect.position.x, rect.position.y, rect.size.x, rect.size.y, panels)
+	bg.name = id + "Panel"
+	panels.register(id, title, bg)
+	_label(bg, title, 16, 5, rect.size.x - 60, 22, 15, COL_GOLD_BRIGHT, 2)
+	return bg
 
 func _tex(path: String) -> Texture2D:
 	if _tex_cache.has(path):
@@ -345,8 +369,7 @@ func _build_top_bar() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_squad_panel() -> void:
-	var bg := _panel_bg(8, 86, 314, 198)
-	_label(bg, "Отряд", 16, 5, 140, 22, 15, COL_GOLD_BRIGHT, 2)
+	var bg := _side_panel("squad", "Отряд", Rect2(8, 86, 314, 198))
 	_squad_summary_1 = _label(bg, "", 16, 29, 284, 18, 12, COL_CREAM, 1)
 	_squad_summary_2 = _label(bg, "", 16, 46, 284, 18, 12, COL_CREAM, 1)
 	_squad_summary_3 = _label(bg, "", 16, 63, 284, 17, 11, COL_MUTED, 1)
@@ -398,8 +421,7 @@ func _build_squad_panel() -> void:
 	bg.add_child(btn_up)
 
 func _build_goals_panel() -> void:
-	var bg := _panel_bg(8, 290, 314, 196)
-	_label(bg, "Окрестности", 16, 5, 140, 22, 15, COL_GOLD_BRIGHT, 2)
+	var bg := _side_panel("goals", "Окрестности", Rect2(8, 290, 314, 196))
 	var rows_y: Array[float] = [34.0, 86.0, 138.0]
 	for i in range(3):
 		var y: float = rows_y[i]
@@ -416,8 +438,7 @@ func _build_goals_panel() -> void:
 			_goal_punitive_sub = _label(bg, "—", 38, y + 20, 224, 19, 11, COL_MUTED, 1)
 
 func _build_campaign_panel() -> void:
-	var bg := _panel_bg(8, 488, 314, 74)
-	_label(bg, "Поход", 0, 6, 314, 20, 14, COL_GOLD_BRIGHT, 2, HORIZONTAL_ALIGNMENT_CENTER)
+	var bg := _side_panel("route", "Поход", Rect2(8, 488, 314, 74))
 	_label(bg, "Старт", 14, 25, 52, 20, 12, COL_CREAM, 1)
 	_label(bg, "Финиш", 242, 25, 58, 20, 12, COL_CREAM, 1, HORIZONTAL_ALIGNMENT_RIGHT)
 	_campaign_route = HudRouteScript.new()
@@ -427,10 +448,9 @@ func _build_campaign_panel() -> void:
 	_campaign_dist = _label(bg, "до финиша: —", 0, 44, 314, 18, 12, COL_MUTED, 1, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _build_minimap_panel() -> void:
-	var bg := _panel_bg(8, 564, 314, 152)
-	_label(bg, "Карта", 16, 7, 100, 21, 14, COL_GOLD_BRIGHT, 2)
+	var bg := _side_panel("map", "Карта", Rect2(8, 564, 314, 152))
 	if main.mission != null:
-		_label(bg, "◎ Цель вылазки", 150, 7, 148, 21, 12, COL_GOLD, 1, HORIZONTAL_ALIGNMENT_RIGHT)
+		_label(bg, "◎ Цель вылазки", 120, 7, 148, 21, 12, COL_GOLD, 1, HORIZONTAL_ALIGNMENT_RIGHT)
 	_minimap = HudMinimapScript.new()
 	_minimap.main = main
 	_minimap.position = Vector2(14, 30)
@@ -465,8 +485,7 @@ func _on_lair_button(mode: String) -> void:
 # ---------------------------------------------------------------------------
 
 func _build_goblin_panel() -> void:
-	var bg := _panel_bg(970, 86, 302, 466)
-	_label(bg, "Инспектор", 16, 5, 160, 22, 15, COL_GOLD_BRIGHT, 2)
+	var bg := _side_panel("inspector", "Инспектор", Rect2(970, 86, 302, 466))
 
 	var tile := Panel.new()
 	tile.position = Vector2(16, 34)
@@ -519,8 +538,7 @@ func _build_goblin_panel() -> void:
 	goblin_info_label.text = "Выбери гоблина на карте (ЛКМ), чтобы увидеть действие, причину и варианты.\n\nZ — лазарет, U — улучшения короля, L — назначить лидера."
 
 func _build_events_panel() -> void:
-	var bg := _panel_bg(970, 560, 302, 156)
-	_label(bg, "События", 16, 5, 160, 22, 15, COL_GOLD_BRIGHT, 2)
+	var bg := _side_panel("events", "События", Rect2(970, 560, 302, 156))
 	var paper := TextureRect.new()
 	paper.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	paper.texture = _tex(SKIN + "parchment.png")
@@ -611,7 +629,7 @@ func _build_action_bar() -> void:
 		_action_cd_labels[type_id] = _label(btn, "", 8, 4, 42, 18, 10, COL_GOLD_BRIGHT, 2)
 
 func _build_hint() -> void:
-	_label(self, "ПКМ — цель   ·   ЛКМ — выбор   ·   U / Z — панели   ·   Esc — назад   ·   F11 — экран", 324, 701, 632, 18, 12, COL_CREAM, 2, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(self, "ПКМ — цель   ·   Tab — панели   ·   U / Z — улучшения и лазарет   ·   Esc — назад", 324, 701, 632, 18, 12, COL_CREAM, 2, HORIZONTAL_ALIGNMENT_CENTER)
 
 # ---------------------------------------------------------------------------
 # Модальные панели (лазарет, улучшения, статус)
@@ -698,16 +716,11 @@ func refresh_hud() -> void:
 		return
 	var king = main.king
 	var map = main.map
-	if _minimap != null:
+	if panels.bodies.map.visible:
 		_debug_controls.visible = main.debug_draw
 		_minimap.size.y = 82 if main.debug_draw else 108
 		_minimap.refresh()
 
-	var squad: Array = main.get_goblins()
-	var counts := _goblin_counts_all(squad)
-	var alive := squad.size()
-	var fallen: int = main.fallen_goblins.size()
-	var leaders := CampaignScript.live_leaders_count(squad)
 	var avg_mot: float = main._avg_carry_motivation()
 	var carrier_max: int = int(king.max_carriers) if "max_carriers" in king else 4
 	var carrier_now: int = int(king.attached_carriers) if "attached_carriers" in king else 0
@@ -723,6 +736,28 @@ func refresh_hud() -> void:
 	_anger_bar.set_values(float(main.human_anger), float(main.HUMAN_ANGER_MAX), "")
 	_update_anger_badge()
 
+	if panels.bodies.squad.visible or revive_panel.visible:
+		var squad: Array = main.get_goblins()
+		var leaders := CampaignScript.live_leaders_count(squad)
+		if panels.bodies.squad.visible:
+			_refresh_squad(squad, leaders)
+		if revive_panel.visible:
+			refresh_revive_ui(squad.size(), leaders)
+	if panels.bodies.goals.visible:
+		_update_goals(king, map)
+	if panels.bodies.route.visible:
+		_update_campaign(king, map)
+	_update_action_cooldowns()
+
+	if info_label != null:
+		info_label.text = "seed=%d hp=%d/%d gold=%d enemies=%d lairs=%d debug=%s" % [int(map.map_seed), int(king.hp), int(king.max_hp), int(main.gold), main.get_enemies().size(), main.lairs.size(), "on" if main.debug_draw else "off"]
+	if upgrades_panel.visible and main.gold != _upgrade_gold:
+		refresh_upgrades_ui()
+
+func _refresh_squad(squad: Array, leaders: int) -> void:
+	var counts := _goblin_counts_all(squad)
+	var alive := squad.size()
+	var fallen: int = main.fallen_goblins.size()
 	_squad_summary_1.text = "Пеоны %d · Носильщики %d · Воины %d" % [counts[0], counts[1], counts[2]]
 	_squad_summary_2.text = "Собиратели %d · Лучники %d · Барабанщики %d" % [counts[3], counts[4], counts[5]]
 	_squad_summary_3.text = "Всего %d/%d · Павшие %d · Лидеры %d/%d" % [alive, main.MAX_GOBLINS, fallen, leaders, main.MAX_LEADERS]
@@ -730,17 +765,6 @@ func refresh_hud() -> void:
 		(_squad_count_labels[i] as Label).text = str(counts[i]) if i < counts.size() else "0"
 		if i < _squad_icon_nodes.size():
 			(_squad_icon_nodes[i] as TextureRect).modulate = Color(1, 1, 1, 1.0 if int(counts[i]) > 0 else 0.42)
-
-	_update_goals(king, map)
-	_update_campaign(king, map)
-	_update_action_cooldowns()
-
-	if info_label != null:
-		info_label.text = "seed=%d hp=%d/%d gold=%d enemies=%d lairs=%d debug=%s" % [int(map.map_seed), int(king.hp), int(king.max_hp), int(main.gold), main.get_enemies().size(), main.lairs.size(), "on" if main.debug_draw else "off"]
-	if upgrades_panel.visible and main.gold != _upgrade_gold:
-		refresh_upgrades_ui()
-	if revive_panel.visible:
-		refresh_revive_ui(alive, leaders)
 
 func _update_anger_badge() -> void:
 	if _anger_badge == null:
@@ -875,19 +899,28 @@ func add_event(message: String) -> void:
 	_event_history.append(message)
 	if _event_history.size() > _event_labels.size():
 		_event_history.pop_front()
+	_refresh_event_labels()
+
+func _refresh_event_labels() -> void:
+	if not panels.bodies.events.visible:
+		return
 	for i in range(_event_history.size()):
 		var line: Label = _event_labels[i]
 		line.text = _event_history[i]
 		line.tooltip_text = line.text
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB:
+		panels.toggle_all()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseMotion and main != null and main.is_inside_tree():
 		# Запоминаем только позицию над открытой центральной областью карты,
 		# чтобы клик по кнопке HUD не ставил стимул под самой панелью.
 		var vp: Viewport = get_viewport()
 		if vp != null:
 			var mp: Vector2 = vp.get_mouse_position()
-			if PLAY_AREA.has_point(mp):
+			if main.input_controller.accepts_map_point(mp):
 				_last_map_mouse = main.get_global_mouse_position()
 
 func _action_target_pos() -> Vector2:
@@ -1115,7 +1148,7 @@ func _ru_stim_name(t: int) -> String:
 		_: return "Стимул"
 
 func update_goblin_info() -> void:
-	if main == null or goblin_info_label == null:
+	if main == null or goblin_info_label == null or not panels.bodies.inspector.visible:
 		return
 	if main.selected_goblin == null or not is_instance_valid(main.selected_goblin):
 		_insp_name.text = "—"
