@@ -19,7 +19,9 @@ const SCENARIO_RU = {
   mixed: 'Смешанный (mixed)', escort: 'Сопровождение (escort)', idle: 'Простой (idle)', combat: 'Бой (combat)',
   peaceful_300: 'Мирная жизнь (peaceful_300)', lair: 'Штурм логова (lair)', camp: 'Стоянка (camp)',
   long_run: 'Длинный прогон (long_run)', village_raid: 'Грабёж деревни (village_raid)',
-  punitive_expedition: 'Каратели (punitive_expedition)', live_play: 'Живой прогон (ручная игра)'
+  punitive_expedition: 'Каратели (punitive_expedition)',
+  bot_aggressive: 'Бот: агрессивный (bot_aggressive)', bot_balanced: 'Бот: сбалансированный (bot_balanced)',
+  bot_stealth: 'Бот: скрытный (bot_stealth)', live_play: 'Живой прогон (ручная игра)'
 };
 function ruScenario(r){
   if (r && (r.source === 'live_gameplay' || r.scenario === 'live_play')) return 'Живой прогон (ручная игра)';
@@ -743,17 +745,26 @@ function renderDiagnostics(summary) {
     </div>`).join('');
 }
 
+function ruOutcome(r) {
+  const e = String(r && r.ended_reason || '').toLowerCase();
+  if (e === 'won' || String(r && r.phase) === '1') return 'Победа';
+  if (e === 'lost' || String(r && r.phase) === '2') return 'Поражение';
+  if (e === 'time_limit') return 'Лимит времени';
+  return e ? e : '—';
+}
 function renderRuns(runs) {
   if (!runs.length) { el('runsTable').innerHTML = '<div class="muted">В выборке нет прогонов.</div>'; return; }
   el('runsTable').innerHTML = `
     <table><thead><tr>
-      <th>ID</th><th>Дата/время</th><th>Сценарий</th><th>Seed</th><th>Длит. (сек)</th><th>Гоблины живы</th><th>Враги живы</th><th>Золото</th><th>Сигналы</th>
+      <th>ID</th><th>Дата/время</th><th>Сценарий</th><th>Итог</th><th>Seed</th><th>Длит. (сек)</th><th>Гоблины живы</th><th>Враги живы</th><th>Золото</th><th>Сигналы</th>
     </tr></thead><tbody>
       ${runs.map(r => {
         const c = r.counters || {};
         const key = `атаки:${c.attack_started||0} побеги:${c.flee_started||0} отказ:${c.no_attack||0} смертьГ:${c.goblin_died||0} несли:${c.carry_attached||0}`;
+        const outcome = ruOutcome(r);
+        const ocolor = outcome === 'Победа' ? '#6fbf73' : (outcome === 'Поражение' ? '#c75b5b' : '#d2a84a');
         return `<tr class="run-row" data-id="${r.id}" style="cursor:pointer">
-          <td>${r.id}</td><td class="small">${esc(r.created_at)}</td><td>${esc(ruScenario(r))}</td><td>${esc(r.seed)}</td>
+          <td>${r.id}</td><td class="small">${esc(r.created_at)}</td><td>${esc(ruScenario(r))}</td><td style="color:${ocolor}">${esc(outcome)}</td><td>${esc(r.seed)}</td>
           <td>${esc(Number(r.seconds).toFixed(1))}</td><td>${esc(r.goblins_alive)}</td><td>${esc(r.enemies_alive)}</td><td>${esc(r.gold)}</td>
           <td class="small">${esc(key)}</td>
         </tr>`;
@@ -848,6 +859,7 @@ function renderRunDetail(r, unitFilter) {
     <div class="kv">
       <div class="muted">ID прогона</div><div>${esc(r.id)}</div>
       <div class="muted">Сценарий / seed / длительность</div><div>${esc(ruScenario(r))} / ${esc(r.seed)} / ${esc(Number(r.seconds).toFixed(1))} сек</div>
+      <div class="muted">Итог</div><div>${esc(ruOutcome(r))}${r.ended_reason ? ' (' + esc(r.ended_reason) + ')' : ''}</div>
       <div class="muted">Источник</div><div>${esc(r.source === 'live_gameplay' || r.scenario === 'live_play' ? 'Живой игровой опыт (ручная игра)' : 'Симуляция')}</div>
       <div class="muted">Живы (гоблины / враги) / золото</div><div>${esc(r.goblins_alive)} / ${esc(r.enemies_alive)} / ${esc(r.gold)}</div>
       <div class="muted">Конфиг</div><div class="small">${esc(JSON.stringify(r.config||{}))}</div>

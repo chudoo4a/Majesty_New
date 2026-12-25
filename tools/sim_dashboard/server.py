@@ -32,6 +32,7 @@ def init_db():
         enemies_alive INTEGER,
         gold INTEGER,
         phase TEXT,
+        ended_reason TEXT,
         source TEXT DEFAULT 'sim',
         session_id TEXT,
         tags TEXT DEFAULT '[]',
@@ -105,7 +106,19 @@ def init_db():
         conn.execute("ALTER TABLE runs ADD COLUMN session_id TEXT")
     if 'tags' not in cols:
         conn.execute("ALTER TABLE runs ADD COLUMN tags TEXT DEFAULT '[]'")
+    if 'ended_reason' not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN ended_reason TEXT")
     conn.execute("UPDATE runs SET source='sim' WHERE source IS NULL OR source=''")
+    # Backfill outcome for old runs from stored raw_json (payload or config).
+    missing = conn.execute("SELECT id, raw_json FROM runs WHERE ended_reason IS NULL OR ended_reason=''").fetchall()
+    for row in missing:
+        try:
+            raw = json.loads(row['raw_json'] or '{}')
+            reason = raw.get('ended_reason') or (raw.get('config') or {}).get('ended_reason') or ''
+            if reason:
+                conn.execute("UPDATE runs SET ended_reason=? WHERE id=?", (str(reason), row['id']))
+        except Exception:
+            pass
     conn.commit()
     conn.close()
 
@@ -132,10 +145,11 @@ def ingest_run(payload):
     source = str(payload.get('source') or ('live_gameplay' if scenario == 'live_play' else 'sim'))
     session_id = str(payload.get('session_id') or '')
     tags = payload.get('tags') or (['live', 'manual', 'gameplay'] if source == 'live_gameplay' else [])
+    ended_reason = str(payload.get('ended_reason') or (payload.get('config') or {}).get('ended_reason') or '')
     conn = db()
     cur = conn.cursor()
-    cur.execute('''INSERT INTO runs(scenario,seed,seconds,goblins_alive,enemies_alive,gold,phase,source,session_id,tags,raw_json)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?)''', (
+    cur.execute('''INSERT INTO runs(scenario,seed,seconds,goblins_alive,enemies_alive,gold,phase,ended_reason,source,session_id,tags,raw_json)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)''', (
         payload.get('scenario'),
         payload.get('seed'),
         payload.get('seconds'),
@@ -143,6 +157,7 @@ def ingest_run(payload):
         payload.get('enemies_alive'),
         payload.get('gold'),
         str(payload.get('phase')),
+        ended_reason,
         source,
         session_id,
         json.dumps(tags, ensure_ascii=False),
@@ -356,7 +371,7 @@ def query_runs(args=None):
     clause, vals = _run_filters(args)
     conn = db()
     rows = conn.execute(f'''SELECT id, created_at, scenario, seed, seconds, goblins_alive, enemies_alive, gold, phase,
-                                   source, session_id, tags
+                                   ended_reason, source, session_id, tags
                            FROM runs {clause} ORDER BY id DESC LIMIT 500''', vals).fetchall()
     result = []
     for r in rows:
