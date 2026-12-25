@@ -7,6 +7,7 @@ const NavigationScript = preload("res://scripts/navigation.gd")
 const GoblinBrainScript = preload("res://scripts/goblin_brain.gd")
 const GoblinProgressionScript = preload("res://scripts/goblin_progression.gd")
 const GoblinCombatPlannerScript = preload("res://scripts/goblin_combat_planner.gd")
+const MeatDropsScript = preload("res://scripts/meat_drops.gd")
 
 enum GoblinType { PEON, CARRIER, WARRIOR, GATHERER, ARCHER, DRUMMER }
 enum State { IDLE, WANDER, MOVE_TO_TARGET, CARRYING, GATHERING, GUARDING, ATTACKING, FLEEING, HEALING, LOOTING }
@@ -1453,8 +1454,41 @@ func _update_carry_motivation(delta: float) -> void:
 	if state == State.CARRYING and _has_talent("carrier_iron_grip"):
 		carry_motivation = maxf(carry_motivation, 10.0)
 
+func _food_gain_for(food_node: Variant) -> float:
+	# Вариант A: аппетит растёт с уровнем; «Сытная похлёбка» умножает базовую сытость до деления.
+	var base: float = MeatDropsScript.food_base_nutrition(food_node)
+	var upgrade_mult: float = 1.0
+	if world != null and world.has_method("get_food_upgrade_multiplier"):
+		upgrade_mult = float(world.get_food_upgrade_multiplier())
+	return MeatDropsScript.food_gain(base, level, upgrade_mult)
+
+func consume_food_node(food_node: Variant) -> float:
+	# Единая точка поедания для FOOD (M1: рацион, дикие ресурсы и мясо с убитых).
+	if food_node == null or not is_instance_valid(food_node):
+		return 0.0
+	if ("taken" in food_node) and bool(food_node.taken):
+		return 0.0
+	var base_nutrition: float = MeatDropsScript.food_base_nutrition(food_node)
+	var gain: float = _food_gain_for(food_node)
+	carry_motivation = clampf(carry_motivation + gain, 0.0, 100.0)
+	var kind: String = str(food_node.food_kind) if "food_kind" in food_node else ""
+	var source_type: String = str(food_node.source_type) if "source_type" in food_node else ""
+	var pos: Vector2 = (food_node as Node2D).global_position if food_node is Node2D else global_position
+	if food_node.has_method("take"):
+		food_node.take()
+	else:
+		food_node.queue_free()
+	if world != null and world.has_method("on_food_eaten"):
+		world.on_food_eaten(self, kind, base_nutrition, gain, source_type)
+	elif world != null and world.has_method("inc_stat"):
+		world.inc_stat("food_eaten")
+	_log("EAT_FOOD kind=%s base=%.0f gain=%.1f lv=%d appet=%.2f motiv=%.0f" % [kind, base_nutrition, gain, level, MeatDropsScript.appetite_mult(level), carry_motivation])
+	if kind == "meat" and world != null and world.has_method("spawn_float_text") and world is Node and (world as Node).is_inside_tree():
+		world.spawn_float_text(pos + Vector2(0, -20), "+%d мотивации (мясо)" % int(round(gain)), Color(1.0, 0.62, 0.48))
+	return gain
+
 func _maybe_eat_food() -> void:
-	# Eating food gives a temporary carry motivation buff.
+	# Автопоедание при низкой мотивации: сытость считается с аппетитом уровня (вариант A).
 	if carry_motivation >= 90.0:
 		return
 	if state in [State.FLEEING, State.HEALING]:
@@ -1468,15 +1502,7 @@ func _maybe_eat_food() -> void:
 		if d < 26.0:
 			if "taken" in s and s.taken:
 				continue
-			var buff: float = 70.0
-			if world != null and world.has_method("get_food_buff_amount"):
-				buff = world.get_food_buff_amount()
-			carry_motivation = clampf(carry_motivation + buff, 0.0, 100.0)
-			if s.has_method("take"):
-				s.take()
-			else:
-				s.queue_free()
-			_log("EAT_FOOD motiv=%.0f" % carry_motivation)
+			consume_food_node(s)
 			break
 
 func _policy_tree_active() -> bool:
@@ -2342,14 +2368,7 @@ func _on_arrived() -> void:
 		var food_node: Node2D = _find_nearest_stimulus("food")
 		if food_node != null and global_position.distance_to(food_node.global_position) < 30.0:
 			if (not ("taken" in food_node) or not food_node.taken):
-				var buff: float = 70.0
-				if world != null and world.has_method("get_food_buff_amount"):
-					buff = world.get_food_buff_amount()
-				carry_motivation = clampf(carry_motivation + buff, 0.0, 100.0)
-				if food_node.has_method("take"):
-					food_node.take()
-				else:
-					food_node.queue_free()
+				consume_food_node(food_node)
 			# After eating, re-decide immediately (likely to carry if needed)
 			_think_timer = 0.0
 			state = State.WANDER

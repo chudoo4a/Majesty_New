@@ -314,6 +314,9 @@ func on_unit_killed(unit: Node, attacker: Node) -> void:
 			"by": str(attacker.goblin_name) if attacker != null and is_instance_valid(attacker) and ("goblin_name" in attacker) else "",
 			"alive": _alive_count(),
 		})
+	# M1: с убитых карателей тоже может выпасть мясо.
+	if world != null and world.has_method("on_human_soldier_killed"):
+		world.on_human_soldier_killed(unit)
 	if ended_notified:
 		if state == SquadState.WITHDRAWING and _alive_count() <= 0:
 			_finish_and_free()

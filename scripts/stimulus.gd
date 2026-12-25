@@ -20,6 +20,11 @@ var target_enemy: Node = null
 var target_lair: int = -1
 var target_village: int = -1
 var is_loot: bool = false
+# M1: мясо переиспользует FOOD, но хранит вид, питательность и источник.
+var food_kind: String = "" # "meat" | "ration" | "wild" | ""
+var portion: String = "" # "small" | "medium" | "large" | ""
+var nutrition: float = 0.0 # базовая сытость до аппетита уровня (0 => 70)
+var source_type: String = ""
 var world: Node = null
 
 func take() -> bool:
@@ -38,6 +43,8 @@ func _process(delta: float) -> void:
 		lifetime -= delta
 		if lifetime <= 0:
 			taken = true
+			if world != null and world.has_method("on_stimulus_expired"):
+				world.on_stimulus_expired(self)
 			queue_free()
 			return
 	# Attached attack bounty follows target
@@ -95,10 +102,15 @@ func _draw() -> void:
 			draw_circle(Vector2(-2, -2 + bob), 2, Color(1.0, 0.95, 0.6, 0.8))
 		StimulusType.FOOD:
 			var bob := sin(_t * 2.5) * 1.5
-			# meat/food
-			draw_circle(Vector2(0, bob), 7, Color(0.7, 0.35, 0.25))
-			draw_circle(Vector2(4, -1 + bob), 4, Color(0.55, 0.25, 0.18))
-			draw_circle(Vector2(-2, -3 + bob), 2, Color(0.9, 0.75, 0.6, 0.6))
+			# meat/food: мясо краснее, рацион — более коричневый
+			if food_kind == "meat":
+				draw_circle(Vector2(0, bob), 7.5, Color(0.78, 0.24, 0.22))
+				draw_circle(Vector2(4, -1 + bob), 4, Color(0.58, 0.16, 0.15))
+				draw_circle(Vector2(-2, -3 + bob), 2, Color(0.95, 0.72, 0.66, 0.6))
+			else:
+				draw_circle(Vector2(0, bob), 7, Color(0.7, 0.35, 0.25))
+				draw_circle(Vector2(4, -1 + bob), 4, Color(0.55, 0.25, 0.18))
+				draw_circle(Vector2(-2, -3 + bob), 2, Color(0.9, 0.75, 0.6, 0.6))
 			# bone
 			draw_line(Vector2(-8, 4 + bob), Vector2(8, -4 + bob), Color(0.9, 0.85, 0.75), 2.0)
 		StimulusType.DRUM:

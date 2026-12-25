@@ -22,6 +22,7 @@ class StubWorld extends Node:
 	var last_min_count: int = 0
 	var king: Node = null
 	var sim_active: bool = true
+	var filter_stimuli_by_kind: bool = false
 	func is_sim_active() -> bool:
 		return sim_active
 	func get_enemies() -> Array:
@@ -30,8 +31,21 @@ class StubWorld extends Node:
 		return goblins_list
 	func get_lairs() -> Array:
 		return lairs_list
-	func get_stimuli(_kind: String = "") -> Array:
-		return stimuli_list
+	func get_stimuli(kind: String = "") -> Array:
+		if not filter_stimuli_by_kind or kind == "":
+			return stimuli_list
+		var out: Array = []
+		for s: Variant in stimuli_list:
+			if not is_instance_valid(s) or not ("stimulus_type" in s):
+				continue
+			var st: int = int(s.stimulus_type)
+			if kind == "food" and st == int(s.StimulusType.FOOD): out.append(s)
+			elif kind == "gold" and st == int(s.StimulusType.GOLD): out.append(s)
+			elif kind == "drum" and st == int(s.StimulusType.DRUM): out.append(s)
+			elif kind == "whip" and st == int(s.StimulusType.WHIP): out.append(s)
+		return out
+	func get_food_upgrade_multiplier() -> float:
+		return 1.4 if king_upgrades.has("hearty_stew_pot") else 1.0
 	func get_villages() -> Array:
 		return villages_list
 	func get_human_combatants() -> Array:
@@ -168,6 +182,7 @@ func _init() -> void:
 	_test_all_scripts_load()
 	_test_biome_idle_fallback()
 	_test_enemy_multipliers_survive_levelup()
+	_test_meat_drops_and_appetite()
 	print("[TEST] Done. passed=%d failed=%d" % [_passed, _failed])
 	if _failed > 0:
 		quit(1)
@@ -2727,7 +2742,7 @@ func _test_sprite_storage_layout() -> void:
 		_assert(ResourceLoader.exists(SpriteStorage.sheet_path(cid)), "storage path matches manifest: " + cid)
 
 func _test_all_scripts_load() -> void:
-	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd", "game_input.gd", "goblin_brain.gd", "goblin_progression.gd", "goblin_combat_planner.gd"]:
+	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd", "game_input.gd", "goblin_brain.gd", "goblin_progression.gd", "goblin_combat_planner.gd", "meat_drops.gd"]:
 		var sc: Variant = load("res://scripts/" + f)
 		_assert(sc != null, "script loads: " + f)
 
@@ -2760,3 +2775,276 @@ func _test_enemy_multipliers_survive_levelup() -> void:
 	_assert(e.attack_damage >= dmg_before, "dmg_mult persists after level up")
 	_assert(e.level_cap == 2, "custom level cap kept after level up")
 	e.free()
+
+func _find_rng_seed_below(limit: float) -> int:
+	for s in range(1, 500):
+		var r := RandomNumberGenerator.new()
+		r.seed = s
+		if r.randf() < limit:
+			return s
+	return 1
+
+func _find_rng_seed_above(limit: float) -> int:
+	for s in range(1, 500):
+		var r := RandomNumberGenerator.new()
+		r.seed = s
+		if r.randf() > limit:
+			return s
+	return 2
+
+func _collect_meat_stimuli(m: Node, S: Variant) -> Array:
+	var out: Array = []
+	for st: Variant in m.stimuli:
+		if not is_instance_valid(st):
+			continue
+		if not ("stimulus_type" in st and "food_kind" in st):
+			continue
+		if int(st.stimulus_type) == int(S.StimulusType.FOOD) and str(st.food_kind) == "meat" and not bool(st.taken):
+			out.append(st)
+	return out
+
+func _last_world_event_meta(m: Node, event_name: String) -> Dictionary:
+	for i in range(m.world_event_log.size() - 1, -1, -1):
+		var ev: Variant = m.world_event_log[i]
+		if ev is Dictionary and str(ev.get("event", "")) == event_name:
+			var meta: Variant = ev.get("meta", {})
+			return meta if meta is Dictionary else {}
+	return {}
+
+func _test_meat_drops_and_appetite() -> void:
+	var MD = load("res://scripts/meat_drops.gd")
+	var E = load("res://scripts/enemy.gd")
+	var G = load("res://scripts/goblin.gd")
+	var S = load("res://scripts/stimulus.gd")
+	var MainScript = load("res://scripts/main.gd")
+	var HS = load("res://scripts/human_squad.gd")
+
+	# --- Чистые правила M1: кто даёт мясо, шансы и множитель логова ---
+	_assert(MD.drop_chance("forest_spider") == 0.0 and MD.source_config("forest_spider").is_empty(), "meat rules: spider has no meat")
+	_assert(MD.drop_chance("camp_rat") == 0.0 and MD.drop_chance("goblin") == 0.0, "meat rules: camp rats and goblins give no meat")
+	var enemy_map: Dictionary = {
+		E.EnemyType.RAT: "rat",
+		E.EnemyType.ARCHER: "archer",
+		E.EnemyType.BRUTE: "brute",
+		E.EnemyType.WILD_BOAR: "wild_boar",
+		E.EnemyType.FOREST_SPIDER: "",
+		E.EnemyType.ROAD_RAIDER: "road_raider",
+	}
+	for t: Variant in enemy_map.keys():
+		_assert(MD.enemy_source_key(int(t)) == str(enemy_map[t]), "meat rules: enemy source key %d" % int(t))
+	_assert(MD.villager_source_key("peasant") == "peasant" and MD.villager_source_key("elder") == "elder", "meat rules: villager source keys")
+	_assert(MD.soldier_source_key("spearman") == "soldier_melee" and MD.soldier_source_key("crossbowman") == "crossbowman" and MD.soldier_source_key("standard") == "standard" and MD.soldier_source_key("captain") == "captain", "meat rules: punitive soldier source keys")
+	_assert(absf(MD.drop_chance("wild_boar") - 0.85) < 0.0001, "meat rules: boar chance 85%")
+	_assert(absf(MD.drop_chance("wild_boar", true) - 0.51) < 0.0001, "meat rules: lair-bound chance x0.6")
+	_assert(absf(MD.drop_chance("peasant") - 0.45) < 0.0001 and MD.drop_chance("peasant") < MD.drop_chance("wild_boar"), "meat rules: human meat chance below boar")
+	var rng_a := RandomNumberGenerator.new()
+	rng_a.seed = 777
+	var roll_a: Dictionary = MD.roll_drop("wild_boar", rng_a)
+	var rng_b := RandomNumberGenerator.new()
+	rng_b.seed = 777
+	var roll_b: Dictionary = MD.roll_drop("wild_boar", rng_b)
+	_assert(roll_a == roll_b, "meat rules: drop roll is deterministic for seed")
+	_assert(str(roll_a.get("portion", "")) == "large" and absf(float(roll_a.get("nutrition", 0.0)) - 35.0) < 0.001 and absf(float(roll_a.get("chance", 0.0)) - 0.85) < 0.001, "meat rules: roll carries portion, nutrition, chance")
+	var roll_spider: Dictionary = MD.roll_drop("forest_spider", rng_b)
+	_assert(not bool(roll_spider.get("dropped", true)) and float(roll_spider.get("chance", 1.0)) == 0.0, "meat rules: spider roll never drops")
+
+	# --- Вариант A: аппетит по уровню и сытость еды ---
+	_assert(absf(MD.appetite_mult(1) - 1.0) < 0.0001 and absf(MD.appetite_mult(5) - 1.4) < 0.0001, "appetite A: level 1 and 5 multipliers")
+	_assert(absf(MD.appetite_mult(10) - 1.9) < 0.0001 and absf(MD.appetite_mult(13) - 2.2) < 0.0001 and absf(MD.appetite_mult(25) - 2.2) < 0.0001, "appetite A: level 10 and cap x2.2")
+	_assert(absf(MD.food_gain(70.0, 5) - 50.0) < 0.01, "appetite A: level 5 ration gives 50")
+	_assert(absf(MD.food_gain(70.0, 5, 1.4) - 70.0) < 0.01, "appetite A: stew multiplies base before appetite")
+	_assert(absf(MD.food_gain(25.0, 10) - 25.0 / 1.9) < 0.01, "appetite A: level 10 meat is weaker")
+	var probe_food = S.new()
+	probe_food.nutrition = 25.0
+	_assert(absf(MD.food_base_nutrition(probe_food) - 25.0) < 0.001, "food metadata: custom nutrition read from FOOD")
+	probe_food.nutrition = 0.0
+	_assert(absf(MD.food_base_nutrition(probe_food) - 70.0) < 0.001, "food metadata: zero nutrition falls back to ration 70")
+	probe_food.free()
+
+	# --- Интеграция main: дроп с врагов, жителей и карателей ---
+	var m = MainScript.new()
+	var seed_ok: int = _find_rng_seed_below(0.85)
+	m._seed_meat_rng(seed_ok)
+	var boar = E.new()
+	boar.enemy_type = E.EnemyType.WILD_BOAR
+	boar._apply_type_stats()
+	boar.global_position = Vector2(100, 100)
+	boar.alive = false
+	m.on_enemy_died(boar, null)
+	boar.free()
+	var meats: Array = _collect_meat_stimuli(m, S)
+	_assert(meats.size() == 1, "meat M1: boar drops one FOOD meat on successful roll")
+	var meat: Variant = meats[0] if meats.size() > 0 else null
+	_assert(meat != null and str(meat.source_type) == "wild_boar" and absf(float(meat.nutrition) - 35.0) < 0.001 and str(meat.portion) == "large", "meat M1: boar meat carries source/nutrition/portion metadata")
+	_assert(meat != null and bool(meat.is_loot) and absf(float(meat.lifetime) - 90.0) < 0.001 and meat.world == m and not bool(meat.taken), "meat M1: meat is loot FOOD with 90s lifetime and expiry hook")
+	_assert(int(m.sim_stats.get("meat_dropped", 0)) == 1 and int(m.sim_stats.get("meat_by_source_wild_boar", 0)) == 1, "meat telemetry: drop counters increment")
+	var drop_meta: Dictionary = _last_world_event_meta(m, "meat_drop")
+	_assert(str(drop_meta.get("source", "")) == "wild_boar" and absf(float(drop_meta.get("chance", 0.0)) - 0.85) < 0.001 and not bool(drop_meta.get("lair_bound", true)), "meat telemetry: meat_drop event records source/chance/roll")
+
+	m._seed_meat_rng(seed_ok)
+	var spider = E.new()
+	spider.enemy_type = E.EnemyType.FOREST_SPIDER
+	spider._apply_type_stats()
+	spider.global_position = Vector2(120, 100)
+	spider.alive = false
+	m.on_enemy_died(spider, null)
+	spider.free()
+	_assert(_collect_meat_stimuli(m, S).size() == 1 and int(m.sim_stats.get("meat_dropped", 0)) == 1, "meat M1: spider drops no meat even on low roll")
+
+	var camp_rat = E.new()
+	camp_rat.enemy_type = E.EnemyType.RAT
+	camp_rat._apply_type_stats()
+	camp_rat.global_position = Vector2(130, 100)
+	camp_rat.alive = false
+	camp_rat.is_camp_vermin = true
+	camp_rat.camp_id = 1
+	m.on_enemy_died(camp_rat, null)
+	camp_rat.free()
+	_assert(_collect_meat_stimuli(m, S).size() == 1 and int(m.sim_stats.get("meat_dropped", 0)) == 1, "meat M1: camp vermin drops no meat (anti-AFK)")
+
+	var seed_bound: int = _find_rng_seed_below(0.51)
+	m._seed_meat_rng(seed_bound)
+	var bound_boar = E.new()
+	bound_boar.enemy_type = E.EnemyType.WILD_BOAR
+	bound_boar._apply_type_stats()
+	bound_boar.global_position = Vector2(140, 100)
+	bound_boar.alive = false
+	bound_boar.lair_id = 7
+	bound_boar.role = "resident"
+	m.on_enemy_died(bound_boar, null)
+	bound_boar.free()
+	_assert(_collect_meat_stimuli(m, S).size() == 2 and int(m.sim_stats.get("meat_dropped", 0)) == 2, "meat M1: lair-bound boar drops at reduced chance")
+	var bound_meta: Dictionary = _last_world_event_meta(m, "meat_drop")
+	_assert(bool(bound_meta.get("lair_bound", false)) and absf(float(bound_meta.get("chance", 0.0)) - 0.51) < 0.001, "meat telemetry: lair-bound drop records reduced chance")
+
+	var seed_fail: int = _find_rng_seed_above(0.85)
+	m._seed_meat_rng(seed_fail)
+	var unlucky_boar = E.new()
+	unlucky_boar.enemy_type = E.EnemyType.WILD_BOAR
+	unlucky_boar._apply_type_stats()
+	unlucky_boar.global_position = Vector2(150, 100)
+	unlucky_boar.alive = false
+	m.on_enemy_died(unlucky_boar, null)
+	unlucky_boar.free()
+	_assert(_collect_meat_stimuli(m, S).size() == 2 and int(m.sim_stats.get("meat_dropped", 0)) == 2, "meat M1: failed roll drops no meat")
+
+	var seed_vil: int = _find_rng_seed_below(0.45)
+	m._seed_meat_rng(seed_vil)
+	var villager = load("res://scripts/villager.gd").new()
+	villager.role = "peasant"
+	villager.villager_name_ru = "Крестьянин"
+	villager.global_position = Vector2(210, 120)
+	m.notify_villager_killed(null, villager, null)
+	villager.free()
+	var vil_meats: Array = _collect_meat_stimuli(m, S)
+	_assert(vil_meats.size() == 3 and str(vil_meats[2].source_type) == "peasant" and absf(float(vil_meats[2].nutrition) - 24.0) < 0.001 and str(vil_meats[2].portion) == "medium", "meat M1: villager kill drops peasant meat")
+
+	var seed_cap: int = _find_rng_seed_below(0.75)
+	m._seed_meat_rng(seed_cap)
+	var squad = HS.new()
+	squad.auto_process = false
+	squad.world = m
+	squad.ended_notified = true
+	var captain = load("res://scripts/human_soldier.gd").new()
+	captain.role_key = "captain"
+	captain.global_position = Vector2(260, 140)
+	captain.alive = false
+	squad.units = [captain]
+	squad.on_unit_killed(captain, null)
+	var sol_meats: Array = _collect_meat_stimuli(m, S)
+	_assert(sol_meats.size() == 4 and str(sol_meats[3].source_type) == "captain" and absf(float(sol_meats[3].nutrition) - 40.0) < 0.001 and str(sol_meats[3].portion) == "large", "meat M1: punitive captain kill drops large meat")
+	captain.free()
+	squad.free()
+
+	# --- Поедание: аппетит уровня, похлёбка, телеметрия ---
+	var seed_second: int = _find_rng_seed_below(0.85)
+	m._seed_meat_rng(seed_second)
+	var gob = G.new()
+	gob.goblin_type = G.GoblinType.PEON
+	gob._apply_type_base_stats()
+	gob._recalc_stats()
+	gob.world = m
+	gob.global_position = meat.global_position
+	gob.level = 5
+	gob.carry_motivation = 0.0
+	gob.state = G.State.IDLE
+	gob._maybe_eat_food()
+	_assert(absf(gob.carry_motivation - (35.0 / 1.4)) < 0.05, "appetite A: level 5 boar meat gives ~25 motivation")
+	_assert(bool(meat.taken), "meat M1: eating consumes the FOOD stimulus")
+	_assert(int(m.sim_stats.get("meat_eaten", 0)) == 1 and int(m.sim_stats.get("food_eaten", 0)) == 1 and int(m.sim_stats.get("meat_fed_total", 0)) == 25, "meat telemetry: eat counters increment")
+	var eat_meta: Dictionary = _last_world_event_meta(m, "meat_eaten")
+	_assert(int(eat_meta.get("level", 0)) == 5 and absf(float(eat_meta.get("appetite_mult", 0.0)) - 1.4) < 0.001 and absf(float(eat_meta.get("nutrition", 0.0)) - 35.0) < 0.001, "meat telemetry: meat_eaten records level, appetite and nutrition")
+
+	m.owned_king_upgrades["hearty_stew_pot"] = true
+	_assert(absf(m.get_food_upgrade_multiplier() - 1.4) < 0.001 and absf(m.get_food_buff_amount() - 98.0) < 0.01, "appetite A: hearty stew multiplies base food by 1.4")
+	var ration = S.new()
+	ration.stimulus_type = S.StimulusType.FOOD
+	ration.food_kind = "ration"
+	ration.nutrition = 70.0
+	gob.carry_motivation = 0.0
+	gob.level = 5
+	gob.consume_food_node(ration)
+	_assert(absf(gob.carry_motivation - 70.0) < 0.05, "appetite A: level 5 ration with stew gives 70 (base 70 x1.4 / 1.4)")
+	_assert(int(m.sim_stats.get("food_eaten", 0)) == 2 and int(m.sim_stats.get("meat_eaten", 0)) == 1, "food telemetry: non-meat ration counted as food only")
+
+	# Барабан не зависит от аппетита: уровень 1 и 10 получают одинаковый прирост.
+	var stub_drum = StubWorld.new()
+	stub_drum.filter_stimuli_by_kind = true
+	var drum = S.new()
+	drum.stimulus_type = S.StimulusType.DRUM
+	drum.global_position = Vector2.ZERO
+	drum.radius = 220.0
+	drum.power = 1.0
+	stub_drum.stimuli_list = [drum]
+	var g1 = G.new()
+	g1.goblin_type = G.GoblinType.PEON
+	g1._apply_type_base_stats()
+	g1.world = stub_drum
+	g1.level = 1
+	g1.state = G.State.IDLE
+	g1.carry_motivation = 0.0
+	g1.global_position = Vector2.ZERO
+	var g10 = G.new()
+	g10.goblin_type = G.GoblinType.PEON
+	g10._apply_type_base_stats()
+	g10.world = stub_drum
+	g10.level = 10
+	g10.state = G.State.IDLE
+	g10.carry_motivation = 0.0
+	g10.global_position = Vector2.ZERO
+	g1._update_carry_motivation(1.0)
+	g10._update_carry_motivation(1.0)
+	_assert(absf(g1.carry_motivation - g10.carry_motivation) < 0.001 and absf(g1.carry_motivation - 18.0) < 0.01, "appetite A: drum recovery does not depend on level")
+	g1.free()
+	g10.free()
+	drum.free()
+	stub_drum.free()
+
+	# --- Порча мяса: событие и счётчик только для meat ---
+	m._seed_meat_rng(seed_ok)
+	var expired = S.new()
+	expired.stimulus_type = S.StimulusType.FOOD
+	expired.food_kind = "meat"
+	expired.nutrition = 24.0
+	expired.source_type = "peasant"
+	expired.lifetime = 0.01
+	expired.world = m
+	m.add_child(expired)
+	m.stimuli.append(expired)
+	expired._process(1.0)
+	_assert(bool(expired.taken) and int(m.sim_stats.get("meat_spoiled", 0)) == 1, "meat telemetry: expired meat counts as spoiled")
+	var spoil_meta: Dictionary = _last_world_event_meta(m, "meat_spoiled")
+	_assert(str(spoil_meta.get("source", "")) == "peasant", "meat telemetry: meat_spoiled event records source")
+	var wild_food = S.new()
+	wild_food.stimulus_type = S.StimulusType.FOOD
+	wild_food.food_kind = "wild"
+	wild_food.lifetime = 0.01
+	wild_food.world = m
+	m.add_child(wild_food)
+	wild_food._process(1.0)
+	_assert(int(m.sim_stats.get("meat_spoiled", 0)) == 1, "meat telemetry: non-meat food expiry is not counted as spoiled meat")
+
+	var meat_cfg: Variant = m.get_ai_config().get("meat", {})
+	_assert(meat_cfg is Dictionary and str(meat_cfg.get("mode", "")) == "M1+A", "meat config: AI config exposes M1+A parameters")
+	gob.free()
+	m.free()

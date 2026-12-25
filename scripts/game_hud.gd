@@ -6,6 +6,7 @@ extends CanvasLayer
 const Stimulus = preload("res://scripts/stimulus.gd")
 const Goblin = preload("res://scripts/goblin.gd")
 const CampaignScript = preload("res://scripts/campaign.gd")
+const MeatDropsScript = preload("res://scripts/meat_drops.gd")
 
 var main = null
 var info_label: Label = null
@@ -397,10 +398,18 @@ func update_goblin_info() -> void:
 	var dev_txt: String = ""
 	if g.has_method("development_summary_ru"):
 		dev_txt = "\n" + str(g.development_summary_ru())
-	var new_text: String = "%s — %s (ур.%d) [%s]%s\nHP: %d/%d  СИЛ:%d ЛОВ:%d БРОН:%d\nОпыт: %d/%d  Урон:%d  Скор:%d\nМотивация:%d  Камни:%d  Кошелёк:%dg%s\nТаланты: %s\nДействие: %s\nПричина: %s\nЦель: %s\nВарианты: %s%s" % [
+	var food_mult: float = 1.0
+	if main != null and main.has_method("get_food_upgrade_multiplier"):
+		food_mult = float(main.get_food_upgrade_multiplier())
+	var g_lvl: int = int(g.level)
+	var ration_gain: int = int(round(MeatDropsScript.food_gain(MeatDropsScript.FOOD_DEFAULT_NUTRITION, g_lvl, food_mult)))
+	var small_gain: int = int(round(MeatDropsScript.food_gain(float(MeatDropsScript.source_config("rat").get("nutrition", 12.0)), g_lvl, food_mult)))
+	var large_gain: int = int(round(MeatDropsScript.food_gain(float(MeatDropsScript.source_config("wild_boar").get("nutrition", 35.0)), g_lvl, food_mult)))
+	var appet_txt: String = "Аппетит: ×%.2f  еда +%d  мясо +%d..+%d" % [MeatDropsScript.appetite_mult(g_lvl), ration_gain, small_gain, large_gain]
+	var new_text: String = "%s — %s (ур.%d) [%s]%s\nHP: %d/%d  СИЛ:%d ЛОВ:%d БРОН:%d\nОпыт: %d/%d  Урон:%d  Скор:%d\nМотивация:%d  Камни:%d  Кошелёк:%dg%s\n%s\nТаланты: %s\nДействие: %s\nПричина: %s\nЦель: %s\nВарианты: %s%s" % [
 		str(g.goblin_name), role, g.level, pers_ru, leader_tag, g.hp, g.max_hp, g.strength, g.agility, eff_armor,
 		g.exp_points, g.exp_to_next, g.attack_damage, int(g.move_speed),
-		int(g.carry_motivation), g.stones, pg, status_extra, talents_txt,
+		int(g.carry_motivation), g.stones, pg, status_extra, appet_txt, talents_txt,
 		why, why_reason, why_target, why_cands, dev_txt
 	]
 	var text_changed: bool = goblin_info_label.text != new_text

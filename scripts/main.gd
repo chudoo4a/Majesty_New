@@ -23,6 +23,7 @@ const TelemetryLogScript = preload("res://scripts/telemetry_log.gd")
 const CampaignScript = preload("res://scripts/campaign.gd")
 const GameHudScript = preload("res://scripts/game_hud.gd")
 const GameInputScript = preload("res://scripts/game_input.gd")
+const MeatDropsScript = preload("res://scripts/meat_drops.gd")
 
 @export var map_width: int = 112
 @export var map_height: int = 84
@@ -116,6 +117,8 @@ var gold: int:
 	set(value):
 		economy.reset(value)
 var _stim_id_seq: int = 1
+var _meat_rng := RandomNumberGenerator.new()
+var _meat_rng_seeded: bool = false
 # World pressure (gradual difficulty, no hard timer)
 var world_pressure_level: int = 0
 var _pressure_timer: float = 0.0
@@ -190,7 +193,7 @@ var king_upgrades := {
 	"royal_coin_purse": {"name":"Королевский кошель", "cost":35, "desc":"+20% к золоту", "prereq":[]},
 	"reinforced_straps": {"name":"Усиленные ремни", "cost":60, "desc":"-20% расход мотивации при переноске", "prereq":["padded_litter"]},
 	"war_drum_skin": {"name":"Кожа барабана", "cost":55, "desc":"Барабан: радиус +25%, эффект +15%", "prereq":["royal_coin_purse"]},
-	"hearty_stew_pot": {"name":"Сытная похлёбка", "cost":55, "desc":"Еда: бонус мотивации +40%", "prereq":["royal_coin_purse"]},
+	"hearty_stew_pot": {"name":"Сытная похлёбка", "cost":55, "desc":"Еда и мясо: сытость +40%", "prereq":["royal_coin_purse"]},
 	"royal_banner": {"name":"Королевское знамя", "cost":100, "desc":"Аура короля (260 px): +10% скорость и урон рядом", "prereq":["reinforced_straps","war_drum_skin"]},
 }
 var king_upgrades_order := ["padded_litter","royal_coin_purse","reinforced_straps","war_drum_skin","hearty_stew_pot","royal_banner"]
@@ -268,6 +271,13 @@ var sim_stats := {
 	"camp_pile_level": 0,
 	"camp_rat_spawned": 0,
 	"camp_vermin_killed": 0,
+	# M1+A: мясо с убитых и аппетит по уровню
+	"meat_dropped": 0,
+	"meat_eaten": 0,
+	"meat_spoiled": 0,
+	"meat_fed_total": 0,
+	"food_eaten": 0,
+	"food_fed_total": 0,
 	# P0: враждебные деревни
 	"villages_spawned": 0,
 	"village_skipped": 0,
@@ -549,6 +559,7 @@ func get_ai_config() -> Dictionary:
 			"initial_party": {"peons": INITIAL_PARTY_TYPES.size(), "peon_start_stones": Goblin.PEON_START_STONES},
 		},
 		"villages": Village.get_config_all(),
+		"meat": MeatDropsScript.get_config(),
 		"human_anger": {"max": HUMAN_ANGER_MAX, "decay_interval": HUMAN_ANGER_DECAY_INTERVAL, "raid_marker_cost": VILLAGE_RAID_MARKER_COST},
 		"punitive": {"anger_threshold": PUNITIVE_ANGER_THRESHOLD, "warning_time": PUNITIVE_WARNING_TIME, "cooldown": PUNITIVE_COOLDOWN, "reward_gold": PUNITIVE_REWARD_GOLD, "xp_reward": PUNITIVE_XP_REWARD},
 		"pressure_interval_base": _pressure_interval,
@@ -581,6 +592,7 @@ func _setup_map() -> void:
 		map.map_seed = start_seed
 	add_child(map)
 	map.generate()
+	_reset_meat_rng()
 	_record_map_report()
 	_spawn_stones()
 
@@ -1104,6 +1116,120 @@ func notify_village_looted(v: Node) -> void:
 	record_world_event("village_looted", {"village_id": int(v.village_id), "name": v.display_name_ru, "x": v.global_position.x, "y": v.global_position.y, "anger": human_anger})
 	_show_note("%s разграблена! Она восстановится через некоторое время." % v.display_name_ru)
 
+func _seed_meat_rng(seed_value: int) -> void:
+	_meat_rng.seed = seed_value
+	_meat_rng_seeded = true
+
+func _ensure_meat_rng() -> void:
+	if _meat_rng_seeded:
+		return
+	var seed_value: int = 0x4D454154
+	if map != null and is_instance_valid(map) and ("map_seed" in map):
+		seed_value = int(map.map_seed) * 1000003 + 0x4D454154
+	_seed_meat_rng(seed_value)
+
+func _reset_meat_rng() -> void:
+	_meat_rng_seeded = false
+	_ensure_meat_rng()
+
+func _spawn_meat_stimulus(pos: Vector2, drop: Dictionary) -> Stimulus:
+	# M1: мясо — обычный FOOD с метаданными вида, питательности, порции и источника.
+	var food := Stimulus.new()
+	food.stimulus_type = Stimulus.StimulusType.FOOD
+	food.food_kind = "meat"
+	food.portion = str(drop.get("portion", ""))
+	food.nutrition = float(drop.get("nutrition", 0.0))
+	food.source_type = str(drop.get("source", ""))
+	food.global_position = pos + Vector2(8, 0)
+	food.lifetime = MeatDropsScript.MEAT_LIFETIME
+	food.radius = 220.0
+	food.amount = 1
+	food.is_loot = true
+	food.world = self
+	food.name = "DropMeat_%d" % _stim_id_seq
+	_stim_id_seq += 1
+	add_child(food)
+	stimuli.append(food)
+	inc_stat("meat_dropped")
+	inc_stat("meat_by_source_" + food.source_type)
+	record_world_event("meat_drop", {
+		"source": food.source_type, "chance": float(drop.get("chance", 0.0)), "roll": float(drop.get("roll", 0.0)),
+		"nutrition": food.nutrition, "portion": food.portion,
+		"lair_bound": bool(drop.get("lair_bound", false)),
+		"x": food.global_position.x, "y": food.global_position.y, "stim_id": food.name,
+	})
+	return food
+
+func _roll_meat_drop(source_key: String, pos: Vector2, lair_bound: bool = false) -> Stimulus:
+	if source_key == "" or MeatDropsScript.source_config(source_key).is_empty():
+		return null
+	_ensure_meat_rng()
+	var drop: Dictionary = MeatDropsScript.roll_drop(source_key, _meat_rng, lair_bound)
+	if not bool(drop.get("dropped", false)):
+		return null
+	return _spawn_meat_stimulus(pos, drop)
+
+func _drop_meat_for_enemy(e: Node) -> void:
+	if e == null or not is_instance_valid(e) or not ("enemy_type" in e):
+		return
+	if ("is_camp_vermin" in e) and bool(e.is_camp_vermin):
+		return
+	var source_key: String = MeatDropsScript.enemy_source_key(int(e.enemy_type))
+	if source_key == "":
+		return
+	var lair_bound: bool = false
+	if ("lair_id" in e) and int(e.lair_id) >= 0:
+		var role: String = str(e.role) if "role" in e else ""
+		lair_bound = role in ["resident", "sally", "defender"]
+	_roll_meat_drop(source_key, e.global_position, lair_bound)
+
+func _drop_meat_for_villager(villager: Node) -> void:
+	if villager == null or not is_instance_valid(villager):
+		return
+	var role: String = str(villager.role) if "role" in villager else ""
+	var source_key: String = MeatDropsScript.villager_source_key(role)
+	_roll_meat_drop(source_key, villager.global_position, false)
+
+func on_human_soldier_killed(unit: Node) -> void:
+	if unit == null or not is_instance_valid(unit):
+		return
+	var role_key: String = str(unit.role_key) if "role_key" in unit else ""
+	var source_key: String = MeatDropsScript.soldier_source_key(role_key)
+	var pos: Vector2 = unit.global_position if unit is Node2D else Vector2.ZERO
+	_roll_meat_drop(source_key, pos, false)
+
+func on_food_eaten(g: Node, kind: String, base_nutrition: float, gain: float, source_type: String) -> void:
+	inc_stat("food_eaten")
+	inc_stat("food_fed_total", int(round(gain)))
+	if kind != "meat":
+		return
+	inc_stat("meat_eaten")
+	inc_stat("meat_fed_total", int(round(gain)))
+	var gname: String = str(g.goblin_name) if g != null and is_instance_valid(g) and ("goblin_name" in g) else ""
+	var glevel: int = int(g.level) if g != null and is_instance_valid(g) and ("level" in g) else 0
+	var mafter: float = float(g.carry_motivation) if g != null and is_instance_valid(g) and ("carry_motivation" in g) else 0.0
+	record_world_event("meat_eaten", {
+		"by": gname, "kind": kind, "source": source_type,
+		"nutrition": base_nutrition, "gain": snappedf(gain, 0.01),
+		"level": glevel, "appetite_mult": MeatDropsScript.appetite_mult(glevel),
+		"motivation_after": snappedf(mafter, 0.01),
+	})
+
+func on_stimulus_expired(s: Node) -> void:
+	if s == null or not is_instance_valid(s):
+		return
+	if not ("stimulus_type" in s) or int(s.stimulus_type) != int(Stimulus.StimulusType.FOOD):
+		return
+	if not ("food_kind" in s) or str(s.food_kind) != "meat":
+		return
+	inc_stat("meat_spoiled")
+	record_world_event("meat_spoiled", {
+		"source": str(s.source_type) if "source_type" in s else "",
+		"nutrition": float(s.nutrition) if "nutrition" in s else 0.0,
+		"x": s.global_position.x if s is Node2D else 0.0,
+		"y": s.global_position.y if s is Node2D else 0.0,
+	})
+
 func notify_villager_killed(v: Node, villager: Node, attacker: Node) -> void:
 	inc_stat("villager_killed")
 	var is_elder: bool = villager != null and is_instance_valid(villager) and ("role" in villager) and str(villager.role) == "elder"
@@ -1115,6 +1241,7 @@ func notify_villager_killed(v: Node, villager: Node, attacker: Node) -> void:
 		"elder": is_elder, "anger_gain": anger_gain,
 		"by": str(attacker.goblin_name) if attacker != null and is_instance_valid(attacker) and ("goblin_name" in attacker) else "",
 	})
+	_drop_meat_for_villager(villager)
 	if v != null and is_instance_valid(v):
 		_show_note("%s: житель убит! Злость людей +%d." % [v.display_name_ru, anger_gain])
 
@@ -1613,6 +1740,8 @@ func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> void
 		Stimulus.StimulusType.FOOD:
 			s.lifetime = 20.0
 			s.radius = 220.0
+			s.food_kind = "ration"
+			s.nutrition = MeatDropsScript.FOOD_DEFAULT_NUTRITION
 		Stimulus.StimulusType.GOLD:
 			# G — приманка игрока: бесплатная, но при подборе не даёт казне золота и опыта.
 			s.lifetime = -1.0
@@ -1626,6 +1755,7 @@ func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> void
 	s.name = "Stim_%d" % _stim_id_seq
 	_stim_id_seq += 1
 	s.paid_gold = cost
+	s.world = self
 	add_child(s)
 	stimuli.append(s)
 	record_noise(snapped, 350.0, "stimulus")
@@ -1884,6 +2014,7 @@ func _regenerate() -> void:
 	_home_sample_timer = 0.0
 	map.map_seed = start_seed if start_seed != 0 else randi()
 	map.generate()
+	_reset_meat_rng()
 	_record_map_report()
 	_spawn_stones()
 	var start_world: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
@@ -1995,6 +2126,8 @@ func _spawn_biome_resources() -> void:
 			s.radius = 240.0
 			s.amount = 1
 			s.is_loot = true
+			s.food_kind = "wild"
+			s.world = self
 			s.name = "ResFood_%d" % _stim_id_seq; _stim_id_seq += 1
 			add_child(s); stimuli.append(s)
 	# Травы в топи (еда/лечебный бонус)
@@ -2008,6 +2141,8 @@ func _spawn_biome_resources() -> void:
 			s.radius = 220.0
 			s.amount = 1
 			s.is_loot = true
+			s.food_kind = "wild"
+			s.world = self
 			s.name = "ResHerb_%d" % _stim_id_seq; _stim_id_seq += 1
 			add_child(s); stimuli.append(s)
 	# Золотая жила в каменистом кряже
@@ -2480,20 +2615,12 @@ func on_enemy_died(e: Node, killer: Node = null) -> void:
 					drop_amount += 8
 				Enemy.EnemyType.WILD_BOAR:
 					drop_amount += 2
-					# кабан даёт еду
-					var food := Stimulus.new()
-					food.stimulus_type = Stimulus.StimulusType.FOOD
-					food.global_position = e.global_position + Vector2(8, 0)
-					food.lifetime = -1.0
-					food.radius = 220.0
-					food.amount = 1
-					food.is_loot = true
-					food.name = "DropFood_%d" % _stim_id_seq; _stim_id_seq += 1
-					add_child(food); stimuli.append(food)
 				Enemy.EnemyType.FOREST_SPIDER:
 					drop_amount += 2
 				Enemy.EnemyType.ROAD_RAIDER:
 					drop_amount += 5
+		# M1: мясо с убитых по таблице (пауки и крысы стоянки исключены; привязанные к логову — шанс ×0.6).
+		_drop_meat_for_enemy(e)
 		_spawn_gold_drop(e.global_position, drop_amount)
 		# Личная доля убийцы: даже без игрока гоблин получает немного личного золота
 		# (копит на таланты, видно в инспекторе и телеметрии).
@@ -2679,11 +2806,12 @@ func get_carry_drain_multiplier() -> float:
 		m *= 0.8
 	return m
 
+func get_food_upgrade_multiplier() -> float:
+	return MeatDropsScript.FOOD_UPGRADE_MULT if has_king_upgrade("hearty_stew_pot") else 1.0
+
 func get_food_buff_amount() -> float:
-	var v: float = 70.0
-	if has_king_upgrade("hearty_stew_pot"):
-		v *= 1.4
-	return v
+	# Совместимость: сытость покупной еды для 1 уровня (без аппетита); гоблины считают через _food_gain_for.
+	return MeatDropsScript.food_gain(MeatDropsScript.FOOD_DEFAULT_NUTRITION, 1, get_food_upgrade_multiplier())
 
 func get_drum_radius_bonus() -> float:
 	return 1.25 if has_king_upgrade("war_drum_skin") else 1.0
