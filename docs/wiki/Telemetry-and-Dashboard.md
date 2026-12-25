@@ -24,7 +24,9 @@
 
 ### `[SIM_JSON]` (`tests/sim_stats.gd`)
 
-Полный снимок прогона: конфигурация (`config`: сборка, сид, сценарий, цены/перезарядки/лимиты стимулов, параметры ИИ, купленные улучшения), счётчики (`counters`), распределение состояний, снимки гоблинов, `decisions`, `world_events`.
+Полный снимок прогона: конфигурация (`config`: сборка, сид, сценарий, цены/перезарядки/лимиты стимулов, параметры ИИ, купленные улучшения), счётчики (`counters`), распределение состояний, снимки гоблинов, `decisions`, `osc_metrics`, `world_events`.
+
+`osc_metrics` (policy tree, антиосцилляционный слой): `goblin_decisions`, `choice_decisions` (без событийных записей), `action_switches`, `aba_10s` (паттерны A→B→A в окне 10 с), `osc_index = 100 × aba_10s / choice_decisions`, `close_gap` (разрыв с alt1 < 0.1), `policy_decisions`, `policy_mismatch`, `carry_escort_switches`. Дополнительно в `[SIM]` печатается строка `[SIM] osc: {...}`.
 
 ## Веб-дашборд
 

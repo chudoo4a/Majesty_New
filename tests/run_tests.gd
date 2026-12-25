@@ -87,6 +87,8 @@ class StubKing extends Node2D:
 	var has_target: bool = true
 	func can_move() -> bool:
 		return true
+	func has_free_slot() -> bool:
+		return false
 	func take_damage(amount: int, _attacker: Node = null) -> void:
 		hp = maxi(0, hp - maxi(1, amount))
 
@@ -134,6 +136,7 @@ func _init() -> void:
 	_test_map_and_blind_tools()
 	_test_p0_balance_and_talents()
 	_test_policy_tree()
+	_test_policy_hysteresis_p0()
 	_test_archer_drummer_ai_and_range()
 	_test_flee_escort_and_party()
 	_test_monster_life_and_passive_xp()
@@ -674,6 +677,74 @@ func _test_policy_tree() -> void:
 	g.hp = 10
 	g.max_hp = 100
 	_assert(PT.evaluate(g).get("action", "") == "flee", "policy: evaluate() on goblin works (low hp -> flee)")
+	g.free()
+
+
+func _test_policy_hysteresis_p0() -> void:
+	var PT = load("res://scripts/policy_tree.gd")
+	var G = load("res://scripts/goblin.gd")
+	# Policy tree: микро-инерция и бонус wander без стимулов рядом.
+	var near_ctx: Dictionary = {"hp_ratio": 0.9, "gold_dist": 170.0}
+	_assert(PT.evaluate_ctx(near_ctx).get("action", "") == "wander", "policy: far gold vs wander")
+	var near_ctx2: Dictionary = near_ctx.duplicate()
+	near_ctx2["current_action"] = "gold"
+	_assert(PT.evaluate_ctx(near_ctx2).get("action", "") == "gold", "policy: current_action inertia breaks close tie")
+	_assert(float(PT.evaluate_ctx({"hp_ratio": 0.9}).get("weight", 0.0)) >= 0.31, "policy: wander bonus when no stimuli nearby")
+	var g = G.new()
+	g.alive = true
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	# Адаптивный бонус policy tree с порогом уверенности.
+	g._decide_policy_action = "gold"
+	g._decide_policy_confidence = 0.5
+	_assert(g._policy_bonus_for("gold", 0.25, 0.40) == 0.0, "policy bonus: below confidence threshold is ignored")
+	g._decide_policy_confidence = 0.65
+	_assert(absf(g._policy_bonus_for("gold", 0.25, 0.40) - 0.25) < 0.001, "policy bonus: base at threshold")
+	g._decide_policy_confidence = 0.95
+	var hi: float = g._policy_bonus_for("gold", 0.25, 0.40)
+	_assert(hi > 0.25 and hi <= 0.40, "policy bonus: grows with confidence up to cap")
+	_assert(g._policy_bonus_for("carry", 0.25, 0.40) == 0.0, "policy bonus: only for chosen policy action")
+	# Гистерезис выбора: маржа/инерция и commit-окно needs-действий.
+	g._current_choice = "gold"
+	g._needs_commit_cd = 0.0
+	g._needs_commit_action = ""
+	var res: Dictionary = g._pick_action_with_hysteresis([{"action": "gold", "score": 0.50}, {"action": "eat_food", "score": 0.53}], "eat_food", 0.53)
+	_assert(str(res.get("action", "")) == "gold", "hysteresis: margin keeps current action")
+	res = g._pick_action_with_hysteresis([{"action": "gold", "score": 0.50}, {"action": "eat_food", "score": 0.60}], "eat_food", 0.60)
+	_assert(str(res.get("action", "")) == "eat_food", "hysteresis: clear better action switches")
+	g._current_choice = "carry"
+	g._needs_commit_action = "carry"
+	g._needs_commit_cd = 2.0
+	res = g._pick_action_with_hysteresis([{"action": "carry", "score": 0.50}, {"action": "gold", "score": 0.90}], "gold", 0.90)
+	_assert(str(res.get("action", "")) == "carry", "hysteresis: needs commit blocks another needs action")
+	res = g._pick_action_with_hysteresis([{"action": "carry", "score": 0.50}, {"action": "attack", "score": 0.60}], "attack", 0.60)
+	_assert(str(res.get("action", "")) == "attack", "hysteresis: attack overrides needs commit")
+	# Deadzone социального следования (start 90 / stop 45).
+	var sk = StubKing.new()
+	var stub = StubWorld.new()
+	g.king = sk
+	g.world = stub
+	g.global_position = Vector2.ZERO
+	g.hp = g.max_hp
+	g.state = g.State.WANDER
+	g.drives["pack"] = 0.5
+	var leader := Node2D.new()
+	leader.global_position = Vector2(100, 0)
+	g._pack_leader = leader
+	g._pack_following = false
+	_assert(g._pack_follow_needed() == true, "follow deadzone: starts when leader beyond 90px")
+	leader.global_position = Vector2(70, 0)
+	_assert(g._pack_follow_needed() == true, "follow deadzone: keeps following inside deadzone")
+	leader.global_position = Vector2(40, 0)
+	_assert(g._pack_follow_needed() == false, "follow deadzone: stops when close <=45px")
+	leader.global_position = Vector2(70, 0)
+	_assert(g._pack_follow_needed() == false, "follow deadzone: does not restart below 90px")
+	leader.global_position = Vector2(95, 0)
+	_assert(g._pack_follow_needed() == true, "follow deadzone: restarts above 90px")
+	leader.free()
+	sk.free()
+	stub.free()
 	g.free()
 
 

@@ -83,7 +83,7 @@ const ALLY_MIN_HP_RATIO := 0.35
 const ATTACK_RATIO_REQUIRED := 1.00
 const BOUNTY_RATIO_DISCOUNT := 0.25
 const HOLD_RATIO_MARGIN := 0.15
-const ATTACK_COMMIT_TIME := 1.5
+const ATTACK_COMMIT_TIME := 2.0
 const ENGAGE_LOCK_TIME := 1.5
 const RANGED_POWER_MULT := 1.30
 const FLEE_HP_RATIO := 0.30
@@ -108,11 +108,34 @@ const VILLAGER_SHOUT_SPEED_MULT := 0.85
 const VILLAGER_SHOUT_DAMAGE_MULT := 0.85
 const KING_ESCORT_SPEED_MULT := 1.35
 const KING_DANGER_RADIUS := 200.0
+# Policy tree / utility AI: гистерезис выбора и commit-окна против осцилляций.
+const NEEDS_COMMIT_TIME := 2.5
+const ESCORT_COMMIT_TIME := 3.0
+const CARRY_COMMIT_TIME := 4.0
+const NEEDS_SWITCH_MARGIN := 0.05
+const POLICY_CONFIDENCE_MIN := 0.65
+const POLICY_BONUS_MAX := 0.40
+const NEEDS_COMMIT_ACTIONS := ["carry", "gold", "eat_food", "stone", "explore", "raid_village"]
+const NEEDS_COMMIT_OVERRIDES := ["attack", "attack_lair", "seek_ally"]
+const PACK_FOLLOW_START_DIST := 90.0
+const PACK_FOLLOW_STOP_DIST := 45.0
+const DRUMMER_FOLLOW_START_DIST := 110.0
+const DRUMMER_FOLLOW_STOP_DIST := 55.0
 const ESCORT_OFFSETS := [
 	Vector2(-70, -50), Vector2(70, -50), Vector2(-70, 50), Vector2(70, 50),
 	Vector2(0, -80), Vector2(0, 80), Vector2(-95, 0), Vector2(95, 0),
 ]
 var _attack_commit_cd: float = 0.0
+var _needs_commit_action: String = ""
+var _needs_commit_cd: float = 0.0
+var _escort_commit_cd: float = 0.0
+var _carry_commit_cd: float = 0.0
+var _current_choice: String = ""
+var _pack_following: bool = false
+var _drummer_following: bool = false
+var _path_fail_streak: int = 0
+var _decide_policy_action: String = ""
+var _decide_policy_confidence: float = 0.0
 var personal_gold: int = 0
 var personality: String = "normal" # brave/greedy/coward
 
@@ -1175,8 +1198,16 @@ func apply_snapshot(snap: Dictionary) -> void:
 	_gather_target = null
 	_unreachable_stimuli.clear()
 	_path_fail_cd = 0.0
+	_path_fail_streak = 0
 	_flee_exit_cooldown = 0.0
 	_combat_timer = 0.0
+	_needs_commit_action = ""
+	_needs_commit_cd = 0.0
+	_escort_commit_cd = 0.0
+	_carry_commit_cd = 0.0
+	_current_choice = ""
+	_pack_following = false
+	_drummer_following = false
 	slow_timer = 0.0
 	slow_mult = 1.0
 	state = State.WANDER
@@ -1261,6 +1292,11 @@ func _process(delta: float) -> void:
 	if slow_timer <= 0.0:
 		slow_mult = 1.0
 	_path_fail_cd = maxf(0.0, _path_fail_cd - delta)
+	_needs_commit_cd = maxf(0.0, _needs_commit_cd - delta)
+	if _needs_commit_cd <= 0.0 and _needs_commit_action != "":
+		_needs_commit_action = ""
+	_escort_commit_cd = maxf(0.0, _escort_commit_cd - delta)
+	_carry_commit_cd = maxf(0.0, _carry_commit_cd - delta)
 	if not _unreachable_stimuli.is_empty():
 		for key: Variant in _unreachable_stimuli.keys():
 			var t_left: float = float(_unreachable_stimuli[key]) - delta
@@ -1538,6 +1574,80 @@ func _maybe_eat_food() -> void:
 func _policy_tree_active() -> bool:
 	return world != null and ("policy_tree_enabled" in world) and bool(world.policy_tree_enabled)
 
+func _is_needs_commit_action(action: String) -> bool:
+	return NEEDS_COMMIT_ACTIONS.has(action)
+
+func _policy_bonus_for(action: String, base: float = 0.25, max_bonus: float = POLICY_BONUS_MAX) -> float:
+	if _decide_policy_action == "" or _decide_policy_action != action:
+		return 0.0
+	if _decide_policy_confidence < POLICY_CONFIDENCE_MIN:
+		return 0.0
+	var t: float = clampf((_decide_policy_confidence - POLICY_CONFIDENCE_MIN) / maxf(0.001, 1.0 - POLICY_CONFIDENCE_MIN), 0.0, 1.0)
+	return clampf(base + (max_bonus - base) * t, 0.0, POLICY_BONUS_MAX)
+
+func _pick_action_with_hysteresis(candidates: Array, raw_best_action: String, raw_best_score: float) -> Dictionary:
+	var by_action: Dictionary = {}
+	for c: Variant in candidates:
+		if not (c is Dictionary):
+			continue
+		var cd: Dictionary = c
+		var a: String = str(cd.get("action", ""))
+		if a == "" or a.ends_with("_rejected"):
+			continue
+		var sc: float = float(cd.get("score", 0.0))
+		if not by_action.has(a) or sc > float((by_action[a] as Dictionary).get("score", 0.0)):
+			by_action[a] = cd
+	var chosen: String = raw_best_action
+	var chosen_score: float = raw_best_score
+	if by_action.has(chosen):
+		chosen_score = float((by_action[chosen] as Dictionary).get("score", chosen_score))
+	# 1. Инерция/маржа: не дёргаться, если текущее действие почти не уступает лучшему.
+	if _current_choice != "" and _current_choice != chosen and by_action.has(_current_choice):
+		var cur_sc: float = float((by_action[_current_choice] as Dictionary).get("score", 0.0))
+		if cur_sc > 0.0 and raw_best_score < cur_sc + NEEDS_SWITCH_MARGIN:
+			chosen = _current_choice
+			chosen_score = cur_sc
+	# 2. Commit-окно needs-действий: не переключаться, кроме override (атака/защита/помощь).
+	if _needs_commit_cd > 0.0 and _needs_commit_action != "" and chosen != _needs_commit_action and by_action.has(_needs_commit_action):
+		var commit_sc: float = float((by_action[_needs_commit_action] as Dictionary).get("score", 0.0))
+		var override_now: bool = NEEDS_COMMIT_OVERRIDES.has(chosen) or chosen == "flee" or chosen == "defend_king"
+		if commit_sc > 0.0 and not override_now:
+			chosen = _needs_commit_action
+			chosen_score = commit_sc
+	var res: Dictionary = {"action": chosen, "score": chosen_score}
+	if by_action.has(chosen):
+		res["candidate"] = by_action[chosen]
+	return res
+
+func _pack_follow_needed() -> bool:
+	if _pack_leader == null or not is_instance_valid(_pack_leader) or not _free_for_self() \
+			or float(drives.get("pack", 0.0)) <= 0.3 or _unreachable_stimuli.has(int(_pack_leader.get_instance_id())):
+		_pack_following = false
+		return false
+	var ld: float = global_position.distance_to((_pack_leader as Node2D).global_position)
+	if _pack_following:
+		if ld <= PACK_FOLLOW_STOP_DIST:
+			_pack_following = false
+	elif ld > PACK_FOLLOW_START_DIST:
+		_pack_following = true
+	return _pack_following
+
+func _drummer_follow_needed() -> bool:
+	if goblin_type != GoblinType.DRUMMER or not _free_for_self() or _assigned_warrior == null \
+			or not is_instance_valid(_assigned_warrior) or _unreachable_stimuli.has(int(_assigned_warrior.get_instance_id())):
+		_drummer_following = false
+		return false
+	var wd: float = global_position.distance_to((_assigned_warrior as Node2D).global_position)
+	if wd > _personal_leash() * 1.5:
+		_drummer_following = false
+		return false
+	if _drummer_following:
+		if wd <= DRUMMER_FOLLOW_STOP_DIST:
+			_drummer_following = false
+	elif wd > DRUMMER_FOLLOW_START_DIST:
+		_drummer_following = true
+	return _drummer_following
+
 func _decide() -> void:
 	if king == null or map == null:
 		return
@@ -1560,6 +1670,7 @@ func _decide() -> void:
 	# P0: пока идёт грабёж, не переключаемся на другие дела, пока цель доступна.
 	if state == State.LOOTING:
 		if _can_complete_raid_target():
+			_current_choice = "raid_village"
 			return
 		_abort_loot(false)
 		return
@@ -1568,12 +1679,16 @@ func _decide() -> void:
 	var policy_path_local: String = ""
 	var policy_result: Dictionary = {}
 	var policy_trace: Array = []
+	_decide_policy_action = ""
+	_decide_policy_confidence = 0.0
 	if _policy_tree_active():
 		var pt: Dictionary = PolicyTree.evaluate(self)
 		policy_result = pt
 		policy_pref = str(pt.get("action", ""))
 		policy_path_local = str(pt.get("path", ""))
 		policy_trace = pt.get("trace", [])
+		_decide_policy_action = policy_pref
+		_decide_policy_confidence = float(pt.get("confidence", 0.0))
 		policy_action = policy_pref
 		policy_path = policy_path_local
 		if policy_pref == "flee" and state != State.FLEEING:
@@ -1584,6 +1699,9 @@ func _decide() -> void:
 		policy_path = ""
 
 	if state == State.CARRYING:
+		_current_choice = "carry"
+		_needs_commit_action = ""
+		_needs_commit_cd = 0.0
 		_record_action_history("carry")
 		if not is_instance_valid(king):
 			_detach_from_king()
@@ -1605,6 +1723,7 @@ func _decide() -> void:
 					_detach_from_king()
 					_attack_target = plan_def["target"]
 					_attack_commit_cd = ATTACK_COMMIT_TIME
+					_current_choice = "attack"
 					state = State.ATTACKING
 					return
 		# Meter empty => leave stretcher and go do own business.
@@ -1622,6 +1741,7 @@ func _decide() -> void:
 			if plan_def2.has("target") and plan_def2["target"] != null and not plan_def2.get("rejected", false):
 				_attack_target = plan_def2["target"]
 				_attack_commit_cd = ATTACK_COMMIT_TIME
+				_current_choice = "attack"
 				state = State.ATTACKING
 				return
 
@@ -1647,6 +1767,7 @@ func _decide() -> void:
 				var r_lair: float = float(lair_plan.get("ratio", 0.0))
 				var req_lair: float = float(lair_plan.get("required", ATTACK_RATIO_REQUIRED))
 				if r_lair >= req_lair - HOLD_RATIO_MARGIN or _attack_commit_cd > 0.0:
+					_current_choice = "attack_lair"
 					return
 		else:
 			var keep_plan: Dictionary = _best_attack_plan(false)
@@ -1654,6 +1775,7 @@ func _decide() -> void:
 				var r_keep: float = float(keep_plan.get("ratio", 0.0))
 				var req_keep: float = float(keep_plan.get("required", ATTACK_RATIO_REQUIRED))
 				if r_keep >= req_keep - HOLD_RATIO_MARGIN or _attack_commit_cd > 0.0:
+					_current_choice = "attack"
 					return
 		# target lost/bad: disengage
 		_attack_target = null
@@ -1661,7 +1783,11 @@ func _decide() -> void:
 		_engage_lock_cd = 0.5
 
 	# Короля несут к точке — остальные гоблины сбегаются вокруг и сопровождают его.
-	if _should_escort_king():
+	# Гистерезис: только что выбранный carry не прерывается escort-веткой 4 с.
+	if _should_escort_king() and _carry_commit_cd <= 0.0:
+		_current_choice = "escort"
+		if _escort_commit_cd <= 0.0:
+			_escort_commit_cd = ESCORT_COMMIT_TIME
 		_record_action_history("escort")
 		if _last_logged_action != "escort":
 			var escort_extra: Dictionary = {"carry_need": _carry_need_factor()}
@@ -1713,9 +1839,9 @@ func _decide() -> void:
 		if goblin_type == GoblinType.ARCHER or goblin_type == GoblinType.DRUMMER:
 			carry_score *= 0.85
 		carry_score += float(drives.get("loyalty", 0.0)) * 0.10 + float(drives.get("pack", 0.0)) * 0.05
-		if policy_pref == "carry":
-			# Бонус дерева к переноске снижен и зависит от уверенности, чтобы не было самоусиления carry.
-			carry_score += 0.05 + 0.10 * float(policy_result.get("confidence", 0.0))
+		if _escort_commit_cd > 0.0:
+			carry_score *= 0.5
+		carry_score += _policy_bonus_for("carry", 0.25, POLICY_BONUS_MAX)
 		candidates.append({"action":"carry","score":carry_score,"reason":"carry_target"})
 		if carry_score > best_score:
 			best_score = carry_score
@@ -1734,11 +1860,10 @@ func _decide() -> void:
 			var stone_home_d: float = stone_node.global_position.distance_to(_home_pos())
 			if stone_home_d <= stone_leash * 2.2:
 				var stone_score: float = _stone_motivation(stone_node, carry_drive_now)
-				if policy_pref == "stone":
-					stone_score += 0.12
+				stone_score += _policy_bonus_for("stone", 0.25, POLICY_BONUS_MAX)
 				if stone_home_d > stone_leash * 1.2:
 					stone_score *= 0.15
-				candidates.append({"action":"stone","score":stone_score,"reason":"gather_stone"})
+				candidates.append({"action":"stone","score":stone_score,"reason":"gather_stone","target":stone_node})
 				if stone_score > best_score:
 					best_score = stone_score
 					best_action = "stone"
@@ -1761,9 +1886,8 @@ func _decide() -> void:
 		if _free_for_self() and carry_motivation < 60.0:
 			food_seek = maxf(food_seek, (1.0 - clampf(dfood / 600.0, 0.0, 1.0)) * 0.35)
 		food_seek += float(drives.get("hunger", 0.0)) * 0.25 + float(drives.get("fatigue", 0.0)) * 0.15
-		if policy_pref == "eat_food":
-			food_seek += 0.25
-		candidates.append({"action":"eat_food","score":food_seek,"reason":"food_or_motivation"})
+		food_seek += _policy_bonus_for("eat_food", 0.25, POLICY_BONUS_MAX)
+		candidates.append({"action":"eat_food","score":food_seek,"reason":"food_or_motivation","target":food_node})
 		if food_seek > best_score:
 			best_score = food_seek
 			best_action = "eat_food"
@@ -1783,11 +1907,10 @@ func _decide() -> void:
 				score_gold2 *= 0.2
 			if personality == "greedy": score_gold2 *= 1.35
 			score_gold2 += float(drives.get("greed", 0.0)) * 0.20
-			if policy_pref == "gold":
-				score_gold2 += 0.25
+			score_gold2 += _policy_bonus_for("gold", 0.25, POLICY_BONUS_MAX)
 			if gold_home_d > gold_leash * 1.2:
 				score_gold2 *= 0.15
-			candidates.append({"action":"gold","score":score_gold2,"reason":"gold_nearby"})
+			candidates.append({"action":"gold","score":score_gold2,"reason":"gold_nearby","target":gold_node})
 			if score_gold2 > best_score:
 				best_score = score_gold2; best_action = "gold"; _gather_target = gold_node
 
@@ -1796,6 +1919,7 @@ func _decide() -> void:
 		var drum_node: Node2D = _find_nearest_stimulus("drum")
 		if drum_node != null:
 			var score_rally: float = drum_inf * 0.6
+			candidates.append({"action":"rally","score":score_rally,"reason":"drum_rally","target":drum_node})
 			if score_rally > best_score:
 				best_score = score_rally; best_action = "rally"; _gather_target = drum_node
 
@@ -1820,9 +1944,8 @@ func _decide() -> void:
 		explore_score *= explore_elig
 		if _roam_timer > 0.0 and dexp < 400.0:
 			explore_score *= 1.5
-		if policy_pref == "explore":
-			explore_score += 0.25
-		candidates.append({"action":"explore","score":explore_score,"reason":"explore_reward"})
+		explore_score += _policy_bonus_for("explore", 0.25, POLICY_BONUS_MAX)
+		candidates.append({"action":"explore","score":explore_score,"reason":"explore_reward","target":explore_node})
 		if explore_score > best_score:
 			best_score = explore_score
 			best_action = "explore"
@@ -1837,11 +1960,12 @@ func _decide() -> void:
 		if not raid_cand.is_empty():
 			var raid_score: float = float(raid_cand.get("score", 0.0))
 			raid_cand_reason = str(raid_cand.get("reason", ""))
-			if policy_pref == "raid_village":
-				raid_score += 0.25
+			var raid_policy_bonus: float = _policy_bonus_for("raid_village", 0.25, POLICY_BONUS_MAX)
+			if raid_policy_bonus > 0.0:
+				raid_score += raid_policy_bonus
 			if policy_pref == "flee" or policy_pref == "carry" or policy_pref == "attack_lair" or policy_pref == "attack":
 				raid_score *= 0.45
-			candidates.append({"action":"raid_village","score":raid_score,"reason":str(raid_cand.get("reason","village_loot")),"ratio":float(raid_cand.get("ratio",0.0)),"required":float(raid_cand.get("required",0.6))})
+			candidates.append({"action":"raid_village","score":raid_score,"reason":str(raid_cand.get("reason","village_loot")),"ratio":float(raid_cand.get("ratio",0.0)),"required":float(raid_cand.get("required",0.6)),"village":raid_cand.get("village", null),"loot_target":raid_cand.get("target", {})})
 			if raid_score > best_score:
 				best_score = raid_score
 				best_action = "raid_village"
@@ -1865,9 +1989,8 @@ func _decide() -> void:
 			if goblin_type == GoblinType.WARRIOR:
 				es *= 1.4
 			es += float(drives.get("bravado", 0.0)) * 0.15 + float(drives.get("pack", 0.0)) * 0.10 + float(drives.get("loyalty", 0.0)) * 0.10
-			if policy_pref == "attack" or policy_pref == "defend_king":
-				es += 0.25
-			candidates.append({"action":"attack","score":es,"reason":"attack_plan","ratio":float(plan.get("ratio",0.0)),"required":float(plan.get("required",0.0))})
+			es += _policy_bonus_for("attack", 0.25, POLICY_BONUS_MAX)
+			candidates.append({"action":"attack","score":es,"reason":"attack_plan","ratio":float(plan.get("ratio",0.0)),"required":float(plan.get("required",0.0)),"target":plan["target"]})
 			if es > best_score:
 				best_score = es
 				best_action = "attack"
@@ -1907,9 +2030,8 @@ func _decide() -> void:
 		if best_lair_plan.has("target") and best_lair_plan["target"] != null and not best_lair_plan.get("rejected", false):
 			var ls: float = float(best_lair_plan["score"]) + _bounty_bonus_for_target(best_lair_plan["target"])
 			ls += float(drives.get("greed", 0.0)) * 0.10 + float(drives.get("bravado", 0.0)) * 0.10
-			if policy_pref == "attack_lair":
-				ls += 0.25
-			candidates.append({"action":"attack_lair","score":ls,"reason":"lair_bounty","ratio":float(best_lair_plan.get("ratio",0.0)),"required":float(best_lair_plan.get("required",0.0))})
+			ls += _policy_bonus_for("attack_lair", 0.25, POLICY_BONUS_MAX)
+			candidates.append({"action":"attack_lair","score":ls,"reason":"lair_bounty","ratio":float(best_lair_plan.get("ratio",0.0)),"required":float(best_lair_plan.get("required",0.0)),"target":best_lair_plan["target"]})
 			if ls > best_score:
 				best_score = ls
 				best_action = "attack_lair"
@@ -1927,42 +2049,66 @@ func _decide() -> void:
 			if ally != null:
 				var ad: float = global_position.distance_to(ally.global_position)
 				var seek_score: float = 0.55 + 0.25 * (1.0 - clampf(ad / 320.0, 0.0, 1.0))
-				if policy_pref == "seek_ally":
-					seek_score += 0.15
-				candidates.append({"action":"seek_ally","score":seek_score,"reason":"archer_seek_shield"})
+				seek_score += _policy_bonus_for("seek_ally", 0.15, 0.30)
+				candidates.append({"action":"seek_ally","score":seek_score,"reason":"archer_seek_shield","target":ally})
 				if seek_score > best_score:
 					best_score = seek_score
 					best_action = "seek_ally"
 					_gather_target = ally
-	if goblin_type == GoblinType.DRUMMER and _free_for_self() and _assigned_warrior != null and is_instance_valid(_assigned_warrior) and not _unreachable_stimuli.has(int(_assigned_warrior.get_instance_id())):
+	if _drummer_follow_needed():
 		var wd: float = global_position.distance_to((_assigned_warrior as Node2D).global_position)
-		if wd > _personal_leash() * 1.5:
-			# Слишком далеко от дома — барабанщик не уходит в дальнюю погоню за воином.
-			wd = 0.0
-		if wd > DRUMMER_WARRIOR_FOLLOW_DIST:
-			var follow_score: float = 0.30 + 0.25 * (1.0 - clampf(wd / 300.0, 0.0, 1.0))
-			if "state" in _assigned_warrior and int(_assigned_warrior.state) == State.ATTACKING:
-				follow_score += 0.15
-			if policy_pref == "follow_warrior":
-				follow_score += 0.15
-			candidates.append({"action":"follow_warrior","score":follow_score,"reason":"drum_support"})
-			if follow_score > best_score:
-				best_score = follow_score
-				best_action = "follow_warrior"
-				_gather_target = _assigned_warrior
-	if goblin_type != GoblinType.ARCHER and goblin_type != GoblinType.DRUMMER and _free_for_self() and _pack_leader != null and is_instance_valid(_pack_leader) and not _unreachable_stimuli.has(int(_pack_leader.get_instance_id())) and float(drives.get("pack", 0.0)) > 0.3:
+		var follow_score: float = 0.30 + 0.25 * (1.0 - clampf(wd / 300.0, 0.0, 1.0))
+		if "state" in _assigned_warrior and int(_assigned_warrior.state) == State.ATTACKING:
+			follow_score += 0.15
+		follow_score += _policy_bonus_for("follow_warrior", 0.15, 0.30)
+		candidates.append({"action":"follow_warrior","score":follow_score,"reason":"drum_support","target":_assigned_warrior})
+		if follow_score > best_score:
+			best_score = follow_score
+			best_action = "follow_warrior"
+			_gather_target = _assigned_warrior
+	if goblin_type != GoblinType.ARCHER and goblin_type != GoblinType.DRUMMER and _pack_follow_needed():
 		var ld: float = global_position.distance_to((_pack_leader as Node2D).global_position)
-		if ld > PACK_FOLLOW_DIST:
-			var pack_score: float = 0.12 + float(drives.get("pack", 0.0)) * 0.22
-			if ld > 200.0:
-				pack_score *= 0.6
-			if policy_pref == "follow_pack":
-				pack_score += 0.15
-			candidates.append({"action":"follow_pack","score":pack_score,"reason":"pack_follow"})
-			if pack_score > best_score:
-				best_score = pack_score
-				best_action = "follow_pack"
-				_gather_target = _pack_leader
+		var pack_score: float = 0.12 + float(drives.get("pack", 0.0)) * 0.22
+		if ld > 200.0:
+			pack_score *= 0.6
+		pack_score += _policy_bonus_for("follow_pack", 0.15, 0.30)
+		candidates.append({"action":"follow_pack","score":pack_score,"reason":"pack_follow","target":_pack_leader})
+		if pack_score > best_score:
+			best_score = pack_score
+			best_action = "follow_pack"
+			_gather_target = _pack_leader
+
+	# --- Гистерезис выбора: инерция/маржа и commit-окно needs-действий ---
+	var raw_best_action: String = best_action
+	var chosen_res: Dictionary = _pick_action_with_hysteresis(candidates, best_action, best_score)
+	best_action = str(chosen_res.get("action", best_action))
+	best_score = float(chosen_res.get("score", best_score))
+	var hysteresis_kept: bool = best_action != raw_best_action
+	var chosen_cand: Dictionary = {}
+	if chosen_res.has("candidate") and chosen_res["candidate"] is Dictionary:
+		chosen_cand = chosen_res["candidate"]
+	if best_action == "attack" or best_action == "attack_lair":
+		if chosen_cand.has("target") and chosen_cand.get("target") != null and is_instance_valid(chosen_cand.get("target")):
+			_attack_target = chosen_cand.get("target")
+	elif state != State.ATTACKING:
+		_attack_target = null
+	if chosen_cand.has("target") and best_action in ["stone", "eat_food", "gold", "rally", "explore", "seek_ally", "follow_warrior", "follow_pack"]:
+		_gather_target = chosen_cand.get("target")
+	elif best_action == "raid_village":
+		raid_village = chosen_cand.get("village", null)
+		raid_target = chosen_cand.get("loot_target", {})
+	else:
+		_gather_target = null
+	_current_choice = best_action
+	if _is_needs_commit_action(best_action):
+		if _needs_commit_action != best_action or _needs_commit_cd <= 0.0:
+			_needs_commit_action = best_action
+			_needs_commit_cd = NEEDS_COMMIT_TIME
+	else:
+		_needs_commit_action = ""
+		_needs_commit_cd = 0.0
+	if best_action == "carry":
+		_carry_commit_cd = CARRY_COMMIT_TIME
 
 	# Idle autonomy: roam/explore when free
 	if best_action == "wander" and _free_for_self():
@@ -2018,6 +2164,8 @@ func _decide() -> void:
 		_log("DECIDE action=%s score=%.2f hp=%d/%d motiv=%.0f carry_need=%.2f roam=%s alt1=%s/%.2f alt2=%s/%.2f" % [best_action, best_score, hp, max_hp, carry_motivation, _carry_need_factor(), str(_roam_timer > 0.0), str(alts[0].get("action","")) if alts.size()>0 else "-", float(alts[0].get("score",0.0)) if alts.size()>0 else 0.0, str(alts[1].get("action","")) if alts.size()>1 else "-", float(alts[1].get("score",0.0)) if alts.size()>1 else 0.0])
 		var extra := {
 			"prev": prev,
+			"hysteresis_kept": hysteresis_kept,
+			"needs_commit": _needs_commit_action,
 			"carry_need": _carry_need_factor(),
 			"roam": _roam_timer > 0.0,
 			"state": str(state),
@@ -2223,6 +2371,9 @@ func _start_flee() -> void:
 		return
 	if _flee_exit_cooldown > 0.0 and world != null and world.has_method("inc_stat"):
 		world.inc_stat("flee_reenter_count")
+	_needs_commit_action = ""
+	_needs_commit_cd = 0.0
+	_current_choice = "flee"
 	_record_action_history("flee")
 	_cancel_roam()
 	_clear_intents()
@@ -2990,7 +3141,12 @@ func _recalc_path() -> bool:
 		path_index = 1
 	if path.is_empty() and global_position.distance_to(target_pos) > 16.0:
 		_last_failed_pos = target_pos
-		_path_fail_cd = 5.0
+		_path_fail_streak += 1
+		_path_fail_cd = 5.0 + minf(10.0, float(_path_fail_streak - 1) * 1.5)
+		if _path_fail_streak >= 5:
+			if _try_unstuck_teleport():
+				_stat("path_fail_rescue")
+			_path_fail_streak = 0
 		var failed_id: int = -1
 		if _gather_target != null and is_instance_valid(_gather_target) and (_gather_target as Node2D).global_position.distance_to(target_pos) < 16.0:
 			failed_id = int(_gather_target.get_instance_id())
@@ -3009,6 +3165,7 @@ func _recalc_path() -> bool:
 		_log("NAV empty_path to=%s from=%s" % [str(target_pos), str(global_position)])
 		_record_decision("path_fail", "empty_path", 0.0, null, {"to_x": target_pos.x, "to_y": target_pos.y, "from_x": global_position.x, "from_y": global_position.y, "failed_id": failed_id})
 		return false
+	_path_fail_streak = 0
 	return true
 
 func _try_unstuck_teleport() -> bool:

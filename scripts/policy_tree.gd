@@ -82,13 +82,21 @@ static func _build_context(g: Node) -> Dictionary:
 	if archer_can_seek and nearest_enemy_dist < 80.0 and g.has_method("_find_nearest_ally"):
 		archer_seek_ally = g._find_nearest_ally(320.0) != null
 	var drummer_follow: bool = false
-	if "goblin_type" in g and int(g.goblin_type) == 5 and free_self and ("_assigned_warrior" in g) and g._assigned_warrior != null and is_instance_valid(g._assigned_warrior):
-		drummer_follow = (g as Node2D).global_position.distance_to((g._assigned_warrior as Node2D).global_position) > 80.0
+	if "goblin_type" in g and int(g.goblin_type) == 5:
+		if g.has_method("_drummer_follow_needed"):
+			drummer_follow = bool(g._drummer_follow_needed())
+		elif free_self and ("_assigned_warrior" in g) and g._assigned_warrior != null and is_instance_valid(g._assigned_warrior):
+			drummer_follow = (g as Node2D).global_position.distance_to((g._assigned_warrior as Node2D).global_position) > 80.0
 	var pack_follow: bool = false
-	if "goblin_type" in g and int(g.goblin_type) != 4 and int(g.goblin_type) != 5 and free_self and ("_pack_leader" in g) and g._pack_leader != null and is_instance_valid(g._pack_leader):
-		pack_follow = float(dr.get("pack", 0.0)) > 0.3 and (g as Node2D).global_position.distance_to((g._pack_leader as Node2D).global_position) > 60.0
+	if "goblin_type" in g and int(g.goblin_type) != 4 and int(g.goblin_type) != 5:
+		if g.has_method("_pack_follow_needed"):
+			pack_follow = bool(g._pack_follow_needed())
+		elif free_self and ("_pack_leader" in g) and g._pack_leader != null and is_instance_valid(g._pack_leader):
+			pack_follow = float(dr.get("pack", 0.0)) > 0.3 and (g as Node2D).global_position.distance_to((g._pack_leader as Node2D).global_position) > 60.0
+	var current_action: String = str(g._current_choice) if "_current_choice" in g else ""
 	return {
 		"hp_ratio": hp_ratio,
+		"current_action": current_action,
 		"goblin_type": int(g.goblin_type) if "goblin_type" in g else -1,
 		"motivation": motivation,
 		"king_under_attack": king_under_attack,
@@ -191,9 +199,11 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 	var d_bravado: float = float(dr.get("bravado", 0.0))
 	var d_fatigue: float = float(dr.get("fatigue", 0.0))
 	var d_fear: float = float(dr.get("fear", 0.0))
-	# Базовый wander усилен и зависит от drives; idle — фоновая альтернатива,
-	# чтобы needs-слой всегда имел хотя бы один вариант для сравнения.
-	var wander_base: float = 0.20 + d_bravado * 0.05 + d_greed * 0.05
+	# Базовый wander усилен и зависит от drives; если рядом нет ни одного стимула,
+	# wander получает небольшой бонус, чтобы дерево точнее отражало «нечего срочного».
+	var no_stimulus_near: bool = food_dist >= 300.0 and gold_dist >= 260.0 and stone_dist >= 260.0 \
+		and explore_dist >= 500.0 and not bool(ctx.get("village_raid_marked", false)) and not has_lair_bounty
+	var wander_base: float = 0.20 + d_bravado * 0.05 + d_greed * 0.05 + (0.12 if no_stimulus_near else 0.0)
 	var idle_base: float = 0.08 + d_fatigue * 0.04
 	var scores: Dictionary = {"wander": wander_base, "idle": idle_base}
 	var reasons: Dictionary = {
@@ -233,10 +243,14 @@ static func evaluate_ctx(ctx: Dictionary) -> Dictionary:
 
 	var best_action: String = "wander"
 	var best_score: float = wander_base
+	var current_action: String = str(ctx.get("current_action", ""))
 	var ordered: Array = scores.keys()
 	ordered.sort()
 	for key: Variant in ordered:
 		var sc: float = float(scores[key])
+		# Микро-инерция: при близких весах дерево не дёргает текущее действие.
+		if current_action != "" and str(key) == current_action:
+			sc += 0.04
 		if sc > best_score:
 			best_score = sc
 			best_action = str(key)
