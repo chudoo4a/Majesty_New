@@ -2414,6 +2414,29 @@ func _test_architecture_modules() -> void:
 	var empty_step: Dictionary = Nav.step_along_path(PackedVector2Array(), 0, Vector2(3, 4), 10.0, true)
 	_assert((empty_step.position as Vector2).is_equal_approx(Vector2(3, 4)) and int(empty_step.path_index) == 0, "navigation: empty path leaves position unchanged")
 
+	# --- GameHud: вынос интерфейса из main.gd ---
+	var m_hud = MainScript.new()
+	m_hud._setup_hud()
+	_assert(m_hud.hud != null and m_hud.info_label != null, "hud: GameHud builds info panel")
+	_assert(m_hud.goblin_info_label != null and m_hud.status_label != null, "hud: GameHud builds inspector and status panels")
+	_assert(m_hud.revive_panel != null and m_hud.upgrades_panel != null, "hud: GameHud builds revive and upgrades panels")
+	_assert(m_hud.lair_mode_label != null and m_hud.lair_mode_label.text.begins_with("Логова"), "hud: GameHud builds lair controls")
+	_assert(m_hud.hud._ru_action("carry") == "Идёт к носилкам", "hud: Russian action labels")
+	_assert(m_hud.hud._ru_reason("villager_interrupt") == "жители помешали", "hud: Russian reason labels")
+	m_hud.human_anger = 75
+	_assert(m_hud.hud._human_anger_label() == "тревога", "hud: human anger label threshold")
+	m_hud._show_status("ПОБЕДА")
+	_assert(m_hud.status_label.text == "ПОБЕДА", "hud: status label updates")
+	m_hud._toggle_revive_panel()
+	_assert(m_hud.revive_open == true and m_hud.revive_panel.visible == true, "hud: revive panel toggles open")
+	m_hud._toggle_revive_panel()
+	_assert(m_hud.revive_open == false and m_hud.revive_panel.visible == false, "hud: revive panel toggles closed")
+	m_hud._set_poi_spawn_mode("rat_nest")
+	_assert(m_hud.lair_mode_label.text.contains("rat_nest"), "hud: lair spawn mode label updates")
+	m_hud._set_poi_spawn_mode("")
+	_assert(m_hud.lair_mode_label.text.begins_with("Спавн логова"), "hud: lair spawn mode label resets")
+	m_hud.free()
+
 
 func _test_lair_defense_and_damage() -> void:
 	var L = load("res://scripts/lair.gd")
@@ -2488,7 +2511,7 @@ func _test_sprite_storage_layout() -> void:
 		_assert(ResourceLoader.exists(SpriteStorage.sheet_path(cid)), "storage path matches manifest: " + cid)
 
 func _test_all_scripts_load() -> void:
-	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd"]:
+	for f: String in ["goblin.gd", "enemy.gd", "main.gd", "lair.gd", "camp.gd", "stimulus.gd", "king_stretcher.gd", "map_generator.gd", "poi_marker.gd", "sprite_storage.gd", "village.gd", "villager.gd", "human_squad.gd", "human_soldier.gd", "punitive_marker.gd", "run_metrics.gd", "game_economy.gd", "telemetry_log.gd", "campaign.gd", "navigation.gd", "game_hud.gd"]:
 		var sc: Variant = load("res://scripts/" + f)
 		_assert(sc != null, "script loads: " + f)
 
