@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="88" height="68" viewBox="0 0 44 34">
+ <defs>
+  <linearGradient id="leaf" x1="0" y1="0" x2="0.3" y2="1">
+   <stop stop-color="#ffe593"/><stop offset=".24" stop-color="#e88c09"/><stop offset=".48" stop-color="#fff8ac"/><stop offset=".72" stop-color="#ffbb20"/><stop offset="1" stop-color="#8e4303"/>
+  </linearGradient>
+ </defs>
+ <g fill="url(#leaf)" stroke="#4e2400" stroke-width=".8">
+  <path d="M2 24C1 9 5 1 18 2Q32 5 43 1C34 11 25 4 16 6Q5 7 2 24Z"/>
+  <path d="M4 21Q5 6 23 6C31 6 30 12 26 12Q22 12 23 9C16 8 12 14 4 21Z"/>
+  <path d="M5 32C-2 24 10 17 12 13C16 22 5 23 5 32Z"/>
+  <path d="M4 18Q5 8 16 6Q10 6 8 3Q2 6 4 18Z"/>
+ </g>
+ <path fill="none" stroke="#fff5a0" d="M3 16Q4 3 16 4M8 19Q15 11 19 10M4 28L10 20"/>
+ <circle cx="9" cy="9" r="3.4" fill="#005039" stroke="#ffcc45" stroke-width="1.4"/>
+ <circle cx="8" cy="8" r="1.1" fill="#abffac"/>
+</svg>

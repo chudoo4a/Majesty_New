@@ -103,6 +103,9 @@ func _plate(rect: Rect2) -> void:
 	plate.position = rect.position
 	plate.size = rect.size
 	content.add_child(plate)
+	UI.corners(plate, 44)
+	UI.ornament(plate, UI.CREST, Vector2(rect.size.x / 2, 3), 86)
+	UI.ornament(plate, UI.CREST, Vector2(rect.size.x / 2, rect.size.y - 3), 70)
 
 func _label(text: String, x: int, y: int, width: int, font_size: int, color := CREAM) -> Label:
 	var label := Label.new()
@@ -111,6 +114,8 @@ func _label(text: String, x: int, y: int, width: int, font_size: int, color := C
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.add_theme_font_size_override("font_size",font_size)
 	label.add_theme_color_override("font_color",color)
+	if font_size >= 28:
+		UI.heading(label)
 	label.text = text
 	content.add_child(label)
 	return label
@@ -139,7 +144,7 @@ func _menu() -> void:
 	run = null
 	_page(ROAD,0.18)
 	_plate(Rect2(48,42,500,636))
-	_label("КОРОЛЬ ГОБЛИНОВ",84,73,426,14,UI.MINT)
+	_label("КОРОЛЬ ГОБЛИНОВ",84,73,426,14,UI.TEXT)
 	_label("Выбор похода",82,94,440,37)
 
 	var saved := Journey.new(101, Journey.BELL)
@@ -221,8 +226,7 @@ func _atlas() -> void:
 		var option: int = run.choices()[i]
 		var button := _button(run.nodes[option].title,974,194+50*i,269,_select_route.bind(option))
 		button.toggle_mode = true
-		var active := button.get_theme_stylebox("pressed").duplicate() as StyleBoxFlat
-		active.bg_color = GOLD
+		var active := UI.skin(UI.PRIMARY, 13)
 		for state in ["pressed","hover_pressed"]:
 			button.add_theme_stylebox_override(state, active)
 			button.add_theme_color_override("font_" + state + "_color", INK)
