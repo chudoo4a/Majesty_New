@@ -1,0 +1,14 @@
+{
+  "id": "icon_flag_blue",
+  "source_key": "9858d55a",
+  "source_file": "9858d55a-8fb3-4789-9984-ace57df66c88.png",
+  "kind": "icon",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 1,
+    "rows": 1
+  },
+  "cell_final": 128,
+  "image": "icon_flag_blue.png"
+}

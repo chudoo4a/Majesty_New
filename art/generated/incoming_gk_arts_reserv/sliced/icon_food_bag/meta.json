@@ -1,0 +1,14 @@
+{
+  "id": "icon_food_bag",
+  "source_key": "c035d1f4",
+  "source_file": "c035d1f4-c5fd-4924-b157-84303f5654c0.png",
+  "kind": "icon",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 1,
+    "rows": 1
+  },
+  "cell_final": 128,
+  "image": "icon_food_bag.png"
+}

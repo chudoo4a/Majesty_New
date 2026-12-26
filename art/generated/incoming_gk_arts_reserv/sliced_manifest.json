@@ -1,0 +1,1094 @@
+[
+  {
+    "id": "villager_woman_sheet",
+    "source_key": "0b09975d",
+    "source_file": "0b09975d-2f55-4032-ad7a-0ac8cb379488.png",
+    "kind": "human",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 4,
+      "rows": 4
+    },
+    "cell_final": 128,
+    "sheet": "villager_woman_sheet_sheet.png",
+    "canonical_grid": {
+      "cols": 4,
+      "rows": 4
+    }
+  },
+  {
+    "id": "icon_coin_stack",
+    "source_key": "1252599c",
+    "source_file": "1252599c-b64f-434a-8340-1111524af0fe.png",
+    "kind": "icon",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "icon_coin_stack.png"
+  },
+  {
+    "id": "royal_guard_banner_sheet",
+    "source_key": "1860876e",
+    "source_file": "1860876e-3c0f-4fac-a51a-b06d755db79c.png",
+    "kind": "human",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 4,
+      "rows": 4
+    },
+    "cell_final": 128,
+    "sheet": "royal_guard_banner_sheet_sheet.png",
+    "canonical_grid": {
+      "cols": 4,
+      "rows": 4
+    }
+  },
+  {
+    "id": "icon_drum",
+    "source_key": "1cf74188",
+    "source_file": "1cf74188-d66e-453e-ba8b-d5ab73ab158b.png",
+    "kind": "icon",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "icon_drum.png"
+  },
+  {
+    "id": "enemy_bone_slime",
+    "source_key": "209b2d91",
+    "source_file": "209b2d91-1f43-410a-a94b-a88a4bde2754.png",
+    "kind": "monster",
+    "verdict": "accept",
+    "biome_tier": 3,
+    "source_grid": {
+      "cols": 4,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_bone_slime_sheet.png",
+    "preview": "enemy_bone_slime_preview.png"
+  },
+  {
+    "id": "enemy_ogre_flame",
+    "source_key": "2f8acbab",
+    "source_file": "2f8acbab-ce81-4b85-911d-eb4e38e0d412.png",
+    "kind": "monster",
+    "verdict": "rework",
+    "biome_tier": 5,
+    "source_grid": {
+      "cols": 6,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_ogre_flame_sheet.png",
+    "preview": "enemy_ogre_flame_preview.png"
+  },
+  {
+    "id": "enemy_bog_kraken",
+    "source_key": "31b11af3",
+    "source_file": "31b11af3-c684-4c14-a8c6-5ce2e3e2d564.png",
+    "kind": "monster",
+    "verdict": "rework",
+    "biome_tier": 10,
+    "source_grid": {
+      "cols": 4,
+      "rows": 8
+    },
+    "cell_final": 96,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_bog_kraken_sheet.png",
+    "preview": "enemy_bog_kraken_preview.png"
+  },
+  {
+    "id": "villager_farmer_sheet",
+    "source_key": "38e321fb",
+    "source_file": "38e321fb-ae60-4249-bb2d-3f7273a59b18.png",
+    "kind": "human",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 4,
+      "rows": 4
+    },
+    "cell_final": 128,
+    "sheet": "villager_farmer_sheet_sheet.png",
+    "canonical_grid": {
+      "cols": 4,
+      "rows": 4
+    }
+  },
+  {
+    "id": "icon_meat",
+    "source_key": "3cbc40bf",
+    "source_file": "3cbc40bf-321d-4ad7-99cd-a25fe24c556a.png",
+    "kind": "icon",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "icon_meat.png"
+  },
+  {
+    "id": "enemy_straw_golem",
+    "source_key": "4106ad82",
+    "source_file": "4106ad82-35cc-40b3-8984-af6c762fb8bc.png",
+    "kind": "monster",
+    "verdict": "accept",
+    "biome_tier": 4,
+    "source_grid": {
+      "cols": 4,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_straw_golem_sheet.png",
+    "preview": "enemy_straw_golem_preview.png"
+  },
+  {
+    "id": "icon_star_seal",
+    "source_key": "440bb87a",
+    "source_file": "440bb87a-d415-42ef-8a8b-b94bfbf76f75.png",
+    "kind": "icon",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "icon_star_seal.png"
+  },
+  {
+    "id": "scene_farm_a",
+    "source_key": "4572bf10",
+    "source_file": "4572bf10-d7a0-4b1f-b5f6-e4fd2af1b5af.png",
+    "kind": "scene",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "scene_farm_a.png"
+  },
+  {
+    "id": "enemy_wandering_scarecrow",
+    "source_key": "4713badd",
+    "source_file": "4713badd-ef3c-4043-991d-26ee7409f6d0.png",
+    "kind": "monster",
+    "verdict": "rework",
+    "biome_tier": 2,
+    "source_grid": {
+      "cols": 4,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_wandering_scarecrow_sheet.png",
+    "preview": "enemy_wandering_scarecrow_preview.png"
+  },
+  {
+    "id": "enemy_sickle_bandit",
+    "source_key": "5130f8b7",
+    "source_file": "5130f8b7-dae8-4b2e-acd1-106f34f992d0.png",
+    "kind": "monster",
+    "verdict": "accept",
+    "biome_tier": 4,
+    "source_grid": {
+      "cols": 6,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_sickle_bandit_sheet.png",
+    "preview": "enemy_sickle_bandit_preview.png"
+  },
+  {
+    "id": "enemy_mushroom_sprout",
+    "source_key": "5772b4f5",
+    "source_file": "5772b4f5-d71e-4de4-9f74-3e5d7b33651c.png",
+    "kind": "monster",
+    "verdict": "accept",
+    "biome_tier": 1,
+    "source_grid": {
+      "cols": 6,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_mushroom_sprout_sheet.png",
+    "preview": "enemy_mushroom_sprout_preview.png"
+  },
+  {
+    "id": "icon_coin_bag_red",
+    "source_key": "5d836ee3",
+    "source_file": "5d836ee3-ff19-469a-a6ec-b9f75aca0265.png",
+    "kind": "icon",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "icon_coin_bag_red.png"
+  },
+  {
+    "id": "enemy_shadow_archer",
+    "source_key": "6589ff74",
+    "source_file": "6589ff74-2fc5-4e16-9310-8514f63e7f8e.png",
+    "kind": "monster",
+    "verdict": "accept",
+    "biome_tier": 4,
+    "source_grid": {
+      "cols": 4,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_shadow_archer_sheet.png",
+    "preview": "enemy_shadow_archer_preview.png"
+  },
+  {
+    "id": "icon_herbs",
+    "source_key": "66b0db4b",
+    "source_file": "66b0db4b-3e31-4289-b8d3-cbd7e683d2be.png",
+    "kind": "icon",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "icon_herbs.png"
+  },
+  {
+    "id": "enemy_drowned_one",
+    "source_key": "6ac83572",
+    "source_file": "6ac83572-3226-41ad-b544-ece6534a7aee.png",
+    "kind": "monster",
+    "verdict": "rework",
+    "biome_tier": 3,
+    "source_grid": {
+      "cols": 6,
+      "rows": 6
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_drowned_one_sheet.png",
+    "preview": "enemy_drowned_one_preview.png"
+  },
+  {
+    "id": "icon_stones",
+    "source_key": "760df994",
+    "source_file": "760df994-d99f-44a5-98bf-b918b5f82ff4.png",
+    "kind": "icon",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "icon_stones.png"
+  },
+  {
+    "id": "enemy_field_harrier",
+    "source_key": "7659b59d",
+    "source_file": "7659b59d-2081-43f3-9127-484b5fa1551a.png",
+    "kind": "monster",
+    "verdict": "accept",
+    "biome_tier": 1,
+    "source_grid": {
+      "cols": 4,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_field_harrier_sheet.png",
+    "preview": "enemy_field_harrier_preview.png"
+  },
+  {
+    "id": "royal_guard_swordsman_sheet",
+    "source_key": "78fa448c",
+    "source_file": "78fa448c-f0c7-45ce-bfe4-9b2602cecaa2.png",
+    "kind": "human",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 4,
+      "rows": 4
+    },
+    "cell_final": 128,
+    "sheet": "royal_guard_swordsman_sheet_sheet.png",
+    "canonical_grid": {
+      "cols": 4,
+      "rows": 4
+    }
+  },
+  {
+    "id": "icon_coin_crown",
+    "source_key": "7a1c1f2a",
+    "source_file": "7a1c1f2a-9428-4dce-abb1-98cb981fbb2a.png",
+    "kind": "icon",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "icon_coin_crown.png"
+  },
+  {
+    "id": "enemy_fallen_druid",
+    "source_key": "84548e9f",
+    "source_file": "84548e9f-5f13-4732-843f-b9cb1b2ee132.png",
+    "kind": "monster",
+    "verdict": "rework",
+    "biome_tier": 7,
+    "source_grid": {
+      "cols": 4,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_fallen_druid_sheet.png",
+    "preview": "enemy_fallen_druid_preview.png"
+  },
+  {
+    "id": "scene_ruins_a",
+    "source_key": "88762011",
+    "source_file": "88762011-2a05-46be-bb7b-71960327b4b8.png",
+    "kind": "scene",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "scene_ruins_a.png"
+  },
+  {
+    "id": "enemy_wild_boar_dup",
+    "source_key": "8e9e1be7",
+    "source_file": "8e9e1be7-8256-4553-88de-3978274e2d7a.png",
+    "kind": "monster",
+    "verdict": "reject",
+    "biome_tier": 4,
+    "source_grid": {
+      "cols": 4,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_wild_boar_dup_sheet.png",
+    "preview": "enemy_wild_boar_dup_preview.png"
+  },
+  {
+    "id": "icon_mushrooms",
+    "source_key": "8f03dab4",
+    "source_file": "8f03dab4-995b-4ad7-8258-f58f4800386b.png",
+    "kind": "icon",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "icon_mushrooms.png"
+  },
+  {
+    "id": "enemy_mud_elemental",
+    "source_key": "900a2041",
+    "source_file": "900a2041-f4d7-499b-b8dc-7bdbe5d8c19f.png",
+    "kind": "monster",
+    "verdict": "rework",
+    "biome_tier": 5,
+    "source_grid": {
+      "cols": 6,
+      "rows": 7
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_mud_elemental_sheet.png",
+    "preview": "enemy_mud_elemental_preview.png"
+  },
+  {
+    "id": "enemy_fallen_knight",
+    "source_key": "97ffdd13",
+    "source_file": "97ffdd13-6901-4848-8397-9c52f8e32e10.png",
+    "kind": "monster",
+    "verdict": "accept",
+    "biome_tier": 7,
+    "source_grid": {
+      "cols": 6,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_fallen_knight_sheet.png",
+    "preview": "enemy_fallen_knight_preview.png"
+  },
+  {
+    "id": "icon_flag_blue",
+    "source_key": "9858d55a",
+    "source_file": "9858d55a-8fb3-4789-9984-ace57df66c88.png",
+    "kind": "icon",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "icon_flag_blue.png"
+  },
+  {
+    "id": "enemy_goliath_snail",
+    "source_key": "988b277e",
+    "source_file": "988b277e-60d3-4a32-861f-531caa8aacea.png",
+    "kind": "monster",
+    "verdict": "rework",
+    "biome_tier": 8,
+    "source_grid": {
+      "cols": 4,
+      "rows": 8
+    },
+    "cell_final": 96,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_goliath_snail_sheet.png",
+    "preview": "enemy_goliath_snail_preview.png"
+  },
+  {
+    "id": "enemy_field_harrier_alt",
+    "source_key": "98b67e33",
+    "source_file": "98b67e33-4062-4429-8896-f8e3b80b039d.png",
+    "kind": "monster",
+    "verdict": "reject",
+    "biome_tier": 1,
+    "source_grid": {
+      "cols": 8,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_field_harrier_alt_sheet.png",
+    "preview": "enemy_field_harrier_alt_preview.png"
+  },
+  {
+    "id": "enemy_moss_troll",
+    "source_key": "9b3195ea",
+    "source_file": "9b3195ea-b72e-4376-acc0-be0b6127ef2a.png",
+    "kind": "monster",
+    "verdict": "accept",
+    "biome_tier": 6,
+    "source_grid": {
+      "cols": 6,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_moss_troll_sheet.png",
+    "preview": "enemy_moss_troll_preview.png"
+  },
+  {
+    "id": "royal_guard_crossbowman_sheet",
+    "source_key": "a348fb71",
+    "source_file": "a348fb71-2b1d-4709-919a-0692e126c886.png",
+    "kind": "human",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 4,
+      "rows": 4
+    },
+    "cell_final": 128,
+    "sheet": "royal_guard_crossbowman_sheet_sheet.png",
+    "canonical_grid": {
+      "cols": 4,
+      "rows": 4
+    }
+  },
+  {
+    "id": "scene_ruins_b",
+    "source_key": "b0648e73",
+    "source_file": "b0648e73-a103-4d79-8e6d-e47f294d23db.png",
+    "kind": "scene",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "scene_ruins_b.png"
+  },
+  {
+    "id": "enemy_sickle_bandit_alt",
+    "source_key": "b1a54d73",
+    "source_file": "b1a54d73-7c31-447b-bca9-312db31fd080.png",
+    "kind": "monster",
+    "verdict": "reject",
+    "biome_tier": 4,
+    "source_grid": {
+      "cols": 6,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_sickle_bandit_alt_sheet.png",
+    "preview": "enemy_sickle_bandit_alt_preview.png"
+  },
+  {
+    "id": "icon_star_badge",
+    "source_key": "bef66fa9",
+    "source_file": "bef66fa9-5cc3-4125-8704-aa84cb640292.png",
+    "kind": "icon",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "icon_star_badge.png"
+  },
+  {
+    "id": "icon_food_bag",
+    "source_key": "c035d1f4",
+    "source_file": "c035d1f4-c5fd-4924-b157-84303f5654c0.png",
+    "kind": "icon",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "icon_food_bag.png"
+  },
+  {
+    "id": "scene_ruins_c",
+    "source_key": "ca8bcef0",
+    "source_file": "ca8bcef0-567a-4e54-a57a-fd3710d99804.png",
+    "kind": "scene",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "scene_ruins_c.png"
+  },
+  {
+    "id": "royal_guard_shield_sheet",
+    "source_key": "cde4ca0a",
+    "source_file": "cde4ca0a-9cf7-4043-b685-8ca9d38eb66d.png",
+    "kind": "human",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 4,
+      "rows": 4
+    },
+    "cell_final": 128,
+    "sheet": "royal_guard_shield_sheet_sheet.png",
+    "canonical_grid": {
+      "cols": 4,
+      "rows": 4
+    }
+  },
+  {
+    "id": "enemy_bone_dragonkin",
+    "source_key": "cdea7916",
+    "source_file": "cdea7916-60b1-46aa-89da-d4ce5bd09c10.png",
+    "kind": "monster",
+    "verdict": "rework",
+    "biome_tier": 8,
+    "source_grid": {
+      "cols": 4,
+      "rows": 6
+    },
+    "cell_final": 96,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_bone_dragonkin_sheet.png",
+    "preview": "enemy_bone_dragonkin_preview.png"
+  },
+  {
+    "id": "scene_farm_b",
+    "source_key": "d72628f0",
+    "source_file": "d72628f0-b250-419e-8266-42d821697a47.png",
+    "kind": "scene",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "scene_farm_b.png"
+  },
+  {
+    "id": "enemy_crowned_spider",
+    "source_key": "e0b8f44a",
+    "source_file": "e0b8f44a-a09b-4c81-a6af-a7aaecffa804.png",
+    "kind": "monster",
+    "verdict": "rework",
+    "biome_tier": 9,
+    "source_grid": {
+      "cols": 4,
+      "rows": 8
+    },
+    "cell_final": 96,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_crowned_spider_sheet.png",
+    "preview": "enemy_crowned_spider_preview.png"
+  },
+  {
+    "id": "enemy_rot_sapling",
+    "source_key": "e0c05346",
+    "source_file": "e0c05346-0d8c-4496-b3c3-cbaebc5339c7.png",
+    "kind": "monster",
+    "verdict": "accept",
+    "biome_tier": 6,
+    "source_grid": {
+      "cols": 4,
+      "rows": 8
+    },
+    "cell_final": 64,
+    "canonical_grid": {
+      "cols": 4,
+      "rows": [
+        "idle",
+        "move",
+        "run",
+        "attack",
+        "shot",
+        "sniff",
+        "flee",
+        "rest"
+      ],
+      "columns": [
+        "down",
+        "left",
+        "right",
+        "up"
+      ]
+    },
+    "sheet": "enemy_rot_sapling_sheet.png",
+    "preview": "enemy_rot_sapling_preview.png"
+  },
+  {
+    "id": "villager_elder_sheet",
+    "source_key": "ea5707fb",
+    "source_file": "ea5707fb-c31e-4aab-bc44-426af53cc7c3.png",
+    "kind": "human",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 4,
+      "rows": 4
+    },
+    "cell_final": 128,
+    "sheet": "villager_elder_sheet_sheet.png",
+    "canonical_grid": {
+      "cols": 4,
+      "rows": 4
+    }
+  },
+  {
+    "id": "scene_farm_c",
+    "source_key": "f8f3a498",
+    "source_file": "f8f3a498-6c82-4cb0-bf08-9d7a077b216f.png",
+    "kind": "scene",
+    "verdict": "reserve",
+    "biome_tier": 0,
+    "source_grid": {
+      "cols": 1,
+      "rows": 1
+    },
+    "cell_final": 128,
+    "image": "scene_farm_c.png"
+  }
+]

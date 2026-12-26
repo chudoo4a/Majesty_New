@@ -1,0 +1,14 @@
+{
+  "id": "icon_drum",
+  "source_key": "1cf74188",
+  "source_file": "1cf74188-d66e-453e-ba8b-d5ab73ab158b.png",
+  "kind": "icon",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 1,
+    "rows": 1
+  },
+  "cell_final": 128,
+  "image": "icon_drum.png"
+}

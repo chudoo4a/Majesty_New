@@ -1,0 +1,14 @@
+{
+  "id": "icon_coin_crown",
+  "source_key": "7a1c1f2a",
+  "source_file": "7a1c1f2a-9428-4dce-abb1-98cb981fbb2a.png",
+  "kind": "icon",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 1,
+    "rows": 1
+  },
+  "cell_final": 128,
+  "image": "icon_coin_crown.png"
+}

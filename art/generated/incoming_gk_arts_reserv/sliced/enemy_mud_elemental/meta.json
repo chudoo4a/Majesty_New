@@ -1,0 +1,34 @@
+{
+  "id": "enemy_mud_elemental",
+  "source_key": "900a2041",
+  "source_file": "900a2041-f4d7-499b-b8dc-7bdbe5d8c19f.png",
+  "kind": "monster",
+  "verdict": "rework",
+  "biome_tier": 5,
+  "source_grid": {
+    "cols": 6,
+    "rows": 7
+  },
+  "cell_final": 64,
+  "canonical_grid": {
+    "cols": 4,
+    "rows": [
+      "idle",
+      "move",
+      "run",
+      "attack",
+      "shot",
+      "sniff",
+      "flee",
+      "rest"
+    ],
+    "columns": [
+      "down",
+      "left",
+      "right",
+      "up"
+    ]
+  },
+  "sheet": "enemy_mud_elemental_sheet.png",
+  "preview": "enemy_mud_elemental_preview.png"
+}

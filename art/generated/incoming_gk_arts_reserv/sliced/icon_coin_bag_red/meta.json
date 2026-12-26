@@ -1,0 +1,14 @@
+{
+  "id": "icon_coin_bag_red",
+  "source_key": "5d836ee3",
+  "source_file": "5d836ee3-ff19-469a-a6ec-b9f75aca0265.png",
+  "kind": "icon",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 1,
+    "rows": 1
+  },
+  "cell_final": 128,
+  "image": "icon_coin_bag_red.png"
+}

@@ -1,0 +1,34 @@
+{
+  "id": "enemy_goliath_snail",
+  "source_key": "988b277e",
+  "source_file": "988b277e-60d3-4a32-861f-531caa8aacea.png",
+  "kind": "monster",
+  "verdict": "rework",
+  "biome_tier": 8,
+  "source_grid": {
+    "cols": 4,
+    "rows": 8
+  },
+  "cell_final": 96,
+  "canonical_grid": {
+    "cols": 4,
+    "rows": [
+      "idle",
+      "move",
+      "run",
+      "attack",
+      "shot",
+      "sniff",
+      "flee",
+      "rest"
+    ],
+    "columns": [
+      "down",
+      "left",
+      "right",
+      "up"
+    ]
+  },
+  "sheet": "enemy_goliath_snail_sheet.png",
+  "preview": "enemy_goliath_snail_preview.png"
+}

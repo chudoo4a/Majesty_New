@@ -1,0 +1,34 @@
+{
+  "id": "enemy_moss_troll",
+  "source_key": "9b3195ea",
+  "source_file": "9b3195ea-b72e-4376-acc0-be0b6127ef2a.png",
+  "kind": "monster",
+  "verdict": "accept",
+  "biome_tier": 6,
+  "source_grid": {
+    "cols": 6,
+    "rows": 8
+  },
+  "cell_final": 64,
+  "canonical_grid": {
+    "cols": 4,
+    "rows": [
+      "idle",
+      "move",
+      "run",
+      "attack",
+      "shot",
+      "sniff",
+      "flee",
+      "rest"
+    ],
+    "columns": [
+      "down",
+      "left",
+      "right",
+      "up"
+    ]
+  },
+  "sheet": "enemy_moss_troll_sheet.png",
+  "preview": "enemy_moss_troll_preview.png"
+}

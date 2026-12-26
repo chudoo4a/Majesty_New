@@ -1,0 +1,18 @@
+{
+  "id": "villager_farmer_sheet",
+  "source_key": "38e321fb",
+  "source_file": "38e321fb-ae60-4249-bb2d-3f7273a59b18.png",
+  "kind": "human",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 4,
+    "rows": 4
+  },
+  "cell_final": 128,
+  "sheet": "villager_farmer_sheet_sheet.png",
+  "canonical_grid": {
+    "cols": 4,
+    "rows": 4
+  }
+}

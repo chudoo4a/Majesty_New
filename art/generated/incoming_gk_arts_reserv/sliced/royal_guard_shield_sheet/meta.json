@@ -1,0 +1,18 @@
+{
+  "id": "royal_guard_shield_sheet",
+  "source_key": "cde4ca0a",
+  "source_file": "cde4ca0a-9cf7-4043-b685-8ca9d38eb66d.png",
+  "kind": "human",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 4,
+    "rows": 4
+  },
+  "cell_final": 128,
+  "sheet": "royal_guard_shield_sheet_sheet.png",
+  "canonical_grid": {
+    "cols": 4,
+    "rows": 4
+  }
+}

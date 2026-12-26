@@ -1,0 +1,14 @@
+{
+  "id": "icon_star_seal",
+  "source_key": "440bb87a",
+  "source_file": "440bb87a-d415-42ef-8a8b-b94bfbf76f75.png",
+  "kind": "icon",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 1,
+    "rows": 1
+  },
+  "cell_final": 128,
+  "image": "icon_star_seal.png"
+}

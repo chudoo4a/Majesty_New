@@ -1,0 +1,14 @@
+{
+  "id": "icon_herbs",
+  "source_key": "66b0db4b",
+  "source_file": "66b0db4b-3e31-4289-b8d3-cbd7e683d2be.png",
+  "kind": "icon",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 1,
+    "rows": 1
+  },
+  "cell_final": 128,
+  "image": "icon_herbs.png"
+}

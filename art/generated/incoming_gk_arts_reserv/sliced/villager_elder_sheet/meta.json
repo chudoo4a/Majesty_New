@@ -1,0 +1,18 @@
+{
+  "id": "villager_elder_sheet",
+  "source_key": "ea5707fb",
+  "source_file": "ea5707fb-c31e-4aab-bc44-426af53cc7c3.png",
+  "kind": "human",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 4,
+    "rows": 4
+  },
+  "cell_final": 128,
+  "sheet": "villager_elder_sheet_sheet.png",
+  "canonical_grid": {
+    "cols": 4,
+    "rows": 4
+  }
+}

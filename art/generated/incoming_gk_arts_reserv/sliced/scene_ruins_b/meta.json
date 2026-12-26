@@ -1,0 +1,14 @@
+{
+  "id": "scene_ruins_b",
+  "source_key": "b0648e73",
+  "source_file": "b0648e73-a103-4d79-8e6d-e47f294d23db.png",
+  "kind": "scene",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 1,
+    "rows": 1
+  },
+  "cell_final": 128,
+  "image": "scene_ruins_b.png"
+}

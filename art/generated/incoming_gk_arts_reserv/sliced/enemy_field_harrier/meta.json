@@ -1,0 +1,34 @@
+{
+  "id": "enemy_field_harrier",
+  "source_key": "7659b59d",
+  "source_file": "7659b59d-2081-43f3-9127-484b5fa1551a.png",
+  "kind": "monster",
+  "verdict": "accept",
+  "biome_tier": 1,
+  "source_grid": {
+    "cols": 4,
+    "rows": 8
+  },
+  "cell_final": 64,
+  "canonical_grid": {
+    "cols": 4,
+    "rows": [
+      "idle",
+      "move",
+      "run",
+      "attack",
+      "shot",
+      "sniff",
+      "flee",
+      "rest"
+    ],
+    "columns": [
+      "down",
+      "left",
+      "right",
+      "up"
+    ]
+  },
+  "sheet": "enemy_field_harrier_sheet.png",
+  "preview": "enemy_field_harrier_preview.png"
+}

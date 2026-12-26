@@ -1,0 +1,34 @@
+{
+  "id": "enemy_straw_golem",
+  "source_key": "4106ad82",
+  "source_file": "4106ad82-35cc-40b3-8984-af6c762fb8bc.png",
+  "kind": "monster",
+  "verdict": "accept",
+  "biome_tier": 4,
+  "source_grid": {
+    "cols": 4,
+    "rows": 8
+  },
+  "cell_final": 64,
+  "canonical_grid": {
+    "cols": 4,
+    "rows": [
+      "idle",
+      "move",
+      "run",
+      "attack",
+      "shot",
+      "sniff",
+      "flee",
+      "rest"
+    ],
+    "columns": [
+      "down",
+      "left",
+      "right",
+      "up"
+    ]
+  },
+  "sheet": "enemy_straw_golem_sheet.png",
+  "preview": "enemy_straw_golem_preview.png"
+}

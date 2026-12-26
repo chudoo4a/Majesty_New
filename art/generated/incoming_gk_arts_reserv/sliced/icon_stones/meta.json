@@ -1,0 +1,14 @@
+{
+  "id": "icon_stones",
+  "source_key": "760df994",
+  "source_file": "760df994-d99f-44a5-98bf-b918b5f82ff4.png",
+  "kind": "icon",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 1,
+    "rows": 1
+  },
+  "cell_final": 128,
+  "image": "icon_stones.png"
+}

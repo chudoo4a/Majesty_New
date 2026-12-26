@@ -1,0 +1,18 @@
+{
+  "id": "royal_guard_crossbowman_sheet",
+  "source_key": "a348fb71",
+  "source_file": "a348fb71-2b1d-4709-919a-0692e126c886.png",
+  "kind": "human",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 4,
+    "rows": 4
+  },
+  "cell_final": 128,
+  "sheet": "royal_guard_crossbowman_sheet_sheet.png",
+  "canonical_grid": {
+    "cols": 4,
+    "rows": 4
+  }
+}

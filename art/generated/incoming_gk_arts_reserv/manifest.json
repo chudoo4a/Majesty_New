@@ -1,0 +1,830 @@
+[
+  {
+    "file": "0b09975d-2f55-4032-ad7a-0ac8cb379488.png",
+    "key": "0b09975d",
+    "id": "villager_woman_sheet",
+    "name_ru": "Крестьянка (дубль)",
+    "biome": "human",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1024
+    ],
+    "transparent_ratio": 0.5015525817871094
+  },
+  {
+    "file": "1252599c-b64f-434a-8340-1111524af0fe.png",
+    "key": "1252599c",
+    "id": "icon_coin_stack",
+    "name_ru": "Стопка монет",
+    "biome": "icon",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      831,
+      619
+    ],
+    "transparent_ratio": 0.6914739608764648
+  },
+  {
+    "file": "1860876e-3c0f-4fac-a51a-b06d755db79c.png",
+    "key": "1860876e",
+    "id": "royal_guard_banner_sheet",
+    "name_ru": "Знаменосец (дубль)",
+    "biome": "human",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1024
+    ],
+    "transparent_ratio": 0.41361045837402344
+  },
+  {
+    "file": "1cf74188-d66e-453e-ba8b-d5ab73ab158b.png",
+    "key": "1cf74188",
+    "id": "icon_drum",
+    "name_ru": "Барабан",
+    "biome": "icon",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      930,
+      772
+    ],
+    "transparent_ratio": 0.5960016250610352
+  },
+  {
+    "file": "209b2d91-1f43-410a-a94b-a88a4bde2754.png",
+    "key": "209b2d91",
+    "id": "enemy_bone_slime",
+    "name_ru": "Лесной вор-слизень",
+    "biome": "dark_forest",
+    "tier": 3,
+    "verdict": "accept",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1024
+    ],
+    "transparent_ratio": 0.6158580780029297
+  },
+  {
+    "file": "2f8acbab-ce81-4b85-911d-eb4e38e0d412.png",
+    "key": "2f8acbab",
+    "id": "enemy_ogre_flame",
+    "name_ru": "Огр (уточнить)",
+    "biome": "rocky_ridge",
+    "tier": 5,
+    "verdict": "rework",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1010,
+      1024
+    ],
+    "transparent_ratio": 0.6258773803710938
+  },
+  {
+    "file": "31b11af3-c684-4c14-a8c6-5ce2e3e2d564.png",
+    "key": "31b11af3",
+    "id": "enemy_bog_kraken",
+    "name_ru": "Кракен топей",
+    "biome": "bog",
+    "tier": 10,
+    "verdict": "rework",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1024
+    ],
+    "transparent_ratio": 0.6553230285644531
+  },
+  {
+    "file": "38e321fb-ae60-4249-bb2d-3f7273a59b18.png",
+    "key": "38e321fb",
+    "id": "villager_farmer_sheet",
+    "name_ru": "Крестьянин (дубль)",
+    "biome": "human",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1024
+    ],
+    "transparent_ratio": 0.4983329772949219
+  },
+  {
+    "file": "3cbc40bf-321d-4ad7-99cd-a25fe24c556a.png",
+    "key": "3cbc40bf",
+    "id": "icon_meat",
+    "name_ru": "Мясо",
+    "biome": "icon",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      769,
+      586
+    ],
+    "transparent_ratio": 0.7580089569091797
+  },
+  {
+    "file": "4106ad82-35cc-40b3-8984-af6c762fb8bc.png",
+    "key": "4106ad82",
+    "id": "enemy_straw_golem",
+    "name_ru": "Соломенный голем",
+    "biome": "meadow",
+    "tier": 4,
+    "verdict": "accept",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      795,
+      999
+    ],
+    "transparent_ratio": 0.7645254135131836
+  },
+  {
+    "file": "440bb87a-d415-42ef-8a8b-b94bfbf76f75.png",
+    "key": "440bb87a",
+    "id": "icon_star_seal",
+    "name_ru": "Звезда-печать",
+    "biome": "icon",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      719,
+      639
+    ],
+    "transparent_ratio": 0.7677955627441406
+  },
+  {
+    "file": "4572bf10-d7a0-4b1f-b5f6-e4fd2af1b5af.png",
+    "key": "4572bf10",
+    "id": "scene_farm_a",
+    "name_ru": "Ферма A",
+    "biome": "scene",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      943,
+      837
+    ],
+    "transparent_ratio": 0.40662288665771484
+  },
+  {
+    "file": "4713badd-ef3c-4043-991d-26ee7409f6d0.png",
+    "key": "4713badd",
+    "id": "enemy_wandering_scarecrow",
+    "name_ru": "Пугало-блуждун",
+    "biome": "meadow",
+    "tier": 2,
+    "verdict": "rework",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1012
+    ],
+    "transparent_ratio": 0.765721321105957
+  },
+  {
+    "file": "5130f8b7-dae8-4b2e-acd1-106f34f992d0.png",
+    "key": "5130f8b7",
+    "id": "enemy_sickle_bandit",
+    "name_ru": "Косарь-разбойничек",
+    "biome": "meadow",
+    "tier": 4,
+    "verdict": "accept",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      997,
+      1005
+    ],
+    "transparent_ratio": 0.7082309722900391
+  },
+  {
+    "file": "5772b4f5-d71e-4de4-9f74-3e5d7b33651c.png",
+    "key": "5772b4f5",
+    "id": "enemy_mushroom_sprout",
+    "name_ru": "Грибной шмыг",
+    "biome": "dark_forest",
+    "tier": 1,
+    "verdict": "accept",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1002,
+      1020
+    ],
+    "transparent_ratio": 0.6801137924194336
+  },
+  {
+    "file": "5d836ee3-ff19-469a-a6ec-b9f75aca0265.png",
+    "key": "5d836ee3",
+    "id": "icon_coin_bag_red",
+    "name_ru": "Мешок монет",
+    "biome": "icon",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      641,
+      678
+    ],
+    "transparent_ratio": 0.7161006927490234
+  },
+  {
+    "file": "6589ff74-2fc5-4e16-9310-8514f63e7f8e.png",
+    "key": "6589ff74",
+    "id": "enemy_shadow_archer",
+    "name_ru": "Теневой лучник",
+    "biome": "dark_forest",
+    "tier": 4,
+    "verdict": "accept",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1024
+    ],
+    "transparent_ratio": 0.5117425918579102
+  },
+  {
+    "file": "66b0db4b-3e31-4289-b8d3-cbd7e683d2be.png",
+    "key": "66b0db4b",
+    "id": "icon_herbs",
+    "name_ru": "Травы",
+    "biome": "icon",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      567,
+      784
+    ],
+    "transparent_ratio": 0.8302526473999023
+  },
+  {
+    "file": "6ac83572-3226-41ad-b544-ece6534a7aee.png",
+    "key": "6ac83572",
+    "id": "enemy_drowned_one",
+    "name_ru": "Утопленник-бродяга",
+    "biome": "bog",
+    "tier": 3,
+    "verdict": "rework",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1008,
+      1006
+    ],
+    "transparent_ratio": 0.6594409942626953
+  },
+  {
+    "file": "760df994-d99f-44a5-98bf-b918b5f82ff4.png",
+    "key": "760df994",
+    "id": "icon_stones",
+    "name_ru": "Камни",
+    "biome": "icon",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      758,
+      631
+    ],
+    "transparent_ratio": 0.7085781097412109
+  },
+  {
+    "file": "7659b59d-2081-43f3-9127-484b5fa1551a.png",
+    "key": "7659b59d",
+    "id": "enemy_field_harrier",
+    "name_ru": "Полевой сарычок",
+    "biome": "meadow",
+    "tier": 1,
+    "verdict": "accept",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      875,
+      995
+    ],
+    "transparent_ratio": 0.774622917175293
+  },
+  {
+    "file": "78fa448c-f0c7-45ce-bfe4-9b2602cecaa2.png",
+    "key": "78fa448c",
+    "id": "royal_guard_swordsman_sheet",
+    "name_ru": "Стражник меч (дубль)",
+    "biome": "human",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1024
+    ],
+    "transparent_ratio": 0.5008563995361328
+  },
+  {
+    "file": "7a1c1f2a-9428-4dce-abb1-98cb981fbb2a.png",
+    "key": "7a1c1f2a",
+    "id": "icon_coin_crown",
+    "name_ru": "Монета с короной",
+    "biome": "icon",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      690,
+      630
+    ],
+    "transparent_ratio": 0.7197208404541016
+  },
+  {
+    "file": "84548e9f-5f13-4732-843f-b9cb1b2ee132.png",
+    "key": "84548e9f",
+    "id": "enemy_fallen_druid",
+    "name_ru": "Друид-отступник",
+    "biome": "dark_forest",
+    "tier": 7,
+    "verdict": "rework",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1024
+    ],
+    "transparent_ratio": 0.15511703491210938
+  },
+  {
+    "file": "88762011-2a05-46be-bb7b-71960327b4b8.png",
+    "key": "88762011",
+    "id": "scene_ruins_a",
+    "name_ru": "Руины A",
+    "biome": "scene",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1007,
+      924
+    ],
+    "transparent_ratio": 0.30582427978515625
+  },
+  {
+    "file": "8e9e1be7-8256-4553-88de-3978274e2d7a.png",
+    "key": "8e9e1be7",
+    "id": "enemy_wild_boar_dup",
+    "name_ru": "Дубль кабана (якорь)",
+    "biome": "meadow",
+    "tier": 4,
+    "verdict": "reject",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1014
+    ],
+    "transparent_ratio": 0.680389404296875
+  },
+  {
+    "file": "8f03dab4-995b-4ad7-8258-f58f4800386b.png",
+    "key": "8f03dab4",
+    "id": "icon_mushrooms",
+    "name_ru": "Грибы",
+    "biome": "icon",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      656,
+      620
+    ],
+    "transparent_ratio": 0.7269935607910156
+  },
+  {
+    "file": "900a2041-f4d7-499b-b8dc-7bdbe5d8c19f.png",
+    "key": "900a2041",
+    "id": "enemy_mud_elemental",
+    "name_ru": "Илистый элементаль",
+    "biome": "bog",
+    "tier": 5,
+    "verdict": "rework",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1009,
+      1008
+    ],
+    "transparent_ratio": 0.652836799621582
+  },
+  {
+    "file": "97ffdd13-6901-4848-8397-9c52f8e32e10.png",
+    "key": "97ffdd13",
+    "id": "enemy_fallen_knight",
+    "name_ru": "Падший рыцарь-труп",
+    "biome": "meadow",
+    "tier": 7,
+    "verdict": "accept",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      972,
+      1001
+    ],
+    "transparent_ratio": 0.6840438842773438
+  },
+  {
+    "file": "9858d55a-8fb3-4789-9984-ace57df66c88.png",
+    "key": "9858d55a",
+    "id": "icon_flag_blue",
+    "name_ru": "Синий флаг",
+    "biome": "icon",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      508,
+      729
+    ],
+    "transparent_ratio": 0.8350334167480469
+  },
+  {
+    "file": "988b277e-60d3-4a32-861f-531caa8aacea.png",
+    "key": "988b277e",
+    "id": "enemy_goliath_snail",
+    "name_ru": "Голиаф-улитка",
+    "biome": "meadow",
+    "tier": 8,
+    "verdict": "rework",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1012,
+      1024
+    ],
+    "transparent_ratio": 0.7187261581420898
+  },
+  {
+    "file": "98b67e33-4062-4429-8896-f8e3b80b039d.png",
+    "key": "98b67e33",
+    "id": "enemy_field_harrier_alt",
+    "name_ru": "Полевой сарычок (дубль)",
+    "biome": "meadow",
+    "tier": 1,
+    "verdict": "reject",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      971,
+      960
+    ],
+    "transparent_ratio": 0.7012691497802734
+  },
+  {
+    "file": "9b3195ea-b72e-4376-acc0-be0b6127ef2a.png",
+    "key": "9b3195ea",
+    "id": "enemy_moss_troll",
+    "name_ru": "Заросший тролль",
+    "biome": "meadow",
+    "tier": 6,
+    "verdict": "accept",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      969,
+      1006
+    ],
+    "transparent_ratio": 0.6812124252319336
+  },
+  {
+    "file": "a348fb71-2b1d-4709-919a-0692e126c886.png",
+    "key": "a348fb71",
+    "id": "royal_guard_crossbowman_sheet",
+    "name_ru": "Арбалетчик (дубль)",
+    "biome": "human",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1024
+    ],
+    "transparent_ratio": 0.5019416809082031
+  },
+  {
+    "file": "b0648e73-a103-4d79-8e6d-e47f294d23db.png",
+    "key": "b0648e73",
+    "id": "scene_ruins_b",
+    "name_ru": "Руины B",
+    "biome": "scene",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1007,
+      924
+    ],
+    "transparent_ratio": 0.3097219467163086
+  },
+  {
+    "file": "b1a54d73-7c31-447b-bca9-312db31fd080.png",
+    "key": "b1a54d73",
+    "id": "enemy_sickle_bandit_alt",
+    "name_ru": "Косарь-разбойничек (дубль)",
+    "biome": "meadow",
+    "tier": 4,
+    "verdict": "reject",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1010,
+      1021
+    ],
+    "transparent_ratio": 0.6886796951293945
+  },
+  {
+    "file": "bef66fa9-5cc3-4125-8704-aa84cb640292.png",
+    "key": "bef66fa9",
+    "id": "icon_star_badge",
+    "name_ru": "Звезда-бейдж",
+    "biome": "icon",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      895,
+      900
+    ],
+    "transparent_ratio": 0.40665531158447266
+  },
+  {
+    "file": "c035d1f4-c5fd-4924-b157-84303f5654c0.png",
+    "key": "c035d1f4",
+    "id": "icon_food_bag",
+    "name_ru": "Мешок с едой",
+    "biome": "icon",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      677,
+      645
+    ],
+    "transparent_ratio": 0.7285070419311523
+  },
+  {
+    "file": "ca8bcef0-567a-4e54-a57a-fd3710d99804.png",
+    "key": "ca8bcef0",
+    "id": "scene_ruins_c",
+    "name_ru": "Руины C",
+    "biome": "scene",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1008,
+      921
+    ],
+    "transparent_ratio": 0.30928993225097656
+  },
+  {
+    "file": "cde4ca0a-9cf7-4043-b685-8ca9d38eb66d.png",
+    "key": "cde4ca0a",
+    "id": "royal_guard_shield_sheet",
+    "name_ru": "Стражник щит (дубль)",
+    "biome": "human",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1024
+    ],
+    "transparent_ratio": 0.4977712631225586
+  },
+  {
+    "file": "cdea7916-60b1-46aa-89da-d4ce5bd09c10.png",
+    "key": "cdea7916",
+    "id": "enemy_bone_dragonkin",
+    "name_ru": "Костяной дракончик болот",
+    "biome": "bog",
+    "tier": 8,
+    "verdict": "rework",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      968,
+      1001
+    ],
+    "transparent_ratio": 0.7300043106079102
+  },
+  {
+    "file": "d72628f0-b250-419e-8266-42d821697a47.png",
+    "key": "d72628f0",
+    "id": "scene_farm_b",
+    "name_ru": "Ферма B",
+    "biome": "scene",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      942,
+      871
+    ],
+    "transparent_ratio": 0.40618133544921875
+  },
+  {
+    "file": "e0b8f44a-a09b-4c81-a6af-a7aaecffa804.png",
+    "key": "e0b8f44a",
+    "id": "enemy_crowned_spider",
+    "name_ru": "Король пауков/Грязекраб (уточнить)",
+    "biome": "dark_forest",
+    "tier": 9,
+    "verdict": "rework",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1024
+    ],
+    "transparent_ratio": 0.1375741958618164
+  },
+  {
+    "file": "e0c05346-0d8c-4496-b3c3-cbaebc5339c7.png",
+    "key": "e0c05346",
+    "id": "enemy_rot_sapling",
+    "name_ru": "Гнилой энтинг",
+    "biome": "dark_forest",
+    "tier": 6,
+    "verdict": "accept",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1024
+    ],
+    "transparent_ratio": 0.16952800750732422
+  },
+  {
+    "file": "ea5707fb-c31e-4aab-bc44-426af53cc7c3.png",
+    "key": "ea5707fb",
+    "id": "villager_elder_sheet",
+    "name_ru": "Старик (дубль)",
+    "biome": "human",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1024,
+      1024
+    ],
+    "transparent_ratio": 0.4869394302368164
+  },
+  {
+    "file": "f8f3a498-6c82-4cb0-bf08-9d7a077b216f.png",
+    "key": "f8f3a498",
+    "id": "scene_farm_c",
+    "name_ru": "Ферма C",
+    "biome": "scene",
+    "tier": 0,
+    "verdict": "reserve",
+    "orig_size": [
+      1024,
+      1024
+    ],
+    "cropped_size": [
+      1008,
+      931
+    ],
+    "transparent_ratio": 0.3051586151123047
+  }
+]

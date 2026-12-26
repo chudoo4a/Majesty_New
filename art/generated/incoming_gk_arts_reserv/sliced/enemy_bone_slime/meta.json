@@ -1,0 +1,34 @@
+{
+  "id": "enemy_bone_slime",
+  "source_key": "209b2d91",
+  "source_file": "209b2d91-1f43-410a-a94b-a88a4bde2754.png",
+  "kind": "monster",
+  "verdict": "accept",
+  "biome_tier": 3,
+  "source_grid": {
+    "cols": 4,
+    "rows": 8
+  },
+  "cell_final": 64,
+  "canonical_grid": {
+    "cols": 4,
+    "rows": [
+      "idle",
+      "move",
+      "run",
+      "attack",
+      "shot",
+      "sniff",
+      "flee",
+      "rest"
+    ],
+    "columns": [
+      "down",
+      "left",
+      "right",
+      "up"
+    ]
+  },
+  "sheet": "enemy_bone_slime_sheet.png",
+  "preview": "enemy_bone_slime_preview.png"
+}

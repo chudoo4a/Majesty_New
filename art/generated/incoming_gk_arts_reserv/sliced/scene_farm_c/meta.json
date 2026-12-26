@@ -1,0 +1,14 @@
+{
+  "id": "scene_farm_c",
+  "source_key": "f8f3a498",
+  "source_file": "f8f3a498-6c82-4cb0-bf08-9d7a077b216f.png",
+  "kind": "scene",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 1,
+    "rows": 1
+  },
+  "cell_final": 128,
+  "image": "scene_farm_c.png"
+}

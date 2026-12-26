@@ -12,3 +12,5 @@ __pycache__/
 Thumbs.db
 
 .git_revision
+art/generated/incoming_gk_arts_reserv/raw/
+art/generated/incoming_gk_arts_reserv/clean/

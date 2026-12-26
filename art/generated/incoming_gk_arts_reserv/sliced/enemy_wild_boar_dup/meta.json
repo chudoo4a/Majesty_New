@@ -1,0 +1,34 @@
+{
+  "id": "enemy_wild_boar_dup",
+  "source_key": "8e9e1be7",
+  "source_file": "8e9e1be7-8256-4553-88de-3978274e2d7a.png",
+  "kind": "monster",
+  "verdict": "reject",
+  "biome_tier": 4,
+  "source_grid": {
+    "cols": 4,
+    "rows": 8
+  },
+  "cell_final": 64,
+  "canonical_grid": {
+    "cols": 4,
+    "rows": [
+      "idle",
+      "move",
+      "run",
+      "attack",
+      "shot",
+      "sniff",
+      "flee",
+      "rest"
+    ],
+    "columns": [
+      "down",
+      "left",
+      "right",
+      "up"
+    ]
+  },
+  "sheet": "enemy_wild_boar_dup_sheet.png",
+  "preview": "enemy_wild_boar_dup_preview.png"
+}

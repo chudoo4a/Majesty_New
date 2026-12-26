@@ -1,0 +1,18 @@
+{
+  "id": "royal_guard_swordsman_sheet",
+  "source_key": "78fa448c",
+  "source_file": "78fa448c-f0c7-45ce-bfe4-9b2602cecaa2.png",
+  "kind": "human",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 4,
+    "rows": 4
+  },
+  "cell_final": 128,
+  "sheet": "royal_guard_swordsman_sheet_sheet.png",
+  "canonical_grid": {
+    "cols": 4,
+    "rows": 4
+  }
+}

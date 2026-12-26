@@ -1,0 +1,34 @@
+{
+  "id": "enemy_wandering_scarecrow",
+  "source_key": "4713badd",
+  "source_file": "4713badd-ef3c-4043-991d-26ee7409f6d0.png",
+  "kind": "monster",
+  "verdict": "rework",
+  "biome_tier": 2,
+  "source_grid": {
+    "cols": 4,
+    "rows": 8
+  },
+  "cell_final": 64,
+  "canonical_grid": {
+    "cols": 4,
+    "rows": [
+      "idle",
+      "move",
+      "run",
+      "attack",
+      "shot",
+      "sniff",
+      "flee",
+      "rest"
+    ],
+    "columns": [
+      "down",
+      "left",
+      "right",
+      "up"
+    ]
+  },
+  "sheet": "enemy_wandering_scarecrow_sheet.png",
+  "preview": "enemy_wandering_scarecrow_preview.png"
+}

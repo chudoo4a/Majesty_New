@@ -1,0 +1,14 @@
+{
+  "id": "icon_meat",
+  "source_key": "3cbc40bf",
+  "source_file": "3cbc40bf-321d-4ad7-99cd-a25fe24c556a.png",
+  "kind": "icon",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 1,
+    "rows": 1
+  },
+  "cell_final": 128,
+  "image": "icon_meat.png"
+}

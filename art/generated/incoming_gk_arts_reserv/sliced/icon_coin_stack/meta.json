@@ -1,0 +1,14 @@
+{
+  "id": "icon_coin_stack",
+  "source_key": "1252599c",
+  "source_file": "1252599c-b64f-434a-8340-1111524af0fe.png",
+  "kind": "icon",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 1,
+    "rows": 1
+  },
+  "cell_final": 128,
+  "image": "icon_coin_stack.png"
+}

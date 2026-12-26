@@ -1,0 +1,14 @@
+{
+  "id": "icon_mushrooms",
+  "source_key": "8f03dab4",
+  "source_file": "8f03dab4-995b-4ad7-8258-f58f4800386b.png",
+  "kind": "icon",
+  "verdict": "reserve",
+  "biome_tier": 0,
+  "source_grid": {
+    "cols": 1,
+    "rows": 1
+  },
+  "cell_final": 128,
+  "image": "icon_mushrooms.png"
+}

@@ -1,0 +1,34 @@
+{
+  "id": "enemy_rot_sapling",
+  "source_key": "e0c05346",
+  "source_file": "e0c05346-0d8c-4496-b3c3-cbaebc5339c7.png",
+  "kind": "monster",
+  "verdict": "accept",
+  "biome_tier": 6,
+  "source_grid": {
+    "cols": 4,
+    "rows": 8
+  },
+  "cell_final": 64,
+  "canonical_grid": {
+    "cols": 4,
+    "rows": [
+      "idle",
+      "move",
+      "run",
+      "attack",
+      "shot",
+      "sniff",
+      "flee",
+      "rest"
+    ],
+    "columns": [
+      "down",
+      "left",
+      "right",
+      "up"
+    ]
+  },
+  "sheet": "enemy_rot_sapling_sheet.png",
+  "preview": "enemy_rot_sapling_preview.png"
+}
