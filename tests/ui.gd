@@ -35,10 +35,10 @@ func _run() -> void:
 		check(hud.panels.bodies[id].scale.is_equal_approx(Vector2(0.8, 0.8)), "side panel not shrunk: " + id)
 	check(hud.panels.bodies.map.scale == Vector2.ONE, "minimap must keep its size")
 	check((hud._action_buttons.values()[0] as Control).scale.is_equal_approx(Vector2(0.8, 0.8)), "action bar not shrunk")
-	var panel_style := hud.panels.bodies.squad.get_theme_stylebox("panel") as StyleBoxFlat
-	check(panel_style != null and is_equal_approx(panel_style.bg_color.a, 0.65), "window backgrounds must be 35% transparent")
-	var top_style := hud.get_node("TopBar").get_theme_stylebox("panel") as StyleBoxFlat
-	check(top_style != null and is_equal_approx(top_style.bg_color.a, 0.65), "top bar background must be 35% transparent")
+	var panel_style := hud.panels.bodies.squad.get_theme_stylebox("panel") as StyleBoxTexture
+	check(panel_style != null and is_equal_approx(panel_style.modulate_color.a, 0.65), "window backgrounds must be 35% transparent")
+	var top_style := hud.get_node("TopBar").get_theme_stylebox("panel") as StyleBoxTexture
+	check(top_style != null and is_equal_approx(top_style.modulate_color.a, 0.65), "top bar background must be 35% transparent")
 	check(is_equal_approx(hud._gold_label.get_theme_color("font_color").a, 1.0), "label text must stay opaque")
 	check(is_equal_approx(UI.SURFACE.a, 0.65), "shared window surface alpha")
 	check(hud._insp_portrait.size == Vector2(54,54), "portrait overflow")

@@ -64,17 +64,17 @@ func register(id: String, title: String, body: Control) -> void:
 	var header := Button.new()
 	header.name = "Collapse"
 	header.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	header.add_theme_stylebox_override("pressed", UI.box(UI.INK))
+	header.add_theme_stylebox_override("pressed", UI.box(Color("00000066")))
 	header.focus_mode = Control.FOCUS_NONE
 	header.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	header.tooltip_text = "Свернуть · " + title
-	header.text = "‹" if left else "›"
+	header.text = "▾"
 	header.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	header.position = Vector2(6, 3)
-	header.size = Vector2(body.size.x - 18, 25)
-	header.add_theme_font_size_override("font_size", 20)
-	header.add_theme_color_override("font_color", UI.MINT)
-	header.add_theme_stylebox_override("hover", UI.box(UI.RAISED))
+	header.size = Vector2(body.size.x - 23, 25)
+	header.add_theme_font_size_override("font_size", 17)
+	header.add_theme_color_override("font_color", UI.GOLD)
+	header.add_theme_stylebox_override("hover", UI.box(Color("ffdb7423")))
 	header.pressed.connect(toggle.bind(id))
 	body.add_child(header)
 
@@ -84,12 +84,12 @@ func register(id: String, title: String, body: Control) -> void:
 	tab.tooltip_text = "Развернуть · " + title
 	tab.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	tab.add_theme_stylebox_override("normal", UI.panel())
-	tab.add_theme_stylebox_override("hover", UI.box(UI.RAISED, UI.MINT))
-	tab.add_theme_stylebox_override("pressed", UI.box(UI.INK, UI.GOLD))
+	tab.add_theme_stylebox_override("hover", UI.skin(UI.BUTTON, 13))
+	tab.add_theme_stylebox_override("pressed", UI.skin(UI.BUTTON, 13, Color("bdaa93")))
 	var label := Label.new()
 	label.text = title
 	label.add_theme_font_size_override("font_size", maxi(9, roundi(14.0 * UI_SCALE)))
-	label.add_theme_color_override("font_color", UI.TEXT)
+	UI.heading(label)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

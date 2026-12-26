@@ -28,7 +28,7 @@ const MODAL_UPGRADES_SIZE := Vector2(620, 410)
 const MODAL_REVIVE_SIZE := Vector2(650, 480)
 const MODAL_STATUS_SIZE := Vector2(560, 140)
 const SKIN := "res://assets/ui/skin/"
-const ACTION_ICONS := preload("res://assets/ui/icons/hud_actions.svg")
+const ACTION_ICONS := preload("res://assets/ui/royal/actions.svg")
 
 const UI = preload("res://scripts/ui_style.gd")
 
@@ -76,7 +76,7 @@ var _anger_ticks: Array = []
 var _top_bar: Panel = null
 var _backdrop_bg: ColorRect = null
 var _top_strip: ColorRect = null
-var _bottom_strip: ColorRect = null
+var _bottom_strip: Panel = null
 var _hint_label: Label = null
 
 # Адаптивная раскладка и изменение размеров окон.
@@ -628,8 +628,8 @@ func _build_frame() -> void:
 	_top_strip.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_top_strip)
 	# Нижняя полоса — фон нижней панели, тоже полупрозрачный.
-	_bottom_strip = ColorRect.new()
-	_bottom_strip.color = UI.SURFACE
+	_bottom_strip = Panel.new()
+	_bottom_strip.add_theme_stylebox_override("panel", UI.skin(UI.BANNER, 12, Color(Color.WHITE, UI.SURFACE.a)))
 	_bottom_strip.position = Vector2(0.0, view_size.y - BOTTOM_BAR_H)
 	_bottom_strip.size = Vector2(view_size.x, BOTTOM_BAR_H)
 	_bottom_strip.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -653,13 +653,12 @@ func _side_panel(id: String, title: String, rect: Rect2, shrink: bool = true) ->
 		bg.scale = Vector2.ONE * UI_SCALE
 		bg.pivot_offset = Vector2.ZERO
 	panels.register(id, title, bg)
-	var accent := ColorRect.new()
-	accent.position = Vector2(15, 10)
-	accent.size = Vector2(3, 12)
-	accent.color = UI.MINT
-	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bg.add_child(accent)
-	_panel_title_labels[id] = _label(bg, title.to_upper(), 26, 5, rect.size.x - 70, 22, 13, UI.TEXT)
+	UI.corners(bg, 30)
+	var crest := UI.ornament(bg, UI.CREST, Vector2.ZERO, 54)
+	crest.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_KEEP_SIZE)
+	var title_label := _label(bg, title.to_upper(), 26, 5, rect.size.x - 70, 22, 15, UI.GOLD)
+	UI.heading(title_label)
+	_panel_title_labels[id] = title_label
 	return bg
 
 func _tex(path: String) -> Texture2D:
@@ -675,7 +674,11 @@ func _tex(path: String) -> Texture2D:
 
 func _panel_bg(x: float, y: float, w: float, h: float, parent: Node = null) -> Panel:
 	var bg := Panel.new()
-	bg.add_theme_stylebox_override("panel", UI.panel() if parent else UI.box(UI.SURFACE))
+	var frame := UI.skin(UI.SIDEBAR, 16) if parent else UI.skin(UI.BANNER, 12)
+	if parent:
+		frame.texture_margin_top = 28
+	frame.modulate_color = Color(Color.WHITE, UI.SURFACE.a)
+	bg.add_theme_stylebox_override("panel", frame)
 	bg.position = Vector2(x, y)
 	bg.size = Vector2(w, h)
 	bg.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -768,8 +771,19 @@ func _build_top_bar() -> void:
 	bg.scale = Vector2.ONE * UI_SCALE
 	bg.pivot_offset = Vector2.ZERO
 	var sx: float = 1.0 / UI_SCALE
-	_icon_rect(bg, _tex(SKIN + "portrait_king.png"), 9 * sx, 6, 66, 66)
-	_label(bg, "КОРОЛЬ ГОБЛИНОВ", 84 * sx, 4, 240, 27, 18, UI.GOLD)
+	UI.corners(bg, 30)
+	var crest := UI.ornament(bg, UI.CREST, Vector2.ZERO, 74)
+	crest.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_KEEP_SIZE)
+	var portrait := Panel.new()
+	portrait.add_theme_stylebox_override("panel", UI.box(UI.INK, Color.TRANSPARENT, 33))
+	portrait.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait.position = Vector2(10, 6)
+	portrait.size = Vector2(66, 66)
+	bg.add_child(portrait)
+	_icon_rect(portrait, _tex(SKIN + "portrait_king.png"), -14, -10, 85, 85)
+	UI.ornament(bg, UI.MEDALLION, Vector2(43, 39), 76)
+	UI.heading(_label(bg, "КОРОЛЬ ГОБЛИНОВ", 84 * sx, 6, 240, 27, 18, UI.GOLD))
 
 	_icon_rect(bg, _tex(SKIN + "res_coin.png"), 84 * sx, 34, 19, 19)
 	_gold_label = _label(bg, "Казна: 30", 107 * sx, 30, 124, 25, 14, UI.TEXT)
@@ -930,6 +944,7 @@ func _build_goblin_panel() -> void:
 	bg.add_child(tile)
 	_insp_portrait = _icon_rect(tile, _get_unit_icon(0), 3, 3, 54, 54)
 	_insp_name = _label(bg, "—", 86, 34, 198, 25, 16, UI.GOLD)
+	UI.heading(_insp_name)
 	_insp_sub = _label(bg, "гоблин не выбран", 86, 58, 198, 20, 12, UI.TEXT)
 
 	_label(bg, "+", 16, 98, 18, 20, 14, UI.MINT, HORIZONTAL_ALIGNMENT_CENTER)
@@ -974,6 +989,7 @@ func _build_inspector_help() -> void:
 	_insp_help_hint = _label(bg, "", 16, 103, 270, 74, 13, UI.MUTED)
 	_insp_help_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_insp_help_hint.text = "Здесь появятся характеристики гоблина и объяснение его действий."
+	UI.heading(_insp_help_title)
 	var controls := [
 		["ПКМ", "Направить носилки"],
 		["WASD", "Двигать камеру"],
@@ -1083,7 +1099,7 @@ func _build_action_bar() -> void:
 		hk.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		hk.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		hk.add_theme_stylebox_override("normal", UI.box(UI.INK, UI.EDGE, 5))
+		hk.add_theme_stylebox_override("normal", UI.box(UI.INK, UI.EDGE, 11))
 		hk.add_theme_font_size_override("font_size", 10)
 		hk.add_theme_color_override("font_color", UI.GOLD)
 		btn.add_child(hk)
@@ -1111,6 +1127,7 @@ func _build_upgrades_panel() -> void:
 	v.add_theme_constant_override("separation", 6)
 	upgrades_panel.add_child(v)
 	var title := _label(v, "Прокачка короля (U — закрыть)", 0, 0, 560, 24, 16, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, false)
+	UI.heading(title)
 	title.custom_minimum_size = Vector2(0, 24)
 	upgrades_list = VBoxContainer.new()
 	upgrades_list.add_theme_constant_override("separation", 12)
@@ -1131,6 +1148,7 @@ func _build_revive_panel() -> void:
 	v.add_theme_constant_override("separation", 6)
 	revive_panel.add_child(v)
 	var title := _label(v, "Лазарет: оживление павших (Z — закрыть)", 0, 0, 590, 24, 16, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, false)
+	UI.heading(title)
 	title.custom_minimum_size = Vector2(0, 24)
 	var hint := _label(v, "Цена растёт с уровнем и талантами; возвращаются вещи, личное золото, камни и таланты.", 0, 0, 590, 20, 11, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_CENTER, false)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1162,6 +1180,7 @@ func _build_status_panel() -> void:
 	_status_panel.visible = false
 	add_child(_status_panel)
 	status_label = _label(_status_panel, "", 0, 0, 520, 100, 18, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, false)
+	UI.heading(status_label)
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
