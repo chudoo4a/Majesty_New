@@ -26,13 +26,21 @@ case "${1-play}" in
         case "$delay" in ''|*[!0-9]*) usage ;; esac
         [ "$delay" -le 3600 ] || usage
         [ "$delay" -eq 0 ] || [ "$living" = on ] || usage
-        set -- --headless --fixed-fps 60 -s res://tests/campaign_player.gd -- "--mode=$style" "--seed=$seed" "--living=$living" "--sim-seconds=$seconds" "--delay=$delay"
+        set -- "--mode=$style" "--seed=$seed" "--living=$living" "--sim-seconds=$seconds" "--delay=$delay"
         if [ "$command" != player ]; then
             set -- "$@" --no-visuals
         fi
         if [ "$command" = player-cold ]; then
             set -- "$@" --refresh-world
         fi
+        release=.godot/sim-release
+        if [ "$command" != player ] && [ -x "$release/engine" ]; then
+            if cmp -s project.godot "$release/source.godot"; then
+                exec "$release/engine" --headless --fixed-fps 60 -- "$@"
+            fi
+            echo "Настройки проекта изменились. Использую редактор. Обновите шаблон через tools/install-sim-release." >&2
+        fi
+        set -- --headless --fixed-fps 60 -s res://tests/campaign_player.gd -- "$@"
         ;;
     play) set -- ;;
     version) set -- --version ;;

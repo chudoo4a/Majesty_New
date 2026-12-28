@@ -1,0 +1,35 @@
+#!/bin/sh
+# Install the official Godot 4.6.1 macOS release template beside project.godot.
+set -eu
+cd -P "$(/usr/bin/dirname "$0")/.."
+[ "$(uname -s)" = Darwin ] || { echo "Требуется macOS" >&2; exit 1; }
+target=.godot/sim-release
+[ -d .godot/imported ] || { echo "Сначала импортируйте проект в Godot 4.6.1" >&2; exit 1; }
+archive=${1:-"$HOME/Library/Application Support/Godot/export_templates/4.6.1.stable/macos.zip"}
+if [ "$#" -gt 0 ] && [ ! -f "$archive" ]; then
+    echo "Не найден архив macos.zip" >&2
+    exit 1
+fi
+tmp=$(mktemp -d .godot/install.XXXXXXXX)
+trap 'rm -f "$tmp/templates.tpz" "$tmp/macos.zip" "$tmp/engine"; rmdir "$tmp"' EXIT
+if [ ! -f "$archive" ]; then
+    echo "Скачиваю официальные шаблоны Godot 4.6.1 (1,25 ГБ)"
+    curl -fL 'https://downloads.godotengine.org/?version=4.6.1&flavor=stable&slug=export_templates.tpz&platform=templates' -o "$tmp/templates.tpz"
+    echo "e6d372afd4fdfaae9571eb5e3568afcd96ce6db9a569244034154faf0ac69875  $tmp/templates.tpz" | shasum -a 256 -c -
+    archive="$tmp/macos.zip"
+    unzip -p "$tmp/templates.tpz" templates/macos.zip > "$archive"
+fi
+unzip -p "$archive" macos_template.app/Contents/MacOS/godot_macos_release.universal > "$tmp/engine"
+echo "aa1a4febbb87876717d6d2fc9b65ad0878696d1e676b64c1bb1c18775bb1f070  $tmp/engine" | shasum -a 256 -c -
+chmod 755 "$tmp/engine"
+mkdir -p "$target/.godot"
+for dir in assets data scripts scenes tests; do
+    ln -sfn "../../$dir" "$target/$dir"
+done
+for file in imported global_script_class_cache.cfg uid_cache.bin; do
+    ln -sfn "../../$file" "$target/.godot/$file"
+done
+cp project.godot "$target/source.godot"
+sed 's@^run/main_scene=.*@run/main_scene="res://tests/campaign_release.tscn"@' "$target/source.godot" > "$target/project.godot"
+grep -qx 'run/main_scene="res://tests/campaign_release.tscn"' "$target/project.godot"
+mv "$tmp/engine" "$target/engine"
