@@ -2,18 +2,18 @@
 
 [← Строения](Buildings.md) · [Гоблины](../Goblins.md) · [Промпты ассетов](../AssetPrompts.md)
 
-**Ассет:** ожидает генерации · [Промпт](../AssetPrompts.md#goblin_ritual)
+**Ассет:** готов (в игре) · [Промпт](../AssetPrompts.md#goblin_ritual)
 
 ## Ассет
 
-<img src="../../../../assets/sprites/buildings/ritual_circle/ritual_circle.png" width="220" alt="Круг обряда — ассет (ожидает генерации)">
+<img src="../../../../assets/sprites/buildings/ritual_circle/ritual_circle.png" width="220" alt="Круг обряда — ассет">
 
-- Ожидаемый файл: `assets/sprites/buildings/ritual_circle/ritual_circle.png`
-- Статус: **ассет ещё не создан**.
+- Файл: `assets/sprites/buildings/ritual_circle/ritual_circle.png`
+- Статус: **готов и используется в игре** (PNG с прозрачностью; фон `#b5b5ae` удалён).
 
 ## Описание
 
-Алтарь/круг обряда в режиме `ritual`: после открытия портала и спасения нужного числа пленников отряд проводит обряд (удержание в радиусе). Сейчас в `expedition.gd` рисуется дугой радиуса 104 px с подписью «Обряд».
+Алтарь/круг обряда в режиме `ritual`: после открытия портала и спасения нужного числа пленников отряд проводит обряд (удержание в радиусе). Используется спрайт `RITUAL_TEX` (208×208 px) + дуга прогресса обряда; fallback — только дуга.
 
 ## Параметры
 

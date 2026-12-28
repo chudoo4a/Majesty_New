@@ -561,13 +561,15 @@ func _layout_inspector_content(bg: Panel) -> void:
 			(cell["panel"] as Control).position = Vector2(16.0 + float(i) * (cell_w + 4.0), 14.0)
 			(cell["panel"] as Control).size = Vector2(cell_w, 44.0)
 			for k2: String in ["caption", "name", "bonus"]:
-				(cell[k2] as Label).size.x = maxf(20.0, cell_w - 8.0)
+				(cell[k2] as Label).position.x = 27.0
+				(cell[k2] as Label).size.x = maxf(20.0, cell_w - 30.0)
 		for i in range(_loadout_potion_cells.size()):
 			var pcell: Dictionary = _loadout_potion_cells[i]
 			(pcell["panel"] as Control).position = Vector2(16.0 + float(i) * (cell_w + 4.0), 74.0)
 			(pcell["panel"] as Control).size = Vector2(cell_w, 32.0)
 			for k3: String in ["name", "count"]:
-				(pcell[k3] as Label).size.x = maxf(20.0, cell_w - 8.0)
+				(pcell[k3] as Label).position.x = 23.0
+				(pcell[k3] as Label).size.x = maxf(20.0, cell_w - 25.0)
 		if _loadout_potions_header != null:
 			_loadout_potions_header.size.x = maxf(80.0, float(w) - 100.0)
 		if _loadout_gold_label != null:
@@ -1084,10 +1086,11 @@ func _build_inspector_loadout(bg: Control) -> void:
 		cell.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
 		cell.mouse_filter = Control.MOUSE_FILTER_PASS
 		_insp_loadout.add_child(cell)
-		var cap := _label(cell, slot_caps[i], 4, 2, 78, 12, 9, UI.MUTED)
-		var nm := _label(cell, "пусто", 4, 14, 78, 15, 11, UI.TEXT)
-		var bn := _label(cell, "—", 4, 28, 78, 12, 9, UI.MUTED)
-		_loadout_item_cells.append({"panel": cell, "caption": cap, "name": nm, "bonus": bn})
+		var icon := _icon_rect(cell, null, 3, 9, 22, 22)
+		var cap := _label(cell, slot_caps[i], 27, 1, 56, 11, 8, UI.MUTED)
+		var nm := _label(cell, "пусто", 27, 12, 56, 14, 9, UI.TEXT)
+		var bn := _label(cell, "—", 27, 25, 56, 13, 8, UI.MUTED)
+		_loadout_item_cells.append({"panel": cell, "icon": icon, "caption": cap, "name": nm, "bonus": bn})
 	_loadout_potions_header = _label(_insp_loadout, "ЗЕЛЬЯ · занято 0/2", 16, 61, 190, 12, 10, UI.MUTED)
 	for i in range(3):
 		var pcell := Panel.new()
@@ -1097,11 +1100,23 @@ func _build_inspector_loadout(bg: Control) -> void:
 		pcell.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
 		pcell.mouse_filter = Control.MOUSE_FILTER_PASS
 		_insp_loadout.add_child(pcell)
-		var pnm := _label(pcell, "Слот " + ["I", "II", "III"][i], 4, 2, 78, 14, 10, UI.MUTED)
-		var pcnt := _label(pcell, "пусто", 4, 16, 78, 13, 9, UI.MUTED)
-		_loadout_potion_cells.append({"panel": pcell, "name": pnm, "count": pcnt})
+		var picon := _icon_rect(pcell, null, 3, 6, 19, 19)
+		var pnm := _label(pcell, "Слот " + ["I", "II", "III"][i], 23, 1, 60, 13, 9, UI.MUTED)
+		var pcnt := _label(pcell, "пусто", 23, 14, 60, 13, 8, UI.MUTED)
+		_loadout_potion_cells.append({"panel": pcell, "icon": picon, "name": pnm, "count": pcnt})
 	_loadout_effects_label = _label(_insp_loadout, "Эффектов нет", 16, 110, 270, 26, 10, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
 	_loadout_effects_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+func _loadout_item_icon(id: String) -> Texture2D:
+	var fname: String = {"sword": "weapon_sword/weapon_sword.png", "shield": "weapon_shield/weapon_shield.png", "bow": "weapon_bow/weapon_bow.png", "sling": "weapon_sling/weapon_sling.png", "yoke": "weapon_yoke/weapon_yoke.png", "pick": "weapon_pick/weapon_pick.png", "drum": "weapon_drum/weapon_drum.png", "armor": "armor/armor.png"}.get(id, "")
+	if fname == "":
+		return null
+	return _tex("res://assets/sprites/items/" + fname)
+
+
+func _loadout_potion_icon(kind: String) -> Texture2D:
+	return _tex("res://assets/sprites/items/potion_%s/potion_%s.png" % [kind, kind])
 
 
 func _update_inspector_loadout(g: Variant) -> void:
@@ -1118,7 +1133,9 @@ func _update_inspector_loadout(g: Variant) -> void:
 		var nm: Label = cell["name"]
 		var bn: Label = cell["bonus"]
 		var pnl: Panel = cell["panel"]
+		var ic: TextureRect = cell["icon"]
 		if it.is_empty():
+			ic.texture = null
 			nm.text = "пусто"
 			nm.add_theme_color_override("font_color", UI.MUTED)
 			bn.text = "—"
@@ -1129,9 +1146,10 @@ func _update_inspector_loadout(g: Variant) -> void:
 			var iid: String = str(it.get("id", ""))
 			var tier: int = int(it.get("tier", 1))
 			var ok: bool = CampShopScript.item_allowed(gtype, iid)
-			nm.text = CampShopScript.item_name(iid, tier)
+			ic.texture = _loadout_item_icon(iid)
+			nm.text = CampShopScript.item_short_name(iid, tier)
 			nm.add_theme_color_override("font_color", UI.TEXT if ok else UI.CORAL)
-			bn.text = CampShopScript.item_bonus_text(iid, tier) if ok else "не для класса"
+			bn.text = (CampShopScript.item_bonus_short(iid, tier) if ok else "не класс")
 			bn.add_theme_color_override("font_color", UI.MINT if ok else UI.CORAL)
 			var tip: String = "%s · %s" % [CampShopScript.item_name(iid, tier), str(CampShopScript.SLOT_NAMES_RU.get(slot, slot))]
 			if ok:
@@ -1156,7 +1174,9 @@ func _update_inspector_loadout(g: Variant) -> void:
 		var pnl2: Panel = pcell["panel"]
 		var pnm2: Label = pcell["name"]
 		var pcnt2: Label = pcell["count"]
+		var pic: TextureRect = pcell["icon"]
 		if i >= max_slots:
+			pic.texture = null
 			pnm2.text = "Слот III"
 			pnm2.add_theme_color_override("font_color", UI.MUTED)
 			pcnt2.text = "закрыт"
@@ -1170,13 +1190,14 @@ func _update_inspector_loadout(g: Variant) -> void:
 			var ptier: int = clampi(int(st.get("tier", 1)), 1, 3)
 			var cnt: int = int(st.get("count", 0))
 			var pd: Dictionary = CampShopScript.potion_def(kind)
-			pnm2.text = "%s %s" % [str(pd.get("name_ru", kind)), ["I", "II", "III"][ptier - 1]]
+			pic.texture = _loadout_potion_icon(kind)
+			pnm2.text = CampShopScript.potion_short_name(kind)
 			pnm2.add_theme_color_override("font_color", UI.TEXT)
 			var cds: Dictionary = g.potion_cds if "potion_cds" in g else {}
 			var cd: float = float(cds.get(kind, 0.0))
-			var c_txt: String = "×%d" % cnt
+			var c_txt: String = "%s · ×%d" % [["I", "II", "III"][ptier - 1], cnt]
 			if cd > 0.0:
-				c_txt += " · КД %d с" % int(ceil(cd))
+				c_txt += " · КД %d" % int(ceil(cd))
 			pcnt2.text = c_txt
 			pcnt2.add_theme_color_override("font_color", UI.GOLD if cnt >= 10 else UI.TEXT)
 			var active: bool = false
@@ -1185,6 +1206,7 @@ func _update_inspector_loadout(g: Variant) -> void:
 			pnl2.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.MINT if active else UI.EDGE, 6))
 			pnl2.tooltip_text = "%s %s, %d шт. %s. Личный КД %d с, общий КД зелий 8 с. Гоблин пьёт сам; при смерти зелья теряются." % [str(pd.get("name_ru", kind)), ["I", "II", "III"][ptier - 1], cnt, CampShopScript.potion_description(kind, ptier), int(CampShopScript.potion_cooldown(kind, ptier))]
 		else:
+			pic.texture = null
 			pnm2.text = "Слот " + ["I", "II", "III"][i]
 			pnm2.add_theme_color_override("font_color", UI.MUTED)
 			pcnt2.text = "пусто"

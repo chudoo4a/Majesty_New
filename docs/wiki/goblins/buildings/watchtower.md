@@ -2,18 +2,18 @@
 
 [← Строения](Buildings.md) · [Гоблины](../Goblins.md) · [Промпты ассетов](../AssetPrompts.md)
 
-**Ассет:** ожидает генерации · [Промпт](../AssetPrompts.md#goblin_watchtower)
+**Ассет:** готов (в игре) · [Промпт](../AssetPrompts.md#goblin_watchtower)
 
 ## Ассет
 
-<img src="../../../../assets/sprites/buildings/watchtower/watchtower.png" width="220" alt="Сторожевая вышка с гоблином (Страж короны) — ассет (ожидает генерации)">
+<img src="../../../../assets/sprites/buildings/watchtower/watchtower.png" width="220" alt="Сторожевая вышка с гоблином (Страж короны) — ассет">
 
-- Ожидаемый файл: `assets/sprites/buildings/watchtower/watchtower.png`
-- Статус: **ассет ещё не создан**.
+- Файл: `assets/sprites/buildings/watchtower/watchtower.png`
+- Статус: **готов и используется в игре** (PNG с прозрачностью; фон `#b5b5ae` удалён).
 
 ## Описание
 
-«Страж короны» — всегда следует за королём после улучшения `watchtower`, стреляет из лука (80 HP, 5 урона, 220 px, кд 1.1 с; возрождение 22 с; усиливается `guardian_plate`/`guardian_arrows`). Сейчас в `watchtower.gd` рисуется кружками и линиями (зелёный гоблин с короной и луком).
+«Страж короны» — всегда следует за королём после улучшения `watchtower`, стреляет из лука (80 HP, 5 урона, 220 px, кд 1.1 с; возрождение 22 с; усиливается `guardian_plate`/`guardian_arrows`). Используется спрайт `WATCHTOWER_TEX` (54×54 px; fallback — процедурный гоблин).
 
 ## Параметры
 

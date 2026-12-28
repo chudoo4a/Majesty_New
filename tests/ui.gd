@@ -53,8 +53,8 @@ func _run() -> void:
 	world.selected_goblin.gear_slots["right"] = {"id": "sword", "tier": 2}
 	world.selected_goblin.potion_slots.append({"kind": "rage", "tier": 1, "count": 3})
 	hud.update_goblin_info()
-	check(hud._loadout_item_cells[0].name.text == "Стальной меч II" and hud._loadout_item_cells[0].bonus.text == "+9% урона в ближнем бою", "loadout card: item name and bonus")
-	check(hud._loadout_potion_cells[0].count.text.begins_with("×3"), "loadout card: potion stack count")
+	check(hud._loadout_item_cells[0].name.text == "Меч II" and hud._loadout_item_cells[0].bonus.text == "+9% ближ.", "loadout card: item name and bonus")
+	check("×3" in hud._loadout_potion_cells[0].count.text and hud._loadout_potion_cells[0].icon.texture != null and hud._loadout_item_cells[0].icon.texture != null, "loadout card: potion stack count and icons")
 	check("занято 1/2" in hud._loadout_potions_header.text, "loadout card: occupied potion slots")
 	world.selected_goblin.gear_slots.clear()
 	world.selected_goblin.potion_slots.clear()

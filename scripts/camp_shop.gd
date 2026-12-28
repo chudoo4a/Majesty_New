@@ -199,6 +199,13 @@ static func item_range_bonus(id: String, tier: int) -> float:
 	return float((d["range_bonus"] as Array)[clampi(tier - 1, 0, 2)])
 
 
+static func item_short_name(id: String, tier: int) -> String:
+	var d: Dictionary = ITEMS.get(id, {})
+	if d.is_empty() or tier <= 0:
+		return "—"
+	return "%s %s" % [str(d.get("name_ru", id)), str(ROMAN[clampi(tier - 1, 0, 2)])]
+
+
 static func item_name(id: String, tier: int) -> String:
 	var d: Dictionary = ITEMS.get(id, {})
 	if d.is_empty() or tier <= 0:
@@ -208,6 +215,33 @@ static func item_name(id: String, tier: int) -> String:
 	if names.is_empty():
 		return "%s %s" % [str(d.get("name_ru", id)), roman]
 	return "%s %s" % [str(names[clampi(tier - 1, 0, 2)]), roman]
+
+
+static func item_bonus_short(id: String, tier: int) -> String:
+	var d: Dictionary = ITEMS.get(id, {})
+	if d.is_empty() or tier <= 0:
+		return ""
+	var kind: String = str(d.get("bonus_kind", ""))
+	var pct: int = int(round(absf(item_bonus(id, tier)) * 100.0))
+	match kind:
+		"melee_dmg": return "+%d%% ближ." % pct
+		"ranged_dmg": return "+%d%% дальн." % pct
+		"throw_dmg": return "+%d%% бросок" % pct
+		"carry_drain": return "−%d%% расход" % pct
+		"gather_speed": return "+%d%% сбор" % pct
+		"aura_radius": return "+%d%% аура" % pct
+		"hp": return "+%d%% HP" % pct
+		"armor_hp": return "+%d%% HP" % pct
+	return ""
+
+
+static func potion_short_name(kind: String) -> String:
+	match kind:
+		"rage": return "Ярость"
+		"stoneskin": return "Камен. кожа"
+		"swift": return "Быстрота"
+		"vigor": return "Бодрость"
+	return kind
 
 
 static func item_bonus_text(id: String, tier: int) -> String:

@@ -17,7 +17,7 @@
 | Лучник (`ARCHER`) | дальний бой | 20 | 3 | 56 | 150 | [goblin_archer](../../../assets/sprites/goblins/goblin_archer/goblin_archer_preview.png) |
 | Барабанщик (`DRUMMER`) | аура поддержки, барабанный зов | 24 | 3 | 54 | 20 | [goblin_drummer](../../../assets/sprites/goblins/goblin_drummer/goblin_drummer_preview.png) |
 | Король (`king`) | носилки (100 HP), цель защиты и доставки | 100 | — | — | — | [king](../../../assets/sprites/king/king/king_preview.png) |
-| Страж короны (`watchtower`) | всегда следует за королём, стреляет из лука | 80 | 5 | — | 220 | **ожидает ассета** — [watchtower](buildings/watchtower.md) |
+| Страж короны (`watchtower`) | всегда следует за королём, стреляет из лука | 80 | 5 | — | 220 | [watchtower](../../../assets/sprites/buildings/watchtower/watchtower.png) — [карточка](buildings/watchtower.md) |
 
 Спрайт-листы гоблинов: `assets/sprites/goblins/<class>/<class>_sheet.png` (4×8, кадр 64×64, масштаб отрисовки 0.55 → ~35 px), AI-анимации: `assets/sprites/goblin_*_ai/frames/`. У носильщика, собирателя и барабанщика базовые спрайты уже есть; новые AI-анимации — отдельная задача.
 

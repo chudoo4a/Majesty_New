@@ -2,14 +2,14 @@
 
 [← Предметы](Items.md) · [Гоблины](../Goblins.md) · [Промпты ассетов](../AssetPrompts.md)
 
-**Ассет:** ожидает генерации · [Промпт](../AssetPrompts.md#goblin_portal_key)
+**Ассет:** готов (в игре) · [Промпт](../AssetPrompts.md#goblin_portal_key)
 
 ## Ассет
 
-<img src="../../../../assets/sprites/items/portal_key/portal_key.png" width="200" alt="Ключ портала (осколок) — ассет (ожидает генерации)">
+<img src="../../../../assets/sprites/items/portal_key/portal_key.png" width="200" alt="Ключ портала (осколок) — ассет">
 
-- Ожидаемый файл: `assets/sprites/items/portal_key/portal_key.png` (одиночный спрайт/иконка, фон `#b5b5ae` под вырезку)
-- Статус: **ассет ещё не создан**, ссылка ведёт на будущий файл после генерации по промпту.
+- Файл: `assets/sprites/items/portal_key/portal_key.png` (PNG 256×256 с прозрачностью; фон `#b5b5ae` вырезан)
+- Статус: **готов и используется в игре** (PNG с прозрачностью; фон `#b5b5ae` удалён).
 
 ## Описание
 

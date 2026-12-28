@@ -4,6 +4,7 @@ const RunMetrics = preload("res://scripts/run_metrics.gd")
 ## Не входит в отряд, лимит 20 и лазарет; после гибели возрождается рядом с королём.
 
 const NavigationScript = preload("res://scripts/navigation.gd")
+const WATCHTOWER_TEX := preload("res://assets/sprites/buildings/watchtower/watchtower.png")
 const MAX_HP_DEFAULT := 80
 const ATTACK_DAMAGE_DEFAULT := 5
 const ATTACK_RANGE_DEFAULT := 220.0
@@ -308,9 +309,23 @@ func _draw() -> void:
 	var alpha: float = 1.0 if alive else 0.0
 	if alpha <= 0.0:
 		return
+	var flash_mix: float = clampf(_hit_flash / 0.3, 0.0, 1.0)
+	if WATCHTOWER_TEX != null:
+		draw_circle(Vector2(0, 10), 14.0, Color(0, 0, 0, 0.18))
+		var mod: Color = Color(1, 1, 1, alpha).lerp(Color(1.0, 0.5, 0.4, alpha), flash_mix * 0.7)
+		draw_texture_rect(WATCHTOWER_TEX, Rect2(-27, -46 + bob * 0.5, 54, 54), false, mod)
+		if _shot_flash > 0.0:
+			var dir2: Vector2 = _aim_dir
+			draw_line(dir2 * 10.0, dir2 * 26.0, Color(1.0, 0.92, 0.55, 0.85), 1.8)
+		var ratio2: float = clampf(float(hp) / float(maxi(1, max_hp)), 0.0, 1.0)
+		draw_rect(Rect2(Vector2(-16, -54), Vector2(32, 4)), Color(0.1, 0.1, 0.1, 0.65))
+		draw_rect(Rect2(Vector2(-16, -54), Vector2(32.0 * ratio2, 4)), Color(0.35, 0.8, 0.4, 0.95))
+		var f2 := ThemeDB.fallback_font
+		if f2 != null:
+			draw_string(f2, Vector2(-34, -58), "Страж %d/%d" % [hp, max_hp], HORIZONTAL_ALIGNMENT_CENTER, 68, 9, Color(0.85, 0.95, 0.85, 0.9))
+		return
 	draw_circle(Vector2(0, 10), 14.0, Color(0, 0, 0, 0.18))
 	var skin := Color(0.45, 0.68, 0.28, alpha)
-	var flash_mix: float = clampf(_hit_flash / 0.3, 0.0, 1.0)
 	var body_col: Color = skin.lerp(Color(1.0, 0.45, 0.35), flash_mix * 0.7)
 	draw_circle(Vector2(0, -12 + bob), 8.0, body_col)
 	draw_circle(Vector2(-3, -15 + bob), 1.5, Color(1, 1, 0.9))

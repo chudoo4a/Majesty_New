@@ -8,6 +8,9 @@ const RunMetrics = preload("res://scripts/run_metrics.gd")
 ## Тайминги рассчитаны на часовой прогон: лечение ограничено порогом HP,
 ## а крысы не дают золота, только 1 опыт.
 
+const SHOP_TEX := preload("res://assets/sprites/buildings/camp_shop/camp_shop.png")
+const FORGE_TEX := preload("res://assets/sprites/buildings/camp_forge/camp_forge.png")
+
 const CONFIG := {
 	"idle_to_form": 25.0,
 	"max_tents": 3,
@@ -369,18 +372,24 @@ func _draw() -> void:
 			draw_string(f, lp + Vector2(-8, -13 - float(lv) * 2.0), "Мусор L%d" % lv, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.9, 0.8, 0.6, 0.9))
 	if shop_open:
 		var sp: Vector2 = to_local(shop_pos)
-		draw_rect(Rect2(sp.x - 15, sp.y - 10, 30, 16), Color(0.55, 0.42, 0.25, 0.95))
-		draw_line(sp + Vector2(-15, 6), sp + Vector2(-15, 14), Color(0.3, 0.22, 0.14, 0.95), 2.0)
-		draw_line(sp + Vector2(-15, 6), sp + Vector2(15, 6), Color(0.3, 0.22, 0.14, 0.95), 2.0)
-		draw_circle(sp + Vector2(15, 6), 5.0, Color(0.3, 0.22, 0.14, 0.95))
+		if SHOP_TEX != null:
+			draw_texture_rect(SHOP_TEX, Rect2(sp.x - 34, sp.y - 46, 68, 68), false)
+		else:
+			draw_rect(Rect2(sp.x - 15, sp.y - 10, 30, 16), Color(0.55, 0.42, 0.25, 0.95))
+			draw_line(sp + Vector2(-15, 6), sp + Vector2(-15, 14), Color(0.3, 0.22, 0.14, 0.95), 2.0)
+			draw_line(sp + Vector2(-15, 6), sp + Vector2(15, 6), Color(0.3, 0.22, 0.14, 0.95), 2.0)
+			draw_circle(sp + Vector2(15, 6), 5.0, Color(0.3, 0.22, 0.14, 0.95))
 		if f != null:
-			draw_string(f, sp + Vector2(-18, -16), "Лавка", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.9, 0.55, 0.95))
+			draw_string(f, sp + Vector2(-18, -50), "Лавка", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.9, 0.55, 0.95))
 	if forge_open:
 		var fp: Vector2 = to_local(forge_pos)
-		draw_rect(Rect2(fp.x - 13, fp.y - 12, 26, 8), Color(0.35, 0.37, 0.42, 0.95))
-		draw_rect(Rect2(fp.x - 5, fp.y - 10, 10, 16), Color(0.28, 0.30, 0.34, 0.95))
-		draw_circle(fp + Vector2(0, -14), 4.0, Color(1.0, 0.55, 0.2, 0.85))
+		if FORGE_TEX != null:
+			draw_texture_rect(FORGE_TEX, Rect2(fp.x - 30, fp.y - 40, 60, 60), false)
+		else:
+			draw_rect(Rect2(fp.x - 13, fp.y - 12, 26, 8), Color(0.35, 0.37, 0.42, 0.95))
+			draw_rect(Rect2(fp.x - 5, fp.y - 10, 10, 16), Color(0.28, 0.30, 0.34, 0.95))
+			draw_circle(fp + Vector2(0, -14), 4.0, Color(1.0, 0.55, 0.2, 0.85))
 		if f != null:
-			draw_string(f, fp + Vector2(-22, -24), "Кузня", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.8, 0.55, 0.95))
+			draw_string(f, fp + Vector2(-22, -44), "Кузня", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.8, 0.55, 0.95))
 	if f != null:
 		draw_string(f, Vector2(-32, -30), "Стоянка (палаток: %d, крыс: %d/%d)" % [tents.size(), get_vermin_count(), int(CONFIG["max_rats_total"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.7, 0.95, 0.9, 0.9))

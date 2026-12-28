@@ -6,6 +6,11 @@ const RunMetrics = preload("res://scripts/run_metrics.gd")
 
 const Enemy = preload("res://scripts/enemy.gd")
 const GoblinScript = preload("res://scripts/goblin.gd")
+const KEY_TEX := preload("res://assets/sprites/items/portal_key/portal_key.png")
+const CAGE_TEX := preload("res://assets/sprites/buildings/cage/cage.png")
+const PORTAL_CLOSED_TEX := preload("res://assets/sprites/buildings/portal/portal_closed.png")
+const PORTAL_OPEN_TEX := preload("res://assets/sprites/buildings/portal/portal_open.png")
+const RITUAL_TEX := preload("res://assets/sprites/buildings/ritual_circle/ritual_circle.png")
 
 var world: Node = null
 var mode: String = "portal" # "portal" | "ritual"
@@ -517,34 +522,47 @@ func _draw() -> void:
 		if bool(key_points[i]["taken"]):
 			continue
 		var kp: Vector2 = key_points[i]["pos"]
-		draw_circle(kp, 9.0, gold)
-		draw_arc(kp, 14.0, 0.0, TAU, 24, gold, 2.5, true)
+		draw_arc(kp, 16.0, 0.0, TAU, 24, Color(gold, 0.55), 2.0, true)
+		if KEY_TEX != null:
+			draw_texture_rect(KEY_TEX, Rect2(kp.x - 19, kp.y - 19, 38, 38), false)
+		else:
+			draw_circle(kp, 9.0, gold)
+			draw_arc(kp, 14.0, 0.0, TAU, 24, gold, 2.5, true)
 		if font != null:
-			draw_string(font, kp + Vector2(-30, -20), "Ключ", HORIZONTAL_ALIGNMENT_CENTER, 60, 12, gold)
+			draw_string(font, kp + Vector2(-30, -28), "Ключ", HORIZONTAL_ALIGNMENT_CENTER, 60, 12, gold)
 	# Клетки с пленными
 	for i in range(cages.size()):
 		if bool(cages[i]["taken"]):
 			continue
 		var cp2: Vector2 = cages[i]["pos"]
-		draw_rect(Rect2(cp2 + Vector2(-12, -12), Vector2(24, 24)), Color("d9b46a"), false, 2.0)
-		draw_arc(cp2, 30.0, 0.0, TAU, 28, Color(red, 0.5), 1.5, true)
+		if CAGE_TEX != null:
+			draw_texture_rect(CAGE_TEX, Rect2(cp2.x - 34, cp2.y - 36, 72, 72), false)
+		else:
+			draw_rect(Rect2(cp2 + Vector2(-12, -12), Vector2(24, 24)), Color("d9b46a"), false, 2.0)
+		draw_arc(cp2, 34.0, 0.0, TAU, 28, Color(red, 0.5), 1.5, true)
 		var ch: float = float(cages[i]["channel"])
 		if ch > 0.0:
-			draw_arc(cp2, 22.0, -PI / 2.0, -PI / 2.0 + TAU * clampf(ch / 5.0, 0.0, 1.0), 28, cyan, 3.0, true)
+			draw_arc(cp2, 28.0, -PI / 2.0, -PI / 2.0 + TAU * clampf(ch / 5.0, 0.0, 1.0), 28, cyan, 3.0, true)
 		if font != null:
-			draw_string(font, cp2 + Vector2(-40, -22), "Пленник" + (" %.1f" % ch if ch > 0.0 else ""), HORIZONTAL_ALIGNMENT_CENTER, 80, 12, red)
+			draw_string(font, cp2 + Vector2(-40, -42), "Пленник" + (" %.1f" % ch if ch > 0.0 else ""), HORIZONTAL_ALIGNMENT_CENTER, 80, 12, red)
 	# Портал
 	var pc: Color = cyan if portal_active else Color(0.55, 0.6, 0.65, 0.75)
-	draw_arc(portal_pos, 42.0, 0.0, TAU, 36, pc, 4.0, true)
-	if portal_active:
-		draw_arc(portal_pos, 30.0, 0.0, TAU, 30, Color(cyan, 0.6), 2.0, true)
+	var ptex: Texture2D = PORTAL_OPEN_TEX if portal_active else PORTAL_CLOSED_TEX
+	if ptex != null:
+		draw_texture_rect(ptex, Rect2(portal_pos.x - 56, portal_pos.y - 58, 112, 112), false)
+	else:
+		draw_arc(portal_pos, 42.0, 0.0, TAU, 36, pc, 4.0, true)
+		if portal_active:
+			draw_arc(portal_pos, 30.0, 0.0, TAU, 30, Color(cyan, 0.6), 2.0, true)
 	if font != null:
-		draw_string(font, portal_pos + Vector2(-55, -56), "Портал" + (" ✓" if portal_active else ""), HORIZONTAL_ALIGNMENT_CENTER, 110, 15, pc)
+		draw_string(font, portal_pos + Vector2(-55, -68), "Портал" + (" ✓" if portal_active else ""), HORIZONTAL_ALIGNMENT_CENTER, 110, 15, pc)
 	# Обряд
 	if mode != "portal" and ritual_pos != Vector2.ZERO:
 		var rc: Color = red if ritual_cooldown > 0.0 else (cyan if (portal_active and rescued >= required_rescues) else Color(0.6, 0.6, 0.6, 0.7))
+		if RITUAL_TEX != null:
+			draw_texture_rect(RITUAL_TEX, Rect2(ritual_pos.x - 104, ritual_pos.y - 104, 208, 208), false, Color(1, 1, 1, 0.95))
 		draw_arc(ritual_pos, 104.0, 0.0, TAU, 48, Color(rc, 0.35), 2.0, true)
 		if ritual_hold > 0.0:
 			draw_arc(ritual_pos, 104.0, -PI / 2.0, -PI / 2.0 + TAU * clampf(ritual_hold / ritual_required, 0.0, 1.0), 64, cyan, 5.0, true)
 		if font != null:
-			draw_string(font, ritual_pos + Vector2(-70, -118), "Обряд %d/%dс" % [int(ritual_hold), int(ritual_required)], HORIZONTAL_ALIGNMENT_CENTER, 140, 15, rc)
+			draw_string(font, ritual_pos + Vector2(-70, -114), "Обряд %d/%dс" % [int(ritual_hold), int(ritual_required)], HORIZONTAL_ALIGNMENT_CENTER, 140, 15, rc)

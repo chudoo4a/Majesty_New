@@ -2,18 +2,18 @@
 
 [← Строения](Buildings.md) · [Гоблины](../Goblins.md) · [Промпты ассетов](../AssetPrompts.md)
 
-**Ассет:** ожидает генерации · [Промпт](../AssetPrompts.md#goblin_portal_closed)
+**Ассет:** готов (в игре) · [Промпт](../AssetPrompts.md#goblin_portal_closed)
 
 ## Ассет
 
-<img src="../../../../assets/sprites/buildings/portal/portal_closed.png" width="220" alt="Портал закрыт (ожидает генерации)"> <img src="../../../../assets/sprites/buildings/portal/portal_open.png" width="220" alt="Портал открыт (ожидает генерации)">
+<img src="../../../../assets/sprites/buildings/portal/portal_closed.png" width="220" alt="Портал закрыт — ассет"> <img src="../../../../assets/sprites/buildings/portal/portal_open.png" width="220" alt="Портал открыт — ассет">
 
-- Ожидаемые файлы: `assets/sprites/buildings/portal/portal_closed.png` и `assets/sprites/buildings/portal/portal_open.png` (одинаковый размер/кадр).
-- Статус: **ассеты ещё не созданы**.
+- Файлы: `assets/sprites/buildings/portal/portal_closed.png` и `assets/sprites/buildings/portal/portal_open.png` (одинаковый размер/кадр).
+- Статус: **готовы и используются в игре** (PNG с прозрачностью, 512×512).
 
 ## Описание
 
-Цель экспедиции: собрать 3 осколка ключа и открыть портал (в режиме `ritual` — затем провести обряд). Сейчас в `expedition.gd` рисуется дугами (серо-голубая закрытая / ярко-бирюзовая открытая) и подписью «Портал».
+Цель экспедиции: собрать 3 осколка ключа и открыть портал (в режиме `ritual` — затем провести обряд). Используются спрайты `PORTAL_CLOSED_TEX`/`PORTAL_OPEN_TEX` (112×112 px; fallback — дуги).
 
 ## Параметры
 
