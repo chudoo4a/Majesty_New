@@ -3265,7 +3265,7 @@ func _test_balance_p0_p1_round() -> void:
 	eg._update_escort(2.0)
 	var greedy_2s: float = float(eg.aptitude["support"])
 	eg._update_escort(4.0)
-	_assert(absf(float(eg.aptitude["support"]) - 6.0 * G.ESCORT_SUPPORT_PER_SEC) < 0.01 and absf(G.ESCORT_SUPPORT_PER_SEC - 0.72) < 0.001, "P2: escorting the king trains support aptitude (0.72/s base)")
+	_assert(absf(float(eg.aptitude["support"]) - 6.0 * G.ESCORT_SUPPORT_PER_SEC) < 0.01 and absf(G.ESCORT_SUPPORT_PER_SEC - 0.58) < 0.001, "P2: escorting the king trains support aptitude (0.58/s base)")
 	var eg2 = G.new()
 	eg2.alive = true
 	eg2.goblin_type = G.GoblinType.PEON
@@ -3322,7 +3322,7 @@ func _test_balance_p0_p1_round() -> void:
 	thr._attack_target = tdummy
 	thr._attack_cd = 0.0
 	thr._do_attack(0.1)
-	_assert(absf(float(thr.aptitude["ranged"]) - (G.THROW_APTITUDE + G.THROW_KILL_APTITUDE)) < 0.001 and absf(G.THROW_APTITUDE - 0.50) < 0.001 and absf(G.THROW_KILL_APTITUDE - 0.60) < 0.001, "P2: thrown stone kill gives ranged aptitude 0.50 + 0.60 (not full bow 1.0 + 1.0)")
+	_assert(absf(float(thr.aptitude["ranged"]) - (G.THROW_APTITUDE + G.THROW_KILL_APTITUDE)) < 0.001 and absf(G.THROW_APTITUDE - 0.60) < 0.001 and absf(G.THROW_KILL_APTITUDE - 0.60) < 0.001, "P2: thrown stone kill gives ranged aptitude 0.60 + 0.60 (not full bow 1.0 + 1.0)")
 	thr.free()
 	tdummy.free()
 	# P1: ветки специализации выбираются по второй склонности/характеру, а не по основному стату.
@@ -5862,8 +5862,8 @@ func _test_camp_shop() -> void:
 	m.owned_king_upgrades["royal_warrant"] = true
 	_assert(m.potion_tier_unlocked(3) and m.gear_tier_unlocked(3) and absf(m.goblin_shop_price_mult() - 0.85) < 0.001, "shop: royal warrant unlocks tier 3 and 15% discount")
 	m.free()
-	_assert(CampShop.potion_price("rage", 1) == 18 and CampShop.weapon_price(1) == 45 and CampShop.armor_price(3) == 150, "shop: price tables")
-	# 3) Покупка зелья и снаряжения за личные деньги, эффекты и снимок.
+	_assert(CampShop.potion_price("rage", 1) == 18 and CampShop.item_price("sword", 1) == 45 and CampShop.item_price("bow", 1) == 55 and CampShop.item_price("shield", 1) == 35 and CampShop.item_price("armor", 3) == 150, "shop: price tables")
+	# 3) Покупка зелья (стак до 10 в слоте) и снаряжения (слоты рук/брони) за личные деньги.
 	var sw3 = StubShopWorld.new()
 	var fake_camp = StubCamp.new()
 	fake_camp.shop_open = true
@@ -5879,22 +5879,72 @@ func _test_camp_shop() -> void:
 	var base_hp: int = g.max_hp
 	var pick = g._shop_pick_potion(fake_camp)
 	_assert(not pick.is_empty() and str(pick.get("kind", "")) == "potion" and int(pick.get("tier", 0)) == 1, "shop: goblin picks tier-1 potion with personal gold")
-	_assert(g._shop_complete_purchase("shop") == true and g.potions.size() == 1 and g.personal_gold < 300, "shop: potion bought with personal gold")
+	_assert(g._shop_complete_purchase("shop") == true and g.potion_slots.size() == 1 and int(g.potion_slots[0].get("count", 0)) == 1 and g.personal_gold < 300, "shop: potion bought into a stack slot")
 	_assert(int(sw3.stats.get("potion_bought", 0)) == 1, "shop: potion_bought counter")
+	# Повторная покупка того же вида увеличивает стак в том же слоте, а не занимает новый.
+	var kind0: String = str(g.potion_slots[0].get("kind", ""))
+	_assert(g._shop_complete_purchase("shop") == true and g.potion_slots.size() == 1 and str(g.potion_slots[0].get("kind", "")) == kind0 and int(g.potion_slots[0].get("count", 0)) == 2, "shop: same potion stacks in one slot")
+	g.potion_slots[0]["count"] = 10
+	g.personal_gold = 500
+	for i in range(8):
+		var k2: String = str(g._shop_pick_potion(fake_camp).get("id", ""))
+		_assert(k2 != kind0, "shop: full stack (10) blocks buying more of that kind")
+		if i == 0:
+			break
+	# Использование берёт 1 шт. из стака и освобождает слот при нуле.
+	var sk_kind: String = str(g.potion_slots[0].get("kind", ""))
+	var before_count: int = int(g.potion_slots[0].get("count", 0))
+	_assert(g._use_potion(sk_kind) and int(g.potion_slots[0].get("count", 0)) == before_count - 1, "shop: using potion decrements stack")
+	g.potion_slots[0]["count"] = 1
+	g.potion_cds.clear()
+	g.potion_global_cd = 0.0
+	_assert(g._use_potion(sk_kind) and g.potion_slots.is_empty(), "shop: empty stack frees slot")
+	# Снаряжение: классовый предмет → слот правой руки; броня → слот брони.
+	g.personal_gold = 300
 	_assert(not g._shop_pick_gear(fake_camp).is_empty(), "shop: gear candidate available with gold")
-	_assert(g._shop_complete_purchase("forge") == true and g.gear_weapon_tier == 1 and g.personal_gold < 300, "shop: weapon T1 bought at forge")
-	_assert(g.attack_damage > base_dmg, "shop: warrior weapon T1 raises attack damage")
-	g.gear_armor_tier = 1
-	g._recalc_stats()
+	_assert(g._shop_complete_purchase("forge") == true and str(g.gear_item("right").get("id", "")) == "sword" and int(g.gear_item("right").get("tier", 0)) == 1 and g.personal_gold < 300, "shop: sword T1 bought into right hand")
+	_assert(g.attack_damage > base_dmg, "shop: warrior sword T1 raises attack damage")
+	_assert(int(g.gear_item("left").get("tier", 0)) == 0 and str(g.gear_item("armor").get("id", "")) == "", "shop: only right hand filled after first gear purchase")
+	g.personal_gold = 300
+	# Второй предмет — броня (пустой слот важнее апгрейда).
+	_assert(g._shop_complete_purchase("forge") == true and str(g.gear_item("armor").get("id", "")) == "armor", "shop: armor T1 fills body slot")
 	_assert(g.max_hp > base_hp, "shop: armor T1 raises max HP")
-	# Зелье расходуется и даёт временный эффект; в снимок не попадает, снаряжение — попадает.
-	g.potions.clear()
-	g.potions.append({"kind": "stoneskin", "tier": 1})
-	_assert(g._use_potion("stoneskin") and g.potions.is_empty() and absf(g.active_potion_value("stoneskin") - 0.20) < 0.001, "shop: stoneskin potion applies temporary buff")
+	# Щит занимает левую руку.
+	g.personal_gold = 300
+	_assert(g._shop_complete_purchase("forge") == true and str(g.gear_item("left").get("id", "")) == "shield" and int(g.gear_item("left").get("tier", 0)) == 1, "shop: shield T1 fills left hand")
+	# Снимок: слоты предметов сохраняются; зелья — нет (теряются при смерти).
+	g.potion_slots.append({"kind": "stoneskin", "tier": 1, "count": 3})
 	var snap: Dictionary = g.make_snapshot()
-	_assert(int(snap.get("gear_weapon_tier", 0)) == 1 and int(snap.get("gear_armor_tier", 0)) == 1, "shop: snapshot keeps gear tiers")
-	_assert(not snap.has("potions"), "shop: snapshot does not keep potions (lost on death)")
+	var snap_slots: Dictionary = snap.get("gear_slots", {})
+	_assert(str((snap_slots.get("right", {}) as Dictionary).get("id", "")) == "sword" and str((snap_slots.get("left", {}) as Dictionary).get("id", "")) == "shield" and str((snap_slots.get("armor", {}) as Dictionary).get("id", "")) == "armor", "shop: snapshot keeps item slots right/left/armor")
+	_assert(int(snap.get("gear_weapon_tier", 0)) == 1 and int(snap.get("gear_armor_tier", 0)) == 1, "shop: legacy gear tiers written for compatibility")
+	_assert(not snap.has("potions") and not snap.has("potion_slots"), "shop: snapshot does not keep potions (lost on death)")
 	g.free()
+	# 4) Лук занимает оба слота рук; меч + щит в разных руках; несовместимость классов; миграция снимка.
+	var a = G.new()
+	a.goblin_type = G.GoblinType.ARCHER
+	a._apply_type_base_stats()
+	a._recalc_stats()
+	a.world = sw3
+	a.personal_gold = 300
+	_assert(a._shop_complete_purchase("forge") == true and str(a.gear_item("right").get("id", "")) == "bow" and str(a.gear_item("left").get("id", "")) == "bow", "shop: bow occupies both hands")
+	_assert(a.attack_range > a.base_attack_range, "shop: bow T1 raises archer range")
+	a.gear_slots = {"right": {"id": "sword", "tier": 1}, "left": {"id": "shield", "tier": 1}}
+	a._sync_legacy_gear_tiers(); a._recalc_stats()
+	_assert(not a._gear_dmg_mult() > 1.0 and not a._gear_hp_mult() > 1.0, "shop: incompatible class items give no bonus")
+	var a_snap: Dictionary = a.make_snapshot()
+	var a2 = G.new()
+	a2.goblin_type = G.GoblinType.ARCHER
+	a2._apply_type_base_stats()
+	a2.apply_snapshot(a_snap)
+	_assert(str(a2.gear_item("right").get("id", "")) == "sword" and str(a2.gear_item("left").get("id", "")) == "shield", "shop: incompatible items persist in snapshot")
+	a2.gear_slots = {}
+	a2.goblin_type = G.GoblinType.WARRIOR
+	a2._apply_type_base_stats()
+	a2.apply_snapshot({"type": int(G.GoblinType.WARRIOR), "gear_weapon_tier": 2, "gear_armor_tier": 1})
+	a2._sync_legacy_gear_tiers()
+	_assert(str(a2.gear_item("right").get("id", "")) == "sword" and int(a2.gear_item("right").get("tier", 0)) == 2 and str(a2.gear_item("armor").get("id", "")) == "armor", "shop: legacy snapshot migrates to slots")
+	a.free(); a2.free()
 	fake_camp.free()
 	sw3.free()
 	sw.free()

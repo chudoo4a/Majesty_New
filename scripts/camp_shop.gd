@@ -1,8 +1,10 @@
 extends RefCounted
-## Данные лавки и кузни на стоянке: зелья временного действия, снаряжение по классам, патенты короля.
+## Данные лавки и кузни на стоянке: зелья временного действия (стаки), снаряжение по слотам
+## (правая рука / левая рука / броня), патенты короля.
 ## Цены зелий/снаряжения — в личных деньгах гоблина; патенты — в казне короля.
 
 const POTION_ORDER := ["rage", "stoneskin", "swift", "vigor"]
+const POTION_STACK_MAX := 10
 const POTIONS := {
 	"rage": {
 		"name_ru": "Ярость", "icon": "rage",
@@ -31,32 +33,72 @@ const POTIONS := {
 }
 const POTION_GLOBAL_CD := 8.0
 
-const WEAPON_PRICES := [45, 95, 170]
+# Слоты предметов: right (правая рука), left (левая рука), armor (нательная броня).
+# Лук занимает оба слота рук. Меч — правую руку. Щит — левую.
+const GEAR_SLOTS := ["right", "left", "armor"]
+const SLOT_NAMES_RU := {"right": "Правая рука", "left": "Левая рука", "armor": "Броня"}
+
 const ARMOR_PRICES := [40, 85, 150]
 const ARMOR_HP_BONUS := [0.08, 0.12, 0.16]
-const ARCHER_RANGE_BONUS := [10.0, 20.0, 30.0]
+const ARMOR_TIER3_ARMOR := 1
+const SHIELD_HP_BONUS := [0.02, 0.03, 0.04]
 
-# Бонусы оружия по типу гоблина (индексы Goblin.GoblinType):
-# 0 PEON — урон броска камня, 1 CARRIER — расход мотивации (отрицательный),
-# 2 WARRIOR — урон в ближнем бою, 3 GATHERER — скорость сбора,
-# 4 ARCHER — урон (дальность отдельно), 5 DRUMMER — радиус ауры.
-const WEAPON_BONUS := {
-	0: [0.10, 0.15, 0.20],
-	1: [-0.08, -0.14, -0.20],
-	2: [0.08, 0.12, 0.16],
-	3: [0.10, 0.15, 0.20],
-	4: [0.05, 0.08, 0.12],
-	5: [0.08, 0.12, 0.16],
+# id предмета -> слот(ы), классы (индексы Goblin.GoblinType: 0 PEON, 1 CARRIER, 2 WARRIOR,
+# 3 GATHERER, 4 ARCHER, 5 DRUMMER), цены T1–T3, бонусы T1–T3.
+const ITEMS := {
+	"sword": {
+		"name_ru": "Меч", "slots": ["right"], "classes": [0, 2],
+		"prices": [45, 95, 170], "bonus": [0.06, 0.09, 0.12],
+		"names": ["Короткий меч", "Стальной меч", "Королевский клинок"],
+		"bonus_text": "+%d%% урона в ближнем бою", "bonus_kind": "melee_dmg",
+	},
+	"shield": {
+		"name_ru": "Щит", "slots": ["left"], "classes": [0, 2],
+		"prices": [35, 70, 120], "bonus": [0.02, 0.03, 0.04],
+		"names": ["Деревянный щит", "Окованный щит", "Королевский щит"],
+		"bonus_text": "+%d%% max HP", "bonus_kind": "hp",
+	},
+	"bow": {
+		"name_ru": "Лук", "slots": ["right", "left"], "classes": [4],
+		"prices": [55, 110, 190], "bonus": [0.05, 0.08, 0.12],
+		"range_bonus": [10.0, 20.0, 30.0],
+		"names": ["Короткий лук", "Длинный лук", "Королевский лук"],
+		"bonus_text": "+%d%% урона, +%d px дальности", "bonus_kind": "ranged_dmg",
+	},
+	"sling": {
+		"name_ru": "Праща", "slots": ["right"], "classes": [0],
+		"prices": [45, 95, 170], "bonus": [0.08, 0.12, 0.16],
+		"names": ["Кожаная праща", "Окольцованная праща", "Королевская праща"],
+		"bonus_text": "+%d%% урона броском камня", "bonus_kind": "throw_dmg",
+	},
+	"yoke": {
+		"name_ru": "Коромысло", "slots": ["right"], "classes": [1],
+		"prices": [45, 95, 170], "bonus": [-0.08, -0.14, -0.20],
+		"names": ["Простое коромысло", "Укреплённое коромысло", "Королевское коромысло"],
+		"bonus_text": "−%d%% расхода мотивации при переноске", "bonus_kind": "carry_drain",
+	},
+	"pick": {
+		"name_ru": "Кирка и мешок", "slots": ["right"], "classes": [3],
+		"prices": [45, 95, 170], "bonus": [0.10, 0.15, 0.20],
+		"names": ["Мешок сборщика", "Вместительный мешок", "Королевский мешок"],
+		"bonus_text": "+%d%% скорости сбора", "bonus_kind": "gather_speed",
+	},
+	"drum": {
+		"name_ru": "Боевой барабан", "slots": ["right"], "classes": [5],
+		"prices": [45, 95, 170], "bonus": [0.08, 0.12, 0.16],
+		"names": ["Простой барабан", "Боевой барабан", "Королевский барабан"],
+		"bonus_text": "+%d%% радиуса ауры", "bonus_kind": "aura_radius",
+	},
+	"armor": {
+		"name_ru": "Броня", "slots": ["armor"], "classes": [0, 1, 2, 3, 4, 5],
+		"prices": [40, 85, 150], "bonus": [0.08, 0.12, 0.16],
+		"names": ["Кожаный доспех", "Кольчуга", "Королевские латы"],
+		"bonus_text": "+%d%% max HP", "bonus_kind": "armor_hp",
+	},
 }
-const WEAPON_NAMES := {
-	0: ["Кожаная праща", "Окольцованная праща", "Королевская праща"],
-	1: ["Простое коромысло", "Укреплённое коромысло", "Королевское коромысло"],
-	2: ["Короткий меч", "Стальной меч", "Королевский клинок"],
-	3: ["Мешок сборщика", "Вместительный мешок", "Королевский мешок"],
-	4: ["Короткий лук", "Длинный лук", "Королевский лук"],
-	5: ["Простой барабан", "Боевой барабан", "Королевский барабан"],
-}
-const ARMOR_NAMES := ["Кожаный доспех", "Кольчуга", "Королевские латы"]
+const CLASS_DEFAULT_ITEM := {0: "sling", 2: "sword", 4: "bow", 1: "yoke", 3: "pick", 5: "drum"}
+const SELL_REFUND_RATIO := 0.5
+const ROMAN := ["I", "II", "III"]
 
 const PATENT_TRADE_CHARTER := "trade_charter"
 const PATENT_APOTHECARY := "apothecary_patent"
@@ -116,21 +158,79 @@ static func potion_description(kind: String, tier: int) -> String:
 	return str(d["desc"]) % [int(round(val * 100.0)), int(round(dur))]
 
 
-static func weapon_price(tier: int, price_mult: float = 1.0) -> int:
-	return maxi(1, int(round(float(WEAPON_PRICES[clampi(tier - 1, 0, 2)]) * price_mult)))
+static func item_def(id: String) -> Dictionary:
+	return ITEMS.get(id, {})
 
 
+static func item_for_class_default(goblin_type: int) -> String:
+	return str(CLASS_DEFAULT_ITEM.get(goblin_type, "sword"))
+
+
+static func item_allowed(goblin_type: int, id: String) -> bool:
+	var d: Dictionary = ITEMS.get(id, {})
+	if d.is_empty():
+		return false
+	return (d["classes"] as Array).has(goblin_type)
+
+
+static func item_slots(id: String) -> Array:
+	var d: Dictionary = ITEMS.get(id, {})
+	return (d["slots"] as Array) if not d.is_empty() else []
+
+
+static func item_price(id: String, tier: int, price_mult: float = 1.0) -> int:
+	var d: Dictionary = ITEMS.get(id, {})
+	if d.is_empty():
+		return 0
+	return maxi(1, int(round(float((d["prices"] as Array)[clampi(tier - 1, 0, 2)]) * price_mult)))
+
+
+static func item_bonus(id: String, tier: int) -> float:
+	var d: Dictionary = ITEMS.get(id, {})
+	if d.is_empty() or tier <= 0:
+		return 0.0
+	return float((d["bonus"] as Array)[clampi(tier - 1, 0, 2)])
+
+
+static func item_range_bonus(id: String, tier: int) -> float:
+	var d: Dictionary = ITEMS.get(id, {})
+	if d.is_empty() or tier <= 0 or not d.has("range_bonus"):
+		return 0.0
+	return float((d["range_bonus"] as Array)[clampi(tier - 1, 0, 2)])
+
+
+static func item_name(id: String, tier: int) -> String:
+	var d: Dictionary = ITEMS.get(id, {})
+	if d.is_empty() or tier <= 0:
+		return "—"
+	var names: Array = d.get("names", [])
+	var roman: String = str(ROMAN[clampi(tier - 1, 0, 2)])
+	if names.is_empty():
+		return "%s %s" % [str(d.get("name_ru", id)), roman]
+	return "%s %s" % [str(names[clampi(tier - 1, 0, 2)]), roman]
+
+
+static func item_bonus_text(id: String, tier: int) -> String:
+	var d: Dictionary = ITEMS.get(id, {})
+	if d.is_empty() or tier <= 0:
+		return ""
+	var kind: String = str(d.get("bonus_kind", ""))
+	var b: float = item_bonus(id, tier)
+	match kind:
+		"carry_drain":
+			return str(d.get("bonus_text", "")) % int(round(-b * 100.0))
+		"ranged_dmg":
+			return str(d.get("bonus_text", "")) % [int(round(b * 100.0)), int(round(item_range_bonus(id, tier)))]
+		_:
+			var txt: String = str(d.get("bonus_text", "")) % int(round(absf(b) * 100.0))
+			if id == "armor" and tier >= 3:
+				txt += ", +1 броня"
+			return txt
+
+
+# Совместимость со старыми вызовами/тестами.
 static func armor_price(tier: int, price_mult: float = 1.0) -> int:
-	return maxi(1, int(round(float(ARMOR_PRICES[clampi(tier - 1, 0, 2)]) * price_mult)))
-
-
-static func weapon_bonus(goblin_type: int, tier: int) -> float:
-	if tier <= 0:
-		return 0.0
-	var arr: Array = WEAPON_BONUS.get(goblin_type, [])
-	if arr.is_empty():
-		return 0.0
-	return float(arr[clampi(tier - 1, 0, 2)])
+	return item_price("armor", tier, price_mult)
 
 
 static func armor_hp_bonus(tier: int) -> float:
@@ -139,45 +239,9 @@ static func armor_hp_bonus(tier: int) -> float:
 	return float(ARMOR_HP_BONUS[clampi(tier - 1, 0, 2)])
 
 
-static func archer_range_bonus(tier: int) -> float:
-	if tier <= 0:
-		return 0.0
-	return float(ARCHER_RANGE_BONUS[clampi(tier - 1, 0, 2)])
-
-
-static func weapon_name(goblin_type: int, tier: int) -> String:
-	if tier <= 0:
-		return "—"
-	var names: Array = WEAPON_NAMES.get(goblin_type, [])
-	if names.is_empty():
-		return "Оружие"
-	return "%s %s" % [str(names[clampi(tier - 1, 0, 2)]), ["I", "II", "III"][clampi(tier - 1, 0, 2)]]
-
-
-static func weapon_bonus_text(goblin_type: int, tier: int) -> String:
-	if tier <= 0:
-		return ""
-	var b: float = weapon_bonus(goblin_type, tier)
-	match goblin_type:
-		0: return "+%d%% урона броском камня" % int(round(b * 100.0))
-		1: return "−%d%% расхода мотивации при переноске" % int(round(-b * 100.0))
-		2: return "+%d%% урона в ближнем бою" % int(round(b * 100.0))
-		3: return "+%d%% скорости сбора" % int(round(b * 100.0))
-		4: return "+%d%% урона, +%d px дальности" % [int(round(b * 100.0)), int(round(archer_range_bonus(tier)))]
-		5: return "+%d%% радиуса ауры" % int(round(b * 100.0))
-	return ""
-
-
 static func armor_name(tier: int) -> String:
-	if tier <= 0:
-		return "—"
-	return "%s %s" % [str(ARMOR_NAMES[clampi(tier - 1, 0, 2)]), ["I", "II", "III"][clampi(tier - 1, 0, 2)]]
+	return item_name("armor", tier)
 
 
 static func armor_bonus_text(tier: int) -> String:
-	if tier <= 0:
-		return ""
-	var txt: String = "+%d%% max HP" % int(round(armor_hp_bonus(tier) * 100.0))
-	if tier >= 3:
-		txt += ", +1 броня"
-	return txt
+	return item_bonus_text("armor", tier)
