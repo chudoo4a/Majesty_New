@@ -83,16 +83,22 @@ func _process(delta: float) -> void:
 			if found != null:
 				global_position = found.global_position + Vector2(0, -28)
 			else:
-				# Логово разрушено/удалено: осиротевший баунти больше не должен висеть вечно.
-				take()
+				# Логово разрушено/удалено: осиротевший баунти снимается с возвратом уплаченного.
+				if world != null and world.has_method("_cancel_reward_marker"):
+					world._cancel_reward_marker(self)
+				else:
+					take()
 				return
 		elif target_enemy != null:
 			if is_instance_valid(target_enemy) and (not ("alive" in target_enemy) or bool(target_enemy.alive)):
 				global_position = target_enemy.global_position + Vector2(0, -18)
 			else:
-				# Цель мертва/невалидна и не была снята обработчиком награды — убрать осиротевший маркер.
+				# Цель мертва/невалидна и не была снята обработчиком награды — снять маркер с возвратом уплаченного.
 				target_enemy = null
-				take()
+				if world != null and world.has_method("_cancel_reward_marker"):
+					world._cancel_reward_marker(self)
+				else:
+					take()
 				return
 	elif stimulus_type == StimulusType.VILLAGE_RAID:
 		if target_village >= 0 and world != null and world.has_method("get_villages"):

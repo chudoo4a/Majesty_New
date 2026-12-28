@@ -198,6 +198,7 @@ var potion_buffs: Dictionary = {}
 var shopping_cd: float = 0.0
 var _shop_scan_acc: float = 0.0
 var _shop_trip_kind: String = ""
+var _shop_trip_fail: int = 0
 var _shop_trip_pos: Vector2 = Vector2.ZERO
 var _shop_service_t: float = 0.0
 var personality: String = "normal" # brave/greedy/coward
@@ -1979,7 +1980,7 @@ func _update_carry_motivation(delta: float) -> void:
 		if world != null and world.has_method("get_carry_drain_multiplier"):
 			drain_mult = world.get_carry_drain_multiplier()
 		drain_mult *= maxf(0.1, 1.0 + tree_fx("carry_drain_mult"))
-		drain_mult *= maxf(0.1, _gear_bonus_sum("carry_drain"))
+		drain_mult *= maxf(0.1, 1.0 + _gear_bonus_sum("carry_drain"))
 		carry_motivation -= delta * CARRY_DRAIN_PER_SEC * drain_mult
 		_add_aptitude("carry", delta * CARRY_APTITUDE_PER_SEC)
 		# Переноска носилок — тоже труд и опыт, но срезана вдвое, чтобы не была единственным путём роста.
@@ -3084,17 +3085,20 @@ func _gear_item_tier(slot: String) -> int:
 
 
 func _gear_bonus_sum(kind: String) -> float:
+	# Двуручный предмет (лук) лежит и в right, и в left — учитываем его один раз.
 	var total: float = 0.0
+	var seen: Dictionary = {}
 	for slot: Variant in gear_slots.keys():
 		var it: Variant = gear_slots[slot]
 		if not (it is Dictionary):
 			continue
 		var iid: String = str((it as Dictionary).get("id", ""))
 		var itier: int = int((it as Dictionary).get("tier", 0))
-		if iid == "" or itier <= 0:
+		if iid == "" or itier <= 0 or seen.has(iid):
 			continue
 		if not CampShopScript.item_allowed(int(goblin_type), iid):
 			continue
+		seen[iid] = true
 		var def: Dictionary = CampShopScript.item_def(iid)
 		if str(def.get("bonus_kind", "")) == kind:
 			total += CampShopScript.item_bonus(iid, itier)
@@ -3119,10 +3123,17 @@ func _gear_range_bonus() -> float:
 	if goblin_type != GoblinType.ARCHER:
 		return 0.0
 	var total: float = 0.0
+	var seen: Dictionary = {}
 	for slot: Variant in gear_slots.keys():
 		var it: Variant = gear_slots[slot]
-		if it is Dictionary and CampShopScript.item_allowed(int(goblin_type), str((it as Dictionary).get("id", ""))):
-			total += CampShopScript.item_range_bonus(str((it as Dictionary).get("id", "")), int((it as Dictionary).get("tier", 0)))
+		if not (it is Dictionary):
+			continue
+		var iid: String = str((it as Dictionary).get("id", ""))
+		if iid == "" or seen.has(iid):
+			continue
+		if CampShopScript.item_allowed(int(goblin_type), iid):
+			seen[iid] = true
+			total += CampShopScript.item_range_bonus(iid, int((it as Dictionary).get("tier", 0)))
 	return total
 
 
@@ -3275,18 +3286,22 @@ func _shop_pick_potion(camp: Node) -> Dictionary:
 				existing = p
 				break
 		if not existing.is_empty():
-			if int(existing.get("count", 0)) >= CampShopScript.POTION_STACK_MAX:
+			var existing_count: int = int(existing.get("count", 0))
+			if existing_count >= CampShopScript.POTION_STACK_MAX:
 				continue
-			var min_tier: int = clampi(int(existing.get("tier", 1)), 1, 3)
+			var cur_tier: int = clampi(int(existing.get("tier", 1)), 1, 3)
+			var cur_price: int = CampShopScript.potion_price(kind, cur_tier, mult)
 			var best_tier: int = 0
 			var best_cost: int = 0
 			for tier: int in [3, 2, 1]:
-				if tier < min_tier or not bool(world.potion_tier_unlocked(tier)):
+				if tier < cur_tier or not bool(world.potion_tier_unlocked(tier)):
 					continue
 				var c: int = CampShopScript.potion_price(kind, tier, mult)
-				if c <= budget:
+				# Улучшение всего стака до более высокого тира оплачивается целиком (разница за все имеющиеся зелья + новое).
+				var full_cost: int = c if tier == cur_tier else maxi(1, (c - cur_price) * existing_count + c)
+				if full_cost <= budget:
 					best_tier = tier
-					best_cost = c
+					best_cost = full_cost
 					break
 			if best_tier > 0:
 				return {"kind": "potion", "id": kind, "tier": best_tier, "cost": best_cost, "stacked": true}
@@ -3413,11 +3428,14 @@ func _maybe_start_shop_trip() -> void:
 	_shop_trip_kind = trip_kind
 	_shop_trip_pos = pos
 	_shop_service_t = 0.0
+	_shop_trip_fail = 0
 	_attack_target = null
 	_gather_target = null
 	state = State.MOVE_TO_TARGET
 	_current_choice = trip_kind
-	_go_to(pos)
+	if not _go_to(pos):
+		_cancel_shop_trip()
+		return
 	_record_decision(trip_kind, "camp_shop", float(personal_gold), camp, {"camp_id": int(camp.camp_id), "tier": int(cand.get("tier", 1)), "cost": int(cand.get("cost", 0))})
 
 
@@ -3445,7 +3463,11 @@ func _shop_trip_continues() -> bool:
 	state = State.MOVE_TO_TARGET
 	_current_choice = _shop_trip_kind
 	if global_position.distance_to(pos) > 44.0 and (path.is_empty() or path_index >= path.size() or target_pos.distance_to(pos) > 24.0):
-		_go_to(pos)
+		if not _go_to(pos):
+			_shop_trip_fail += 1
+			if _shop_trip_fail >= 2:
+				_cancel_shop_trip()
+				return false
 	return true
 
 
@@ -3574,6 +3596,7 @@ func ggear_slot_for_event(id: String) -> String:
 func _finish_shop_trip() -> void:
 	_shop_trip_kind = ""
 	_shop_service_t = 0.0
+	_shop_trip_fail = 0
 	shopping_cd = CampShopScript.SHOPPING_COOLDOWN
 	if state in [State.IDLE, State.MOVE_TO_TARGET]:
 		state = State.WANDER
@@ -3583,6 +3606,7 @@ func _finish_shop_trip() -> void:
 func _cancel_shop_trip() -> void:
 	_shop_trip_kind = ""
 	_shop_service_t = 0.0
+	_shop_trip_fail = 0
 	shopping_cd = 5.0
 	if state in [State.IDLE, State.MOVE_TO_TARGET]:
 		state = State.WANDER

@@ -3780,6 +3780,14 @@ func _claim_lair_bounty(lair: Node, killer: Node) -> void:
 		var re: int = int(s.reward_exp) if "reward_exp" in s else 0
 		var parts: Array = _lair_participants(lair, killer)
 		var can_pay: bool = not parts.is_empty()
+		if not can_pay:
+			_cancel_reward_marker(s)
+			record_world_event("bounty_lair_cancelled", {
+				"lair_id": int(lair.lair_id),
+				"reason": "no_killer",
+				"gold": rg, "exp": re, "stim_id": str(s.name),
+			})
+			return
 		var taken_ok := true
 		if s.has_method("take"):
 			taken_ok = s.take()

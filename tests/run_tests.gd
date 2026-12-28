@@ -366,6 +366,7 @@ func _init() -> void:
 	_test_analyst_p0_fixes()
 	_test_revive_and_leaders()
 	_test_camp_shop()
+	_test_review_regressions()
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
@@ -5821,11 +5822,62 @@ class StubCamp extends Node:
 
 class StubShopWorld extends StubWorld:
 	var camp_ref: Node = null
+	var unlocked_tier: int = 1
 	func get_active_camp() -> Node: return camp_ref
 	func max_potion_slots() -> int: return 2
-	func potion_tier_unlocked(tier: int) -> bool: return tier <= 1
-	func gear_tier_unlocked(tier: int) -> bool: return tier <= 1
+	func potion_tier_unlocked(tier: int) -> bool: return tier <= unlocked_tier
+	func gear_tier_unlocked(tier: int) -> bool: return tier <= unlocked_tier
 	func goblin_shop_price_mult() -> float: return 1.0
+
+func _test_review_regressions() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var MapGen = load("res://scripts/map_generator.gd")
+	# Лук в двух слотах не должен считаться дважды.
+	var ar = G.new()
+	ar.goblin_type = G.GoblinType.ARCHER
+	ar._apply_type_base_stats()
+	ar._recalc_stats()
+	var base_range: float = float(ar.attack_range)
+	ar.gear_slots = {"right": {"id": "bow", "tier": 3}, "left": {"id": "bow", "tier": 3}}
+	ar._recalc_stats()
+	_assert(absf(ar._gear_dmg_mult() - 1.12) < 0.001, "review: bow T3 damage multiplier counted once (+12%)")
+	_assert(absf(ar._gear_range_bonus() - 30.0) < 0.01 and absf(ar.attack_range - base_range - 30.0) < 0.01, "review: bow T3 range bonus counted once (+30 px)")
+	ar.free()
+	# Коромысло: бонус складывается с базовым 1.0 (а не заменяет его).
+	var car = G.new()
+	car.goblin_type = G.GoblinType.CARRIER
+	car.gear_slots = {"right": {"id": "yoke", "tier": 1}}
+	car._recalc_stats()
+	_assert(absf(car._gear_bonus_sum("carry_drain") + 0.08) < 0.001, "review: yoke T1 gives -8% carry drain bonus")
+	_assert(absf(maxf(0.1, 1.0 + car._gear_bonus_sum("carry_drain")) - 0.92) < 0.001, "review: carry drain multiplier keeps base 1.0")
+	car.free()
+	# Апгрейд стака зелий: покупка более высокого тира оплачивает разницу за весь стак.
+	var sw = StubShopWorld.new()
+	sw.unlocked_tier = 2
+	var fc = StubCamp.new()
+	fc.shop_open = true
+	sw.camp_ref = fc
+	var g = G.new()
+	g.goblin_type = G.GoblinType.WARRIOR
+	g.world = sw
+	g.potion_slots.append({"kind": "rage", "tier": 1, "count": 3})
+	g.personal_gold = 25
+	var pick_low: Dictionary = g._shop_pick_potion(fc)
+	_assert(str(pick_low.get("kind", "")) == "potion" and int(pick_low.get("tier", 0)) == 1 and int(pick_low.get("cost", 0)) == 18, "review: insufficient gold keeps existing tier price")
+	g.personal_gold = 40
+	var pick_up: Dictionary = g._shop_pick_potion(fc)
+	_assert(int(pick_up.get("tier", 0)) == 2 and int(pick_up.get("cost", 0)) == 38, "review: potion stack upgrade charges difference for the whole stack + new one")
+	g.free(); fc.free(); sw.free()
+	# Кэш связности сбрасывается при повторной генерации карты.
+	var mp = MapGen.new()
+	mp.map_width = 24; mp.map_height = 18; mp.map_seed = 4242
+	mp.generate_data()
+	var _same = mp.same_component(mp.start_cell, mp.start_cell)
+	_assert(mp._walk_comp.size() == mp.map_height, "review: walk components built")
+	mp.map_seed = 5353
+	mp.generate_data()
+	_assert(mp._walk_comp.is_empty(), "review: walk components cache reset on regenerate")
+	mp.free()
 
 func _test_camp_shop() -> void:
 	var CampScript = load("res://scripts/camp.gd")

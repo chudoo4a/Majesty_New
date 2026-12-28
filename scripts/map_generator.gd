@@ -235,6 +235,7 @@ func generate_data() -> void:
 	route_world = PackedVector2Array()
 	reserved_sites.clear()
 	_ridge_anchors.clear()
+	_walk_comp = []
 	generation_report = {"seed": map_seed, "repairs": 0, "mode": "small" if _is_small_map() else "biome_regions"}
 	_init_grid()
 	_apply_borders()
