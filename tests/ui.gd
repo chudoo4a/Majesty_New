@@ -49,15 +49,26 @@ func _run() -> void:
 	hud.update_goblin_info()
 	check(hud._inspector_details.is_visible_in_tree() and not hud._inspector_help.visible, "missing selected unit")
 	check(hud._insp_loadout != null and hud._loadout_item_cells.size() == 3 and hud._loadout_potion_cells.size() == 3, "loadout card: 3 item slots + 3 potion slots")
+	check(hud._insp_scroll.visible and not hud._insp_items_scroll.visible, "inspector: overview tab visible by default")
+	check(hud._insp_tab_overview.position.y >= 188 and hud._insp_tab_items.position.y >= 188 and hud._insp_loadout.get_parent() == hud._insp_items_scroll, "loadout card placed in items tab, not over header")
+	hud._set_inspector_tab("items")
+	check(hud._insp_items_scroll.visible and not hud._insp_scroll.visible, "inspector: items tab switches content")
 	check(hud._loadout_item_cells[0].name.text == "пусто" and hud._loadout_effects_label.text == "Эффектов нет", "loadout card: empty state")
+	for cc in hud._loadout_item_cells:
+		check((cc.name as Label).get_theme_font_size("font_size") >= 10 and (cc.bonus as Label).get_theme_font_size("font_size") >= 10, "loadout card: readable font sizes")
 	world.selected_goblin.gear_slots["right"] = {"id": "sword", "tier": 2}
 	world.selected_goblin.potion_slots.append({"kind": "rage", "tier": 1, "count": 3})
 	hud.update_goblin_info()
-	check(hud._loadout_item_cells[0].name.text == "Меч II" and hud._loadout_item_cells[0].bonus.text == "+9% ближ.", "loadout card: item name and bonus")
-	check("×3" in hud._loadout_potion_cells[0].count.text and hud._loadout_potion_cells[0].icon.texture != null and hud._loadout_item_cells[0].icon.texture != null, "loadout card: potion stack count and icons")
+	check(hud._loadout_item_cells[0].name.text == "Стальной меч II" and hud._loadout_item_cells[0].bonus.text == "+9% урона в ближнем бою", "loadout card: item name and bonus")
+	check("×3" in hud._loadout_potion_cells[0].name.text and hud._loadout_potion_cells[0].count.text == "готово" and hud._loadout_potion_cells[0].icon.texture != null and hud._loadout_item_cells[0].icon.texture != null, "loadout card: potion stack count, status and icons")
 	check("занято 1/2" in hud._loadout_potions_header.text, "loadout card: occupied potion slots")
+	world.selected_goblin.potion_buffs["rage"] = {"t": 9.4, "value": 0.2, "tier": 1}
+	hud.update_goblin_info()
+	check(hud._loadout_potion_cells[0].count.text == "• 10 с" and "Ярость 10 с" in hud._loadout_effects_label.text, "loadout card: active potion timer and effects line")
+	world.selected_goblin.potion_buffs.clear()
 	world.selected_goblin.gear_slots.clear()
 	world.selected_goblin.potion_slots.clear()
+	hud._set_inspector_tab("overview")
 	hud.update_goblin_info()
 	world.selected_goblin = null
 	hud.update_goblin_info()

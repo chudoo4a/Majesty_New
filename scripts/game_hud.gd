@@ -161,6 +161,10 @@ var _upgrade_gold := -1
 var _upgrade_pressure := -1
 var _upgrades_patent_header: Label = null
 # Карточка снаряжения и зелий в инспекторе.
+var _insp_tab_overview: Button = null
+var _insp_tab_items: Button = null
+var _insp_items_scroll: ScrollContainer = null
+var _insp_active_tab: String = "overview"
 var _insp_loadout: Control = null
 var _loadout_item_cells: Array[Dictionary] = []
 var _loadout_potion_cells: Array[Dictionary] = []
@@ -548,34 +552,68 @@ func _layout_inspector_content(bg: Panel) -> void:
 		_insp_mot_bar.size = Vector2(bar_w, 7.0)
 	if _insp_sep != null:
 		_insp_sep.size = Vector2(maxf(40.0, w - 32.0), 1.0)
+	var content_y: float = 235.0
+	var content_h: float = maxf(60.0, h - 245.0)
+	if _insp_tab_overview != null:
+		_insp_tab_overview.position = Vector2(16.0, 188.0)
+		_insp_tab_overview.size = Vector2(72.0, 24.0)
+	if _insp_tab_items != null:
+		_insp_tab_items.position = Vector2(92.0, 188.0)
+		_insp_tab_items.size = Vector2(72.0, 24.0)
+	if _loadout_gold_label != null:
+		_loadout_gold_label.position = Vector2(maxf(166.0, w - 136.0), 188.0)
+		_loadout_gold_label.size = Vector2(120.0, 24.0)
+	if _loadout_effects_label != null:
+		_loadout_effects_label.position = Vector2(16.0, 215.0)
+		_loadout_effects_label.size = Vector2(maxf(60.0, w - 32.0), 17.0)
 	if _insp_scroll != null:
-		_insp_scroll.position = Vector2(14.0, 334.0)
-		_insp_scroll.size = Vector2(maxf(40.0, w - 28.0), maxf(40.0, h - 344.0))
+		_insp_scroll.position = Vector2(14.0, content_y)
+		_insp_scroll.size = Vector2(maxf(40.0, w - 28.0), content_h)
 		if goblin_info_label != null:
 			goblin_info_label.custom_minimum_size.x = maxf(40.0, _insp_scroll.size.x - 18.0)
+	if _insp_items_scroll != null:
+		_insp_items_scroll.position = Vector2(14.0, content_y)
+		_insp_items_scroll.size = Vector2(maxf(40.0, w - 28.0), content_h)
 	if _insp_loadout != null:
-		_insp_loadout.size = Vector2(maxf(40.0, w), 142.0)
-		var cell_w: float = maxf(40.0, (float(w) - 32.0 - 8.0) / 3.0)
+		var row_w: float = maxf(150.0, w - 64.0)
+		var load_w: float = maxf(170.0, w - 40.0)
+		_insp_loadout.position = Vector2.ZERO
+		_insp_loadout.custom_minimum_size = Vector2(load_w, 221.0)
+		_insp_loadout.size = Vector2(load_w, maxf(221.0, content_h - 8.0))
 		for i in range(_loadout_item_cells.size()):
 			var cell: Dictionary = _loadout_item_cells[i]
-			(cell["panel"] as Control).position = Vector2(16.0 + float(i) * (cell_w + 4.0), 14.0)
-			(cell["panel"] as Control).size = Vector2(cell_w, 44.0)
-			for k2: String in ["caption", "name", "bonus"]:
-				(cell[k2] as Label).position.x = 27.0
-				(cell[k2] as Label).size.x = maxf(20.0, cell_w - 30.0)
+			var pnl: Panel = cell["panel"]
+			pnl.position = Vector2(12.0, 15.0 + float(i) * 36.0)
+			pnl.size = Vector2(row_w, 34.0)
+			(cell["icon"] as TextureRect).position = Vector2(4.0, 4.0)
+			(cell["icon"] as TextureRect).size = Vector2(26.0, 26.0)
+			var nm: Label = cell["name"]
+			nm.position = Vector2(34.0, 2.0)
+			nm.size = Vector2(maxf(50.0, row_w - 54.0 - 40.0), 16.0)
+			nm.add_theme_font_size_override("font_size", 12 if row_w >= 190.0 else 11)
+			var cap: Label = cell["caption"]
+			cap.position = Vector2(row_w - 52.0, 2.0)
+			cap.size = Vector2(48.0, 16.0)
+			var bn: Label = cell["bonus"]
+			bn.position = Vector2(34.0, 18.0)
+			bn.size = Vector2(maxf(50.0, row_w - 38.0), 14.0)
+			bn.add_theme_font_size_override("font_size", 11 if row_w >= 190.0 else 10)
+		if _loadout_potions_header != null:
+			_loadout_potions_header.position = Vector2(12.0, 125.0)
+			_loadout_potions_header.size = Vector2(row_w, 13.0)
 		for i in range(_loadout_potion_cells.size()):
 			var pcell: Dictionary = _loadout_potion_cells[i]
-			(pcell["panel"] as Control).position = Vector2(16.0 + float(i) * (cell_w + 4.0), 74.0)
-			(pcell["panel"] as Control).size = Vector2(cell_w, 32.0)
-			for k3: String in ["name", "count"]:
-				(pcell[k3] as Label).position.x = 23.0
-				(pcell[k3] as Label).size.x = maxf(20.0, cell_w - 25.0)
-		if _loadout_potions_header != null:
-			_loadout_potions_header.size.x = maxf(80.0, float(w) - 100.0)
-		if _loadout_gold_label != null:
-			_loadout_gold_label.size.x = maxf(80.0, float(w) - 132.0)
-		if _loadout_effects_label != null:
-			_loadout_effects_label.size.x = maxf(40.0, float(w) - 32.0)
+			var prow: Panel = pcell["panel"]
+			prow.position = Vector2(12.0, 140.0 + float(i) * 27.0)
+			prow.size = Vector2(row_w, 25.0)
+			(pcell["icon"] as TextureRect).position = Vector2(4.0, 3.0)
+			(pcell["icon"] as TextureRect).size = Vector2(19.0, 19.0)
+			var pnm: Label = pcell["name"]
+			pnm.position = Vector2(27.0, 3.0)
+			pnm.size = Vector2(maxf(50.0, row_w - 27.0 - 88.0), 19.0)
+			var pst: Label = pcell["count"]
+			pst.position = Vector2(row_w - 86.0, 3.0)
+			pst.size = Vector2(82.0, 19.0)
 	if _insp_help_title != null:
 		_insp_help_title.position = Vector2(80.0, 41.0)
 		_insp_help_title.size = Vector2(maxf(40.0, w - 80.0 - 8.0), 25.0)
@@ -619,7 +657,7 @@ func _build_resize_grips() -> void:
 		"goals": Vector2(170, 110),
 		"route": Vector2(170, 50),
 		"map": Vector2(180, 110),
-		"inspector": Vector2(180, 200),
+		"inspector": Vector2(250, 340),
 		"events": Vector2(170, 80),
 	}
 	for id in panels.bodies:
@@ -1049,11 +1087,11 @@ func _build_goblin_panel() -> void:
 	_insp_sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(_insp_sep)
 
-	_build_inspector_loadout(bg)
+	_build_inspector_tabs(bg)
 
 	_insp_scroll = ScrollContainer.new()
-	_insp_scroll.position = Vector2(14, 334)
-	_insp_scroll.size = Vector2(274, 122)
+	_insp_scroll.position = Vector2(14, 235)
+	_insp_scroll.size = Vector2(274, 221)
 	_insp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_insp_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	bg.add_child(_insp_scroll)
@@ -1068,44 +1106,90 @@ func _build_goblin_panel() -> void:
 	goblin_info_label.add_theme_constant_override("line_spacing", 2)
 	_insp_scroll.add_child(goblin_info_label)
 
-func _build_inspector_loadout(bg: Control) -> void:
+func _build_inspector_tabs(bg: Control) -> void:
+	_insp_tab_overview = Button.new()
+	_insp_tab_overview.name = "InspTabOverview"
+	_insp_tab_overview.text = "Обзор"
+	_insp_tab_overview.position = Vector2(16, 188)
+	_insp_tab_overview.size = Vector2(72, 24)
+	_style_compact_button(_insp_tab_overview, 11)
+	_insp_tab_overview.focus_mode = Control.FOCUS_NONE
+	_insp_tab_overview.pressed.connect(_set_inspector_tab.bind("overview"))
+	bg.add_child(_insp_tab_overview)
+	_insp_tab_items = Button.new()
+	_insp_tab_items.name = "InspTabItems"
+	_insp_tab_items.text = "Вещи"
+	_insp_tab_items.position = Vector2(92, 188)
+	_insp_tab_items.size = Vector2(72, 24)
+	_style_compact_button(_insp_tab_items, 11)
+	_insp_tab_items.focus_mode = Control.FOCUS_NONE
+	_insp_tab_items.pressed.connect(_set_inspector_tab.bind("items"))
+	bg.add_child(_insp_tab_items)
+	_loadout_gold_label = _label(bg, "Личное золото: 0", 166, 188, 120, 24, 10, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	_loadout_effects_label = _label(bg, "Эффектов нет", 16, 215, 270, 17, 11, UI.MUTED)
+	_loadout_effects_label.tooltip_text = "Активные эффекты зелий выбранного гоблина"
+	_insp_items_scroll = ScrollContainer.new()
+	_insp_items_scroll.name = "InspectorItemsScroll"
+	_insp_items_scroll.position = Vector2(14, 235)
+	_insp_items_scroll.size = Vector2(274, 221)
+	_insp_items_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_insp_items_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_insp_items_scroll.visible = false
+	bg.add_child(_insp_items_scroll)
+	_build_inspector_loadout(_insp_items_scroll)
+	_set_inspector_tab("overview")
+
+
+func _set_inspector_tab(tab: String) -> void:
+	if tab != "items":
+		tab = "overview"
+	_insp_active_tab = tab
+	if _insp_scroll != null:
+		_insp_scroll.visible = tab == "overview"
+	if _insp_items_scroll != null:
+		_insp_items_scroll.visible = tab == "items"
+	if _insp_tab_overview != null:
+		_insp_tab_overview.add_theme_color_override("font_color", UI.GOLD if tab == "overview" else UI.MUTED)
+	if _insp_tab_items != null:
+		_insp_tab_items.add_theme_color_override("font_color", UI.GOLD if tab == "items" else UI.MUTED)
+
+
+func _build_inspector_loadout(parent: Control) -> void:
 	_insp_loadout = Control.new()
 	_insp_loadout.name = "InspectorLoadout"
 	_insp_loadout.position = Vector2.ZERO
-	_insp_loadout.size = Vector2(302, 142)
+	_insp_loadout.custom_minimum_size = Vector2(262, 221)
+	_insp_loadout.size = Vector2(262, 221)
 	_insp_loadout.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bg.add_child(_insp_loadout)
-	_label(_insp_loadout, "СНАРЯЖЕНИЕ", 16, 0, 120, 14, 10, UI.MUTED)
-	_loadout_gold_label = _label(_insp_loadout, "Личное золото: 0", 130, 0, 156, 14, 10, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	parent.add_child(_insp_loadout)
+	_label(_insp_loadout, "СНАРЯЖЕНИЕ", 12, 0, 160, 13, 10, UI.MUTED)
 	var slot_caps := ["Пр. рука", "Лев. рука", "Броня"]
 	for i in range(3):
-		var cell := Panel.new()
-		cell.name = "ItemSlot" + str(i)
-		cell.position = Vector2(16 + i * 90, 14)
-		cell.size = Vector2(86, 44)
-		cell.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
-		cell.mouse_filter = Control.MOUSE_FILTER_PASS
-		_insp_loadout.add_child(cell)
-		var icon := _icon_rect(cell, null, 3, 9, 22, 22)
-		var cap := _label(cell, slot_caps[i], 27, 1, 56, 11, 8, UI.MUTED)
-		var nm := _label(cell, "пусто", 27, 12, 56, 14, 9, UI.TEXT)
-		var bn := _label(cell, "—", 27, 25, 56, 13, 8, UI.MUTED)
-		_loadout_item_cells.append({"panel": cell, "icon": icon, "caption": cap, "name": nm, "bonus": bn})
-	_loadout_potions_header = _label(_insp_loadout, "ЗЕЛЬЯ · занято 0/2", 16, 61, 190, 12, 10, UI.MUTED)
+		var row := Panel.new()
+		row.name = "ItemRow" + str(i)
+		row.position = Vector2(12, 15 + i * 36)
+		row.size = Vector2(238, 34)
+		row.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
+		row.mouse_filter = Control.MOUSE_FILTER_PASS
+		_insp_loadout.add_child(row)
+		var icon := _icon_rect(row, null, 4, 4, 26, 26)
+		var nm := _label(row, "пусто", 34, 2, 144, 16, 12, UI.TEXT)
+		var cap := _label(row, slot_caps[i], 186, 2, 48, 16, 10, UI.MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+		var bn := _label(row, "—", 34, 18, 198, 14, 11, UI.MUTED)
+		_loadout_item_cells.append({"panel": row, "icon": icon, "caption": cap, "name": nm, "bonus": bn})
+	_loadout_potions_header = _label(_insp_loadout, "ЗЕЛЬЯ · занято 0/2", 12, 125, 238, 13, 10, UI.MUTED)
 	for i in range(3):
-		var pcell := Panel.new()
-		pcell.name = "PotionSlot" + str(i)
-		pcell.position = Vector2(16 + i * 90, 74)
-		pcell.size = Vector2(86, 32)
-		pcell.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
-		pcell.mouse_filter = Control.MOUSE_FILTER_PASS
-		_insp_loadout.add_child(pcell)
-		var picon := _icon_rect(pcell, null, 3, 6, 19, 19)
-		var pnm := _label(pcell, "Слот " + ["I", "II", "III"][i], 23, 1, 60, 13, 9, UI.MUTED)
-		var pcnt := _label(pcell, "пусто", 23, 14, 60, 13, 8, UI.MUTED)
-		_loadout_potion_cells.append({"panel": pcell, "icon": picon, "name": pnm, "count": pcnt})
-	_loadout_effects_label = _label(_insp_loadout, "Эффектов нет", 16, 110, 270, 26, 10, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
-	_loadout_effects_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var prow := Panel.new()
+		prow.name = "PotionRow" + str(i)
+		prow.position = Vector2(12, 140 + i * 27)
+		prow.size = Vector2(238, 25)
+		prow.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
+		prow.mouse_filter = Control.MOUSE_FILTER_PASS
+		_insp_loadout.add_child(prow)
+		var picon := _icon_rect(prow, null, 4, 3, 19, 19)
+		var pnm := _label(prow, "Слот " + ["I", "II", "III"][i] + " · пусто", 27, 3, 122, 19, 11, UI.MUTED)
+		var pstat := _label(prow, "—", 152, 3, 82, 19, 10, UI.MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+		_loadout_potion_cells.append({"panel": prow, "icon": picon, "name": pnm, "count": pstat})
 
 
 func _loadout_item_icon(id: String) -> Texture2D:
@@ -1125,6 +1209,7 @@ func _update_inspector_loadout(g: Variant) -> void:
 	if _loadout_gold_label != null:
 		_loadout_gold_label.text = "Личное золото: %d" % int(g.personal_gold) if "personal_gold" in g else "Личное золото: 0"
 	var gtype: int = int(g.goblin_type) if "goblin_type" in g else 0
+	var slot_caps := ["Пр. рука", "Лев. рука", "Броня"]
 	# Предметы: правая рука, левая рука, броня.
 	for i in range(_loadout_item_cells.size()):
 		var slot: String = ["right", "left", "armor"][i]
@@ -1132,32 +1217,36 @@ func _update_inspector_loadout(g: Variant) -> void:
 		var it: Dictionary = g.gear_item(slot) if g.has_method("gear_item") else {}
 		var nm: Label = cell["name"]
 		var bn: Label = cell["bonus"]
+		var cap: Label = cell["caption"]
 		var pnl: Panel = cell["panel"]
 		var ic: TextureRect = cell["icon"]
+		cap.text = slot_caps[i]
 		if it.is_empty():
 			ic.texture = null
 			nm.text = "пусто"
 			nm.add_theme_color_override("font_color", UI.MUTED)
 			bn.text = "—"
 			bn.add_theme_color_override("font_color", UI.MUTED)
-			pnl.tooltip_text = "Слот пуст."
+			pnl.tooltip_text = "%s: слот пуст. Гоблин купит подходящий предмет в кузне за личное золото." % slot_caps[i]
 			pnl.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
 		else:
 			var iid: String = str(it.get("id", ""))
 			var tier: int = int(it.get("tier", 1))
 			var ok: bool = CampShopScript.item_allowed(gtype, iid)
 			ic.texture = _loadout_item_icon(iid)
-			nm.text = CampShopScript.item_short_name(iid, tier)
+			nm.text = CampShopScript.item_name(iid, tier)
 			nm.add_theme_color_override("font_color", UI.TEXT if ok else UI.CORAL)
-			bn.text = (CampShopScript.item_bonus_short(iid, tier) if ok else "не класс")
+			bn.text = CampShopScript.item_bonus_text(iid, tier) if ok else "не подходит классу"
 			bn.add_theme_color_override("font_color", UI.MINT if ok else UI.CORAL)
-			var tip: String = "%s · %s" % [CampShopScript.item_name(iid, tier), str(CampShopScript.SLOT_NAMES_RU.get(slot, slot))]
+			var tip: String = "%s · %s" % [CampShopScript.item_name(iid, tier), slot_caps[i]]
 			if ok:
 				tip += " · " + CampShopScript.item_bonus_text(iid, tier) + ". Сохраняется после смерти и возрождения."
 				pnl.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.MINT, 6))
 			else:
 				tip += " · не подходит классу: бонус не действует. При покупке подходящего предмета продастся за 50%."
 				pnl.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.CORAL, 6))
+			if iid == "bow":
+				tip += " Лук занимает обе руки."
 			pnl.tooltip_text = tip
 	# Зелья: 2 слота (+1 с trade_charter), стаки до 10.
 	var max_slots: int = int(main.max_potion_slots()) if main != null and main.has_method("max_potion_slots") else 2
@@ -1173,14 +1262,14 @@ func _update_inspector_loadout(g: Variant) -> void:
 		var pcell: Dictionary = _loadout_potion_cells[i]
 		var pnl2: Panel = pcell["panel"]
 		var pnm2: Label = pcell["name"]
-		var pcnt2: Label = pcell["count"]
+		var pstat: Label = pcell["count"]
 		var pic: TextureRect = pcell["icon"]
 		if i >= max_slots:
 			pic.texture = null
-			pnm2.text = "Слот III"
+			pnm2.text = "Слот III · закрыт"
 			pnm2.add_theme_color_override("font_color", UI.MUTED)
-			pcnt2.text = "закрыт"
-			pcnt2.add_theme_color_override("font_color", UI.MUTED)
+			pstat.text = "закрыт"
+			pstat.add_theme_color_override("font_color", UI.MUTED)
 			pnl2.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
 			pnl2.tooltip_text = "Нужна «Торговая грамота» (250 золота из казны, давление P≥8): третий слот зелий и мгновенный доступ к лавке и кузне."
 			continue
@@ -1191,26 +1280,32 @@ func _update_inspector_loadout(g: Variant) -> void:
 			var cnt: int = int(st.get("count", 0))
 			var pd: Dictionary = CampShopScript.potion_def(kind)
 			pic.texture = _loadout_potion_icon(kind)
-			pnm2.text = CampShopScript.potion_short_name(kind)
+			pnm2.text = "%s %s · ×%d" % [CampShopScript.potion_short_name(kind), ["I", "II", "III"][ptier - 1], cnt]
 			pnm2.add_theme_color_override("font_color", UI.TEXT)
+			var active_t: float = 0.0
+			if "potion_buffs" in g and (g.potion_buffs as Dictionary).has(kind):
+				active_t = float((g.potion_buffs as Dictionary)[kind].get("t", 0.0))
 			var cds: Dictionary = g.potion_cds if "potion_cds" in g else {}
 			var cd: float = float(cds.get(kind, 0.0))
-			var c_txt: String = "%s · ×%d" % [["I", "II", "III"][ptier - 1], cnt]
-			if cd > 0.0:
-				c_txt += " · КД %d" % int(ceil(cd))
-			pcnt2.text = c_txt
-			pcnt2.add_theme_color_override("font_color", UI.GOLD if cnt >= 10 else UI.TEXT)
-			var active: bool = false
-			if "potion_buffs" in g and (g.potion_buffs as Dictionary).has(kind):
-				active = float((g.potion_buffs as Dictionary)[kind].get("t", 0.0)) > 0.0
-			pnl2.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.MINT if active else UI.EDGE, 6))
+			if active_t > 0.0:
+				pstat.text = "• %d с" % int(ceil(active_t))
+				pstat.add_theme_color_override("font_color", UI.MINT)
+				pnl2.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.MINT, 6))
+			elif cd > 0.0:
+				pstat.text = "КД %d с" % int(ceil(cd))
+				pstat.add_theme_color_override("font_color", UI.GOLD)
+				pnl2.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
+			else:
+				pstat.text = "готово"
+				pstat.add_theme_color_override("font_color", UI.MUTED)
+				pnl2.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
 			pnl2.tooltip_text = "%s %s, %d шт. %s. Личный КД %d с, общий КД зелий 8 с. Гоблин пьёт сам; при смерти зелья теряются." % [str(pd.get("name_ru", kind)), ["I", "II", "III"][ptier - 1], cnt, CampShopScript.potion_description(kind, ptier), int(CampShopScript.potion_cooldown(kind, ptier))]
 		else:
 			pic.texture = null
-			pnm2.text = "Слот " + ["I", "II", "III"][i]
+			pnm2.text = "Слот %s · пусто" % ["I", "II", "III"][i]
 			pnm2.add_theme_color_override("font_color", UI.MUTED)
-			pcnt2.text = "пусто"
-			pcnt2.add_theme_color_override("font_color", UI.MUTED)
+			pstat.text = "—"
+			pstat.add_theme_color_override("font_color", UI.MUTED)
 			pnl2.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
 			pnl2.tooltip_text = "Слот зелий пуст. Один слот — один вид зелья, стак до 10 шт."
 	if _loadout_effects_label != null:
@@ -1222,6 +1317,7 @@ func _update_inspector_loadout(g: Variant) -> void:
 					var pd2: Dictionary = CampShopScript.potion_def(kind2)
 					etxt.append("%s %d с" % [str(pd2.get("name_ru", kind2)), int(ceil(float(b.get("t", 0.0))))])
 		_loadout_effects_label.text = ("Эффекты: " + " · ".join(etxt)) if not etxt.is_empty() else "Эффектов нет"
+		_loadout_effects_label.tooltip_text = _loadout_effects_label.text
 		_loadout_effects_label.add_theme_color_override("font_color", UI.MINT if not etxt.is_empty() else UI.MUTED)
 
 
@@ -2238,6 +2334,7 @@ func update_goblin_info() -> void:
 	_insp_mot_value.text = "%d%%" % int(g.carry_motivation)
 	_insp_mot_bar.set_values(float(g.carry_motivation), 100.0)
 	_update_inspector_loadout(g)
+	_set_inspector_tab(_insp_active_tab)
 
 	var lines: Array[String] = []
 	lines.append(why if why != "" else "Ожидание")
