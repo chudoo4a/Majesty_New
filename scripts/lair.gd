@@ -1,6 +1,7 @@
 extends PoiMarker
 
 class_name Lair
+const LairRunMetrics = preload("res://scripts/run_metrics.gd")
 
 ## Живое логово: здоровье, пул привязанных монстров, периодические вылазки,
 ## тревожная защита и награда за разрушение.
@@ -455,7 +456,7 @@ func take_damage(amount: int, attacker: Node = null) -> void:
 
 
 func _draw() -> void:
-	if RunMetrics.data_only:
+	if LairRunMetrics.data_only:
 		return
 	super._draw()
 	if not alive:
