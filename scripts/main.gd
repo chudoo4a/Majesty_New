@@ -420,7 +420,14 @@ var sim_stats := {
 # Архитектурный модуль телеметрии: свойства ниже совместимы с прежними полями.
 const DECISION_LOG_MAX := 2000
 const WORLD_EVENT_LOG_MAX := 1000
+const RAID_THEFTS_MAX := 64
 var telemetry_log = TelemetryLogScript.new(DECISION_LOG_MAX, WORLD_EVENT_LOG_MAX)
+# Накопительные итоги набегов (не зависят от обрезки журнала событий).
+var total_village_raids: int = 0
+var total_village_raid_income: int = 0
+var total_village_raid_markers: int = 0
+var raid_thefts: Array = []
+var raid_thefts_truncated: bool = false
 var decision_log: Array:
 	get:
 		return telemetry_log.decisions
@@ -614,34 +621,42 @@ func _write_live_run(is_final: bool, reason: String) -> bool:
 	var dir_abs: String = _resolve_live_runs_dir()
 	var prefix: String = "" if is_final else "_partial_"
 	var path: String = "%s/%s%s.json" % [dir_abs, prefix, _live_session_id]
+	var tmp_path: String = path + ".tmp"
 	var payload: Dictionary = _build_live_payload(is_final, reason)
-	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	var f: FileAccess = FileAccess.open(tmp_path, FileAccess.WRITE)
 	if f == null:
-		push_warning("LIVE run save failed: %s" % path)
+		push_warning("LIVE run save failed: %s (dir %s)" % [tmp_path, dir_abs])
 		return false
 	f.store_string(JSON.stringify(payload))
 	f.close()
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+	var rename_err: int = DirAccess.rename_absolute(tmp_path, path)
+	if rename_err != OK:
+		push_warning("LIVE run rename failed: %s -> %s (err %d)" % [tmp_path, path, rename_err])
+		return false
 	if is_final:
 		var partial_path: String = "%s/_partial_%s.json" % [dir_abs, _live_session_id]
 		if FileAccess.file_exists(partial_path):
 			DirAccess.remove_absolute(partial_path)
-		print("[LIVE] saved manual run %s (%s, %.1fs, seed %d)" % [_live_session_id, reason, _live_elapsed, int(map.map_seed) if (map != null and is_instance_valid(map)) else int(start_seed)])
+		print("[LIVE] saved manual run %s (%s, %.1fs, seed %d) -> %s" % [_live_session_id, reason, _live_elapsed, int(map.map_seed) if (map != null and is_instance_valid(map)) else int(start_seed), path])
 		record_world_event("live_run_saved", {"session_id": _live_session_id, "reason": reason, "seconds": snappedf(_live_elapsed, 0.1), "file": path})
 	return true
 
 func _finalize_live_run(reason: String) -> void:
 	if run_source != "manual" or _live_finalized:
 		return
-	_live_finalized = true
-	_live_reason = reason
 	var keep: bool = _live_elapsed >= LIVE_MIN_SECONDS or reason in ["win", "loss"]
 	if keep:
-		_write_live_run(true, reason)
+		if not _write_live_run(true, reason):
+			return
 	else:
 		var dir_abs: String = _resolve_live_runs_dir()
 		var partial_path: String = "%s/_partial_%s.json" % [dir_abs, _live_session_id]
 		if FileAccess.file_exists(partial_path):
 			DirAccess.remove_absolute(partial_path)
+	_live_finalized = true
+	_live_reason = reason
 
 func _exit_tree() -> void:
 	if run_source == "manual":
@@ -1081,6 +1096,13 @@ func notify_village_loot(v: Node, goblin: Node, result: Dictionary) -> void:
 	if mission != null:
 		mission.result.looted_buildings += 1
 	inc_stat("village_building_looted")
+	var raid_treasury: int = int(result.get("treasury", 0))
+	total_village_raids += 1
+	total_village_raid_income += raid_treasury
+	if raid_thefts.size() < RAID_THEFTS_MAX:
+		raid_thefts.append([snappedf(_world_time, 0.1), int(v.village_id), str(result.get("kind", "")), raid_treasury, bool(result.get("looted", false))])
+	else:
+		raid_thefts_truncated = true
 	record_world_event("village_raid", {
 		"village_id": int(v.village_id), "name": v.display_name_ru, "by": str(result.get("goblin", "")),
 		"kind": str(result.get("kind", "")), "treasury": int(result.get("treasury", 0)),
@@ -1282,6 +1304,7 @@ func _place_village_raid_marker(v: Node) -> void:
 	economy.spend(cost)
 	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
 	record_noise(v.global_position, 350.0, "village_raid_marker")
+	total_village_raid_markers += 1
 	record_world_event("village_raid_marked", {"stim_id": s.name, "village_id": int(v.village_id), "name": v.display_name_ru, "cost": cost})
 	_poke_goblins()
 	_show_note("Гоблинам указано разграбить «%s» (-%dg)" % [v.display_name_ru, cost])
@@ -2044,6 +2067,11 @@ func _regenerate() -> void:
 	_refresh_revive_ui()
 	_init_stim_cooldowns()
 	telemetry_log.reset()
+	total_village_raids = 0
+	total_village_raid_income = 0
+	total_village_raid_markers = 0
+	raid_thefts.clear()
+	raid_thefts_truncated = false
 	for k in sim_stats.keys():
 		sim_stats[k] = 0
 	world_pressure_level = 0

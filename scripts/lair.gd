@@ -253,24 +253,25 @@ func bind_campaign(data: State.LairData) -> void:
 	if campaign != null:
 		training = campaign.training
 		for step in range(training):
-			reinforce()
+			reinforce(true)
 
 func apply_training() -> void:
+	# Платное обучение кампании: каждый уровень даёт +1 уровень охране (включая первый), в пределах лимита.
 	if campaign == null or not alive:
 		return
 	while training < campaign.training:
 		training += 1
-		reinforce()
+		reinforce(true)
 
-func reinforce() -> void:
+func reinforce(from_training: bool = false) -> void:
 	if reinforcement >= 3:
 		return
 	reinforcement += 1
 	max_hp = roundi(max_hp * 1.1)
 	hp = max_hp
-	# P0: укрепление поднимает ровно +1 уровень каждому живому монстру логова,
-	# но только со второго тика (reinforcement >= 2), чтобы не было «стены» на 120 с.
-	if reinforcement >= 2 and world != null and world.has_method("get_enemies"):
+	# Укрепление поднимает ровно +1 уровень каждому живому монстру логова:
+	# платное обучение кампании — с первого шага (from_training), мирное время — со второго (reinforcement >= 2).
+	if (from_training or reinforcement >= 2) and world != null and world.has_method("get_enemies"):
 		var p_lvl: int = int(world.world_pressure_level) if "world_pressure_level" in world else 0
 		var cap_eff: int = level_cap + mini(3, int(p_lvl / 5)) + mini(2, int(maxi(0, p_lvl - 15) / 15))
 		for e in world.get_enemies():

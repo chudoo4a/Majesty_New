@@ -161,15 +161,10 @@ func _play_map() -> Dictionary:
 	var built := 0
 	for v in m.local.villages.values():
 		built += v.buildings.size()
-	var income := 0
-	var markers := 0
-	var thefts := []
-	for event in main.world_event_log:
-		if event.event == "village_raid":
-			income += event.meta.treasury
-			thefts.append([snappedf(event.t,0.1),event.meta.village_id,event.meta.kind,event.meta.treasury,event.meta.looted])
-		if event.event == "village_raid_marked":
-			markers += 1
+	var income: int = int(main.total_village_raid_income)
+	var markers: int = int(main.total_village_raid_markers)
+	var thefts: Array = main.raid_thefts.duplicate(true)
+	var thefts_truncated: bool = bool(main.raid_thefts_truncated) or int(main.total_village_raids) > thefts.size()
 	return {"seed":seed_val,"mode":style,"living":living,"region":m.region.id,"map_seed":main.map.map_seed,
 		"start_signature":start_signature,"outcome":"won" if m.result.won else ("timeout" if main.is_sim_active() else "lost"),
 		"seconds":snappedf(main._world_time,0.1),"hp":main.king.hp,"min_hp":hp_min,
@@ -177,6 +172,6 @@ func _play_map() -> Dictionary:
 		"moving_s":moving,"idle_s":samples-moving,"deaths":main.sim_stats.goblin_died,
 		"alive":main.get_goblins().size(),"gold":main.gold,"anger":main.human_anger,
 		"loot":m.result.looted_buildings,"raids":m.result.raided_villages.size(),"markers":markers,
-		"village_gold":income,"thefts":thefts,"alarm_in":m.journey.alarm,"alarm_delta":m.result.anger(),"events_truncated":main.total_world_events_recorded > main.world_event_log.size(),
+		"village_gold":income,"thefts":thefts,"thefts_truncated":thefts_truncated,"events_truncated":main.total_world_events_recorded > main.world_event_log.size(),
 		"turn":state.turn if state != null else 0,"built":built,"stocks":stocks,"trace":trace,
 		"targets":_bot_counters.bot_target_changes,"food":_bot_counters.bot_food,"hires":_bot_counters.bot_hire}

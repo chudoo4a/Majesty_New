@@ -367,6 +367,7 @@ func _init() -> void:
 	_test_revive_and_leaders()
 	_test_camp_shop()
 	_test_review_regressions()
+	_test_stage1_telemetry_fixes()
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
@@ -5016,6 +5017,14 @@ func _test_p0_p1_world_sync() -> void:
 	_assert(e3.level == 1, "P0 lair reinforce: first tick only HP")
 	lair.reinforce()
 	_assert(e3.level >= 2, "P0 lair reinforce: second tick gives guards a level")
+	# Обучение кампании (from_training=true): +1 уровень охране уже с первой ступени — как новым охранникам.
+	e3.level = 1
+	e3.exp_points = 0
+	e3.exp_to_next = 5
+	e3.level_cap = 5
+	lair.reinforcement = 0
+	lair.reinforce(true)
+	_assert(e3.level == 2, "stage2: paid training step gives +1 guard level on first step")
 	m.free(); e3.free(); lair.free()
 
 
@@ -5751,6 +5760,7 @@ func _test_start_cache() -> void:
 	if started == OK:
 		writer.wait_to_finish()
 	_assert(started == OK and Cache.read_world(path, key, run.nodes) != null, "concurrent cache writers publish complete data")
+	_assert("res://scripts/world/world_save.gd" in Cache.SOURCES, "cache key covers world validator")
 	run.nodes[1].map_seed += 1
 	_assert(Cache.read_world(path, Cache.key_for(run), run.nodes) == null, "cache rejects changed map")
 	var file := FileAccess.open(path, FileAccess.READ_WRITE)
@@ -5819,6 +5829,10 @@ class StubCamp extends Node:
 	var forge_p: Vector2 = Vector2(-10, 0)
 	func shop_world_pos() -> Vector2: return shop_p
 	func forge_world_pos() -> Vector2: return forge_p
+
+class StubLootVillage extends Node2D:
+	var village_id: int = 7
+	var display_name_ru: String = "Тестовая деревня"
 
 class StubShopWorld extends StubWorld:
 	var camp_ref: Node = null
@@ -5931,8 +5945,10 @@ func _test_camp_shop() -> void:
 	var base_hp: int = g.max_hp
 	var pick = g._shop_pick_potion(fake_camp)
 	_assert(not pick.is_empty() and str(pick.get("kind", "")) == "potion" and int(pick.get("tier", 0)) == 1, "shop: goblin picks tier-1 potion with personal gold")
+	var gold_before_potion: int = g.personal_gold
 	_assert(g._shop_complete_purchase("shop") == true and g.potion_slots.size() == 1 and int(g.potion_slots[0].get("count", 0)) == 1 and g.personal_gold < 300, "shop: potion bought into a stack slot")
 	_assert(int(sw3.stats.get("potion_bought", 0)) == 1, "shop: potion_bought counter")
+	_assert(int(sw3.stats.get("personal_gold_spent_shop", 0)) == gold_before_potion - g.personal_gold, "shop: potion spend counter equals gold spent once")
 	# Повторная покупка того же вида увеличивает стак в том же слоте, а не занимает новый.
 	var kind0: String = str(g.potion_slots[0].get("kind", ""))
 	_assert(g._shop_complete_purchase("shop") == true and g.potion_slots.size() == 1 and str(g.potion_slots[0].get("kind", "")) == kind0 and int(g.potion_slots[0].get("count", 0)) == 2, "shop: same potion stacks in one slot")
@@ -5954,7 +5970,10 @@ func _test_camp_shop() -> void:
 	# Снаряжение: классовый предмет → слот правой руки; броня → слот брони.
 	g.personal_gold = 300
 	_assert(not g._shop_pick_gear(fake_camp).is_empty(), "shop: gear candidate available with gold")
+	var gold_before_gear: int = g.personal_gold
 	_assert(g._shop_complete_purchase("forge") == true and str(g.gear_item("right").get("id", "")) == "sword" and int(g.gear_item("right").get("tier", 0)) == 1 and g.personal_gold < 300, "shop: sword T1 bought into right hand")
+	_assert(int(sw3.stats.get("gear_bought", 0)) == 1 and int(sw3.stats.get("gear_upgraded", 0)) == 0, "shop: gear_bought counter increments once")
+	_assert(int(sw3.stats.get("personal_gold_spent_forge", 0)) == gold_before_gear - g.personal_gold, "shop: forge spend counter equals gold spent once")
 	_assert(g.attack_damage > base_dmg, "shop: warrior sword T1 raises attack damage")
 	_assert(int(g.gear_item("left").get("tier", 0)) == 0 and str(g.gear_item("armor").get("id", "")) == "", "shop: only right hand filled after first gear purchase")
 	g.personal_gold = 300
@@ -6001,6 +6020,41 @@ func _test_camp_shop() -> void:
 	sw3.free()
 	sw.free()
 	sw2.free()
+
+
+func _test_stage1_telemetry_fixes() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var MainScript = load("res://scripts/main.gd")
+	# 1) Событийные записи не должны подменять последнее выбранное действие (_last_choice_action).
+	var g = G.new()
+	var sw = StubWorld.new()
+	g.world = sw
+	g._last_choice_action = "explore"
+	g._record_decision("attack_hit", "combat_event", 0.0, null, {})
+	g._record_decision("pickup_gold", "gold_event", 0.0, null, {})
+	_assert(g._last_choice_action == "explore", "stage1: event decisions keep last chosen action")
+	_assert(not sw.recorded_decisions.is_empty() and str(sw.recorded_decisions[0].get("prev_action", "")) == "explore", "stage1: event decision prev_action is the chosen action")
+	g._record_decision("eat_food", "utility", 1.0, null, {})
+	_assert(g._last_choice_action == "explore", "stage1: _record_decision does not mutate _last_choice_action")
+	_assert(str(g._last_logged_action) == "eat_food", "stage1: _last_logged_action tracks last recorded decision")
+	g.free(); sw.free()
+	# 2) Агрегаты набегов переживают обрезку журнала событий и сбрасываются при новом запуске.
+	var main = MainScript.new()
+	main.headless_data_only = true
+	var v = StubLootVillage.new()
+	for i in range(70):
+		main.notify_village_loot(v, null, {"treasury": 2 + (i % 3), "kind": "house", "looted": false})
+		main.record_world_event("filler", {"i": i})
+	_assert(main.total_village_raids == 70, "stage1: total raids accumulates")
+	_assert(main.total_village_raid_income == 209, "stage1: raid income accumulates")
+	_assert(main.raid_thefts.size() == main.RAID_THEFTS_MAX and main.raid_thefts_truncated, "stage1: theft list capped separately")
+	main.telemetry_log.reset()
+	_assert(main.world_event_log.is_empty() and main.total_village_raids == 70 and main.total_village_raid_income == 209, "stage1: aggregates survive journal truncation")
+	main.total_village_raids = 0
+	main.total_village_raid_income = 0
+	main.raid_thefts.clear()
+	main.raid_thefts_truncated = false
+	v.free(); main.free()
 
 func _test_region_majority() -> void:
 	var map = load("res://scripts/map_generator.gd").new()

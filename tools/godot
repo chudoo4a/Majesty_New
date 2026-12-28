@@ -34,9 +34,10 @@ case "${1-play}" in
             set -- "$@" --refresh-world
         fi
         release=.godot/sim-release
-        if [ "$command" != player ] && [ -x "$release/engine" ]; then
+        if [ "$command" != player ] && [ -x "$release/engine" ] && [ -f "$release/project.godot" ] && [ -f "$release/source.godot" ]; then
             if cmp -s project.godot "$release/source.godot"; then
-                exec "$release/engine" --headless --fixed-fps 60 -- "$@"
+                # Шаблон запускает tests/campaign_release.tscn из своего project.godot.
+                exec "$release/engine" --headless --fixed-fps 60 --path "$PWD/$release" -- "$@"
             fi
             echo "Настройки проекта изменились. Использую редактор. Обновите шаблон через tools/install-sim-release." >&2
         fi

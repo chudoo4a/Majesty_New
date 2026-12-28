@@ -6,7 +6,8 @@ const LIMIT := 1024 * 1024
 const SOURCES := [
 	"res://scripts/map_generator.gd", "res://scripts/map_profile.gd",
 	"res://scripts/world/world_generator.gd", "res://scripts/world/village_layout.gd",
-	"res://scripts/world/world_state.gd", "res://scripts/world/balance.gd",
+	"res://scripts/world/world_state.gd", "res://scripts/world/world_save.gd",
+	"res://scripts/world/balance.gd",
 	"res://data/balance/world_balance.tres", "res://scripts/campaign_definition.gd",
 	"res://scripts/journey.gd",
 ]

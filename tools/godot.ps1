@@ -6,6 +6,7 @@ $command = if ($args.Count) { $args[0] } else { 'play' }
 $fixed = @('--headless', '--fixed-fps', '60')
 $release = Join-Path $root '.godot/sim-release-win64'
 $engine = $null
+$projectPath = $root
 
 function Show-Usage {
     [Console]::Error.WriteLine('godot.ps1 play|version|check|test|journey|maps|ui|living|series|sim')
@@ -38,6 +39,7 @@ if ($command -cin 'player', 'player-fast', 'player-cold') {
             if ((Get-FileHash -LiteralPath "$root/project.godot").Hash -eq
                 (Get-FileHash -LiteralPath "$release/source.godot").Hash) {
                 $engine = $console
+                $projectPath = $release
             } else {
                 Write-Warning 'Project settings changed. Using editor. Run tools/install-sim-release.ps1 again.'
             }
@@ -73,7 +75,7 @@ if (!$engine) {
     if (!$engine -or !(Test-Path -LiteralPath $engine -PathType Leaf)) {
         throw 'Godot 4 not found. Set GODOT_BIN to the full path of the Godot console executable.'
     }
-    $options = @('--path', $root) + $options
 }
+$options = @('--path', $projectPath) + $options
 & $engine @options
 exit $LASTEXITCODE

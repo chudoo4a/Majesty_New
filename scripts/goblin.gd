@@ -402,6 +402,7 @@ var _roam_cd: float = 0.0
 var _far_zone_flag: bool = false
 var _showoff_cd: float = 0.0
 var _last_logged_action: String = ""
+var _last_choice_action: String = ""
 var policy_action: String = ""
 var policy_path: String = ""
 var policy_attack_plan_cache: Dictionary = {}
@@ -2304,7 +2305,7 @@ func _decide() -> void:
 		if _escort_commit_cd <= 0.0:
 			_escort_commit_cd = ESCORT_COMMIT_TIME
 		_record_action_history("escort")
-		if _last_logged_action != "escort":
+		if _last_choice_action != "escort":
 			var escort_extra: Dictionary = {"carry_need": _carry_need_factor()}
 			if policy_pref == "escort":
 				escort_extra["policy_action"] = policy_pref
@@ -2315,6 +2316,7 @@ func _decide() -> void:
 				escort_extra["policy_alternatives"] = policy_result.get("alternatives", [])
 				escort_extra["policy_trace"] = policy_trace
 			_record_decision("escort", "king_moving", 0.5, king, escort_extra)
+			_last_choice_action = "escort"
 		if state != State.GUARDING or path.is_empty():
 			_start_escort_king()
 		return
@@ -2539,17 +2541,23 @@ func _decide() -> void:
 		if _roam_timer > 0.0:
 			best_action = "wander"
 
-	# Decision log (throttled by change)
+	# Совместимость геймплея: таймер барабанного зова исторически сбрасывался при любом
+	# расхождении best_action с последней записанной записью (включая события). Сохраняем это
+	# поведение до отдельного балансового батча, чтобы фикс телеметрии не менял бой.
 	if best_action != _last_logged_action:
-		var prev := _last_logged_action
+		if best_action == "follow_warrior":
+			_drum_call_timer = 20.0
+		_last_logged_action = best_action
+
+	# Decision log (throttled by change of the chosen action; событийные записи _last_choice_action не меняют)
+	if best_action != _last_choice_action:
+		var prev := _last_choice_action
 		if best_action == "follow_pack":
 			_stat("pack_formed")
 		elif best_action == "seek_ally":
 			_stat("archer_joined_ally")
 		elif best_action == "follow_warrior":
 			_stat("drum_followed_warrior")
-			_drum_call_timer = 20.0
-		_last_logged_action = best_action
 		var reason := "utility"
 		if best_action == "carry": reason = "carry_target"
 		elif best_action == "attack": reason = "attack_plan"
@@ -2617,6 +2625,7 @@ func _decide() -> void:
 			extra["lair_hp"] = int(_attack_target.hp) if ("hp" in _attack_target) else -1
 		var dec_target: Variant = _attack_target if (best_action == "attack" or best_action == "attack_lair") else _gather_target
 		_record_decision(best_action, reason, best_score, dec_target, extra, alts)
+		_last_choice_action = best_action
 
 	_record_action_history(best_action)
 	match best_action:
@@ -3530,8 +3539,6 @@ func _shop_complete_purchase(trip_kind: String) -> bool:
 		_stat("potion_bought")
 		_stat("personal_gold_spent_shop", cost)
 		if world != null:
-			if world.has_method("inc_stat"):
-				world.inc_stat("personal_gold_spent_shop", cost)
 			if world.has_method("record_world_event"):
 				world.record_world_event("shop_purchase", {"goblin": goblin_name, "item": pid, "tier": ptier, "cost": cost, "count": after_count, "personal_gold_after": personal_gold, "camp_id": int(camp.camp_id)})
 		_record_decision("buy_potion", "camp_shop", float(cost), camp, {"item": pid, "tier": ptier, "count": after_count, "personal_gold_after": personal_gold})
@@ -3576,10 +3583,8 @@ func _shop_complete_purchase(trip_kind: String) -> bool:
 	if gid == "armor":
 		hp = min(max_hp, hp + maxi(0, max_hp - old_max))
 	_stat("gear_upgraded" if prev_tier > 0 else "gear_bought")
+	_stat("personal_gold_spent_forge", maxi(0, g_cost - refund))
 	if world != null:
-		if world.has_method("inc_stat"):
-			world.inc_stat("gear_upgraded" if prev_tier > 0 else "gear_bought")
-			world.inc_stat("personal_gold_spent_forge", maxi(0, g_cost - refund))
 		if world.has_method("record_world_event"):
 			world.record_world_event("gear_equipped", {"goblin": goblin_name, "item": gid, "slot": str(ggear_slot_for_event(gid)), "tier": g_tier, "cost": g_cost, "refund": refund, "personal_gold_after": personal_gold, "camp_id": int(camp.camp_id)})
 	_record_decision("buy_gear", "camp_shop", float(g_cost), camp, {"item": gid, "tier": g_tier, "slot": gslots[0] if not gslots.is_empty() else "", "personal_gold_after": personal_gold})
@@ -3692,7 +3697,7 @@ func _record_decision(action: String, reason: String, score: float, target: Vari
 		"unit_id": str(get_instance_id()),
 		"team": "goblin",
 		"action": action,
-		"prev_action": _last_logged_action,
+		"prev_action": _last_choice_action,
 		"target": target_name,
 		"reason": reason,
 		"score": score,
@@ -4637,6 +4642,7 @@ func _exit_flag_hold(revisit_cd: float = FLAG_REVISIT_CD) -> void:
 		state = State.WANDER
 		_pick_wander_target()
 	_last_logged_action = ""
+	_last_choice_action = ""
 
 func _abort_collect_flag(flag_node: Node2D, reason: String, flee_now: bool) -> void:
 	_flag_hold_timer = 0.0
@@ -4651,12 +4657,14 @@ func _abort_collect_flag(flag_node: Node2D, reason: String, flee_now: bool) -> v
 	_stat("collect_flag_abort")
 	_record_decision("collect_flag", reason, 0.0, flag_node, {"abort": true, "chain": "collect_flag"})
 	_last_logged_action = "collect_flag"
+	_last_choice_action = "collect_flag"
 	if flee_now:
 		_start_flee()
 	else:
 		state = State.WANDER
 		_pick_wander_target(true)
 		_last_logged_action = ""
+		_last_choice_action = ""
 
 func _recalc_path() -> bool:
 	if map == null:
