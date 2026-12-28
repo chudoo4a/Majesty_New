@@ -1,6 +1,6 @@
 # Лесной вор-слизень — `enemy_bone_slime`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Тёмный лес](../Bestiary-dark_forest.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Тёмный лес](Bestiary-dark_forest.md) · [Ростер](MonsterRoster.md)
 
 **Tier 3** · роль: **контроллер** · статус: **готов (не внедрён)** · ассет: **принят** · в игре: **да**
 
@@ -101,7 +101,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#dark_forest_t3_3)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#dark_forest_t3_3)
 Заголовок: 3. Лесной вор-слизень — T3, Тёмный лес
 
 > Роль: клейкий контроль · Боевая модель: замедляет слизью, ворует темп боя
@@ -115,7 +115,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#dark_forest_t3_3](../MonsterRosterPrompts.md#dark_forest_t3_3)
+См. также: [MonsterRosterPrompts.md#dark_forest_t3_3](MonsterRosterPrompts.md#dark_forest_t3_3)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_bone_slime.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_bone_slime.json)

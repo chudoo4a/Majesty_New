@@ -1,6 +1,6 @@
 # Пугало-блуждун — `enemy_wandering_scarecrow`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Луга](../Bestiary-meadow.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Луга](Bestiary-meadow.md) · [Ростер](MonsterRoster.md)
 
 **Tier 2** · роль: **засадник** · статус: **готов (не внедрён)** · ассет: **доработать** · в игре: **да**
 
@@ -103,7 +103,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#meadow_t2_3)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#meadow_t2_3)
 Заголовок: 3. Пугало-блуждун — T2, Луга
 
 > Роль: обманная угроза · Боевая модель: стоит неподвижно, пугает рывком, слаб в бою
@@ -117,7 +117,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#meadow_t2_3](../MonsterRosterPrompts.md#meadow_t2_3)
+См. также: [MonsterRosterPrompts.md#meadow_t2_3](MonsterRosterPrompts.md#meadow_t2_3)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_wandering_scarecrow.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_wandering_scarecrow.json)

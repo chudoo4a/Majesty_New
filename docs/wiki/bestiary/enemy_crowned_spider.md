@@ -1,6 +1,6 @@
 # Король пауков — `enemy_crowned_spider`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Тёмный лес](../Bestiary-dark_forest.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Тёмный лес](Bestiary-dark_forest.md) · [Ростер](MonsterRoster.md)
 
 **Tier 9** · роль: **босс** · статус: **готов (не внедрён)** · ассет: **доработать** · в игре: **да**
 
@@ -104,7 +104,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#dark_forest_t9_2)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#dark_forest_t9_2)
 Заголовок: 2. Король пауков — T9, Тёмный лес
 
 > Роль: босс-засадник · Боевая модель: массовая паутина, прыжки, яд
@@ -118,7 +118,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#dark_forest_t9_2](../MonsterRosterPrompts.md#dark_forest_t9_2)
+См. также: [MonsterRosterPrompts.md#dark_forest_t9_2](MonsterRosterPrompts.md#dark_forest_t9_2)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_crowned_spider.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_crowned_spider.json)

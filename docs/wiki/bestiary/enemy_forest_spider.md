@@ -1,6 +1,6 @@
 # Лесной паук — `enemy_forest_spider`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Тёмный лес](../Bestiary-dark_forest.md), [Топь](../Bestiary-bog.md), [Каменистый кряж](../Bestiary-rocky_ridge.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Тёмный лес](Bestiary-dark_forest.md), [Топь](Bestiary-bog.md), [Каменистый кряж](Bestiary-rocky_ridge.md) · [Ростер](MonsterRoster.md)
 
 **Tier 3** · роль: **застрельщик** · статус: **якорь (в игре)** · ассет: **существующий** · в игре: **да**
 
@@ -119,4 +119,4 @@
 </details>
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_forest_spider.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_forest_spider.json)

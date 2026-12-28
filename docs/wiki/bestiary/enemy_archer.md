@@ -1,6 +1,6 @@
 # Разбойник-лучник — `enemy_archer`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: любой биом · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: любой биом · [Ростер](MonsterRoster.md)
 
 **Tier 4** · роль: **дальний бой** · статус: **якорь (в игре)** · ассет: **существующий** · в игре: **да**
 
@@ -119,4 +119,4 @@
 </details>
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_archer.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_archer.json)

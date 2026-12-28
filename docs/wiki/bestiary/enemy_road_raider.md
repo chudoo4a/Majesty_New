@@ -1,6 +1,6 @@
 # Дорожный разбойник — `enemy_road_raider`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Старая дорога](../Bestiary-old_road.md), [Каменистый кряж](../Bestiary-rocky_ridge.md), [Луга](../Bestiary-meadow.md), [Тёмный лес](../Bestiary-dark_forest.md), [Топь](../Bestiary-bog.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Старая дорога](Bestiary-old_road.md), [Каменистый кряж](Bestiary-rocky_ridge.md), [Луга](Bestiary-meadow.md), [Тёмный лес](Bestiary-dark_forest.md), [Топь](Bestiary-bog.md) · [Ростер](MonsterRoster.md)
 
 **Tier 5** · роль: **дальний застрельщик** · статус: **якорь (в игре)** · ассет: **существующий** · в игре: **да**
 
@@ -120,4 +120,4 @@
 </details>
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_road_raider.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_road_raider.json)

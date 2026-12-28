@@ -1,6 +1,6 @@
 # Илистый элементаль — `enemy_mud_elemental`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Топь](../Bestiary-bog.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Топь](Bestiary-bog.md) · [Ростер](MonsterRoster.md)
 
 **Tier 5** · роль: **контроллер-танк** · статус: **готов (не внедрён)** · ассет: **доработать** · в игре: **да**
 
@@ -102,7 +102,7 @@ v1 — только логово/охрана POI (resident/defender/guard), н�
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#bog_t5_2)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#bog_t5_2)
 Заголовок: 2. Илистый элементаль — T5, Топь
 
 > Роль: контроль местности · Боевая модель: создаёт топкие зоны, бьёт волной грязи
@@ -116,7 +116,7 @@ v1 — только логово/охрана POI (resident/defender/guard), н�
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#bog_t5_2](../MonsterRosterPrompts.md#bog_t5_2)
+См. также: [MonsterRosterPrompts.md#bog_t5_2](MonsterRosterPrompts.md#bog_t5_2)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_mud_elemental.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_mud_elemental.json)

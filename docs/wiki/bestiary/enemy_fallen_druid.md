@@ -1,6 +1,6 @@
 # Друид-отступник — `enemy_fallen_druid`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Тёмный лес](../Bestiary-dark_forest.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Тёмный лес](Bestiary-dark_forest.md) · [Ростер](MonsterRoster.md)
 
 **Tier 7** · роль: **элитный босс** · статус: **готов (не внедрён)** · ассет: **доработать** · в игре: **да**
 
@@ -103,7 +103,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#dark_forest_t7_3)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#dark_forest_t7_3)
 Заголовок: 3. Друид-отступник — T7, Тёмный лес
 
 > Роль: маг/призыватель · Боевая модель: шипы лоз, лечит зверей
@@ -117,7 +117,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#dark_forest_t7_3](../MonsterRosterPrompts.md#dark_forest_t7_3)
+См. также: [MonsterRosterPrompts.md#dark_forest_t7_3](MonsterRosterPrompts.md#dark_forest_t7_3)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_fallen_druid.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_fallen_druid.json)

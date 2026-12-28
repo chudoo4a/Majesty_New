@@ -1,6 +1,6 @@
 # Заросший тролль — `enemy_moss_troll`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Луга](../Bestiary-meadow.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Луга](Bestiary-meadow.md) · [Ростер](MonsterRoster.md)
 
 **Tier 6** · роль: **регенерирующий танк** · статус: **готов (не внедрён)** · ассет: **принят** · в игре: **да**
 
@@ -103,7 +103,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#meadow_t6_3)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#meadow_t6_3)
 Заголовок: 3. Заросший тролль — T6, Луга
 
 > Роль: регенерирующий танк · Боевая модель: медленный, бьёт тяжело, медленно восстанавливается вне огня
@@ -117,7 +117,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#meadow_t6_3](../MonsterRosterPrompts.md#meadow_t6_3)
+См. также: [MonsterRosterPrompts.md#meadow_t6_3](MonsterRosterPrompts.md#meadow_t6_3)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_moss_troll.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_moss_troll.json)

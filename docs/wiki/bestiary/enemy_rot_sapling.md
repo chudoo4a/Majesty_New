@@ -1,6 +1,6 @@
 # Гнилой энтинг — `enemy_rot_sapling`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Тёмный лес](../Bestiary-dark_forest.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Тёмный лес](Bestiary-dark_forest.md) · [Ростер](MonsterRoster.md)
 
 **Tier 6** · роль: **контроллер** · статус: **готов (не внедрён)** · ассет: **принят** · в игре: **да**
 
@@ -102,7 +102,7 @@ v1 — логово rot_grove (resident/defender), не в волны; приз�
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#dark_forest_t6_2)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#dark_forest_t6_2)
 Заголовок: 2. Гнилой энтинг — T6, Тёмный лес
 
 > Роль: контроллер зоны · Боевая модель: корни, замедление, призыв грибков
@@ -116,7 +116,7 @@ v1 — логово rot_grove (resident/defender), не в волны; приз�
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#dark_forest_t6_2](../MonsterRosterPrompts.md#dark_forest_t6_2)
+См. также: [MonsterRosterPrompts.md#dark_forest_t6_2](MonsterRosterPrompts.md#dark_forest_t6_2)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_rot_sapling.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_rot_sapling.json)

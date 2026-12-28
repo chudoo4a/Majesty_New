@@ -1,6 +1,6 @@
 # Падший рыцарь-труп — `enemy_fallen_knight`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Луга](../Bestiary-meadow.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Луга](Bestiary-meadow.md) · [Ростер](MonsterRoster.md)
 
 **Tier 7** · роль: **элитный босс** · статус: **готов (не внедрён)** · ассет: **принят** · в игре: **да**
 
@@ -102,7 +102,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#meadow_t7_3)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#meadow_t7_3)
 Заголовок: 3. Падший рыцарь-труп — T7, Луга
 
 > Роль: тяжёлый пехотинец · Боевая модель: щит+меч, высокий армор, медленный разворот
@@ -116,7 +116,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#meadow_t7_3](../MonsterRosterPrompts.md#meadow_t7_3)
+См. также: [MonsterRosterPrompts.md#meadow_t7_3](MonsterRosterPrompts.md#meadow_t7_3)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_fallen_knight.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_fallen_knight.json)

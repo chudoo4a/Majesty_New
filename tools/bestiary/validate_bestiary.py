@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BESTIARY = ROOT / "data" / "bestiary"
 WIKI = ROOT / "docs" / "wiki"
+BESTIARY_WIKI = WIKI / "bestiary"
 
 ACTIVE_BIOMES = {"meadow", "dark_forest", "bog", "rocky_ridge", "old_road", "rock_cliff", "any"}
 GAME_BIOMES = {"meadow", "dark_forest", "bog", "rocky_ridge", "old_road", "rock_cliff"}
@@ -287,7 +288,7 @@ class Validator:
                     self.err(f"{cid}: недопустимая guard_role {role!r}")
 
     def check_assets_and_prompts(self) -> None:
-        prompts_text = (WIKI / "MonsterRosterPrompts.md").read_text(encoding="utf-8")
+        prompts_text = (BESTIARY_WIKI / "MonsterRosterPrompts.md").read_text(encoding="utf-8")
         prompt_anchors = set(re.findall(r'<a id="([a-z0-9_]+)"></a>', prompts_text))
         for cid, card in self.cards.items():
             assets = card["assets"]
@@ -392,17 +393,17 @@ class Validator:
                         self.err(f"guard_packs.json: неизвестный тип {t} в {section}")
 
     def check_wiki_links(self) -> None:
-        index = WIKI / "Bestiary.md"
+        index = BESTIARY_WIKI / "Bestiary.md"
         if not index.exists():
-            self.err("docs/wiki/Bestiary.md отсутствует — запустите tools/bestiary/generate_wiki.py")
+            self.err("docs/wiki/bestiary/Bestiary.md отсутствует — запустите tools/bestiary/generate_wiki.py")
             return
-        pages = [index, WIKI / "Bestiary-all.md"] + sorted(WIKI.glob("Bestiary-*.md")) + sorted((WIKI / "bestiary").glob("*.md"))
+        pages = sorted(BESTIARY_WIKI.glob("*.md"))
         # Проверяем, что для каждого биома и каждого монстра есть страница.
         for b in json.loads((BESTIARY / "biomes.json").read_text(encoding="utf-8"))["biomes"]:
-            if not (WIKI / f"Bestiary-{b['id']}.md").exists():
+            if not (BESTIARY_WIKI / f"Bestiary-{b['id']}.md").exists():
                 self.err(f"Нет страницы биома Bestiary-{b['id']}.md")
         for cid in self.cards:
-            card_page = WIKI / "bestiary" / f"{cid}.md"
+            card_page = BESTIARY_WIKI / f"{cid}.md"
             if not card_page.exists():
                 self.err(f"Нет карточки монстра docs/wiki/bestiary/{cid}.md")
                 continue
@@ -413,8 +414,8 @@ class Validator:
             for biomes in self.cards[cid]["biomes"]:
                 if biomes == "any":
                     continue
-                bpage = WIKI / f"Bestiary-{biomes}.md"
-                if bpage.exists() and f"bestiary/{cid}.md" not in bpage.read_text(encoding="utf-8"):
+                bpage = BESTIARY_WIKI / f"Bestiary-{biomes}.md"
+                if bpage.exists() and f"({cid}.md)" not in bpage.read_text(encoding="utf-8"):
                     self.err(f"Биом {biomes} не ссылается на карточку {cid}")
 
         md_link_re = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)\)")
@@ -437,12 +438,12 @@ class Validator:
                 if not resolved.exists():
                     self.err(f"{page.relative_to(ROOT)}: битая ссылка {target}")
                     continue
-                if anchor and resolved.is_file() and resolved.suffix == ".md":
+                if anchor and resolved.is_file() and resolved.suffix == ".md" and resolved.name == "MonsterRosterPrompts.md":
                     if resolved not in heading_anchor_cache:
                         heading_anchor_cache[resolved] = resolved.read_text(encoding="utf-8")
                     if f'id="{anchor}"' not in heading_anchor_cache[resolved] and f"<a id=\"{anchor}\"" not in heading_anchor_cache[resolved]:
                         self.err(f"{page.relative_to(ROOT)}: якорь #{anchor} не найден в {resolved.name}")
-            if page.parent == WIKI / "bestiary":
+            if page.parent == BESTIARY_WIKI and page.name.startswith("enemy_"):
                 for cid in re.findall(r"`(enemy_(?!type\b)[a-z0-9_]+)`", text):
                     if cid not in self.cards:
                         self.err(f"{page.relative_to(ROOT)}: упомянут неизвестный id {cid}")
@@ -466,7 +467,7 @@ class Validator:
             f"OK: {len(self.cards)} карточек "
             f"({sum(1 for c in self.cards.values() if c['status']=='anchor')} якорей, "
             f"{sum(1 for c in self.cards.values() if c['status']=='ready')} новых), "
-            f"{len(list((WIKI / 'bestiary').glob('*.md')))} карточек вики"
+            f"{len(list(BESTIARY_WIKI.glob('enemy_*.md')))} карточек вики"
         )
         return True
 

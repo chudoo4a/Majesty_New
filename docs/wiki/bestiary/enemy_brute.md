@@ -1,6 +1,6 @@
 # Громила — `enemy_brute`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Каменистый кряж](../Bestiary-rocky_ridge.md), [Тёмный лес](../Bestiary-dark_forest.md), [Топь](../Bestiary-bog.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Каменистый кряж](Bestiary-rocky_ridge.md), [Тёмный лес](Bestiary-dark_forest.md), [Топь](Bestiary-bog.md) · [Ростер](MonsterRoster.md)
 
 **Tier 7** · роль: **брут** · статус: **якорь (в игре)** · ассет: **существующий** · в игре: **да**
 
@@ -118,4 +118,4 @@
 </details>
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_brute.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_brute.json)

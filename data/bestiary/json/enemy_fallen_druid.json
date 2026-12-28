@@ -92,7 +92,7 @@
     "frame_pattern": "cell_r{row}_c{col}.png"
   },
   "prompt": {
-    "file": "docs/wiki/MonsterRosterPrompts.md",
+    "file": "docs/wiki/bestiary/MonsterRosterPrompts.md",
     "anchor": "dark_forest_t7_3",
     "title": "Друид-отступник"
   }

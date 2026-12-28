@@ -1,6 +1,6 @@
 # Гигантская крыса — `enemy_rat`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: любой биом · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: любой биом · [Ростер](MonsterRoster.md)
 
 **Tier 2** · роль: **филлер** · статус: **якорь (в игре)** · ассет: **существующий** · в игре: **да**
 
@@ -117,4 +117,4 @@
 </details>
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_rat.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_rat.json)

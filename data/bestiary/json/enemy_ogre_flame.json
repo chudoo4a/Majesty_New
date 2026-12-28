@@ -94,7 +94,7 @@
     "frame_pattern": "cell_r{row}_c{col}.png"
   },
   "prompt": {
-    "file": "docs/wiki/MonsterRosterPrompts.md",
+    "file": "docs/wiki/bestiary/MonsterRosterPrompts.md",
     "anchor": "rocky_ridge_t5_1",
     "title": "Огр-камнелом"
   }

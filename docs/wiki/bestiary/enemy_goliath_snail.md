@@ -1,6 +1,6 @@
 # Голиаф-улитка — `enemy_goliath_snail`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Луга](../Bestiary-meadow.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Луга](Bestiary-meadow.md) · [Ростер](MonsterRoster.md)
 
 **Tier 8** · роль: **осадный босс** · статус: **готов (не внедрён)** · ассет: **доработать** · в игре: **да**
 
@@ -102,7 +102,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#meadow_t8_1)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#meadow_t8_1)
 Заголовок: 1. Голиаф-улитка — T8, Луга
 
 > Роль: осадный танк · Боевая модель: очень много HP, кислотная дорожка, давит
@@ -116,7 +116,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#meadow_t8_1](../MonsterRosterPrompts.md#meadow_t8_1)
+См. также: [MonsterRosterPrompts.md#meadow_t8_1](MonsterRosterPrompts.md#meadow_t8_1)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_goliath_snail.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_goliath_snail.json)

@@ -2,9 +2,9 @@
 """Генератор вики бестиария из data/bestiary.
 
 Создаёт:
-  docs/wiki/Bestiary.md              — выбор биома
-  docs/wiki/Bestiary-<biome>.md      — список монстров биома, sorted by tier
-  docs/wiki/Bestiary-all.md          — все монстры по tier
+  docs/wiki/bestiary/Bestiary.md              — выбор биома
+  docs/wiki/bestiary/Bestiary-<biome>.md      — список монстров биома, sorted by tier
+  docs/wiki/bestiary/Bestiary-all.md          — все монстры по tier
   docs/wiki/bestiary/<id>.md         — карточка монстра (описание, параметры, ассет, промпт)
 """
 from __future__ import annotations
@@ -17,7 +17,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BESTIARY = ROOT / "data" / "bestiary"
 WIKI = ROOT / "docs" / "wiki"
-CARDS_DIR = WIKI / "bestiary"
+BESTIARY_WIKI = WIKI / "bestiary"
+CARDS_DIR = BESTIARY_WIKI
 
 ACTIVE_BIOMES = {"meadow", "dark_forest", "bog", "rocky_ridge", "old_road", "rock_cliff"}
 BIOME_ID_TO_PAGE = {}
@@ -78,7 +79,7 @@ def derive_level1(stats: dict) -> dict:
 
 
 def parse_new_prompts() -> dict[str, dict]:
-    text = (WIKI / "MonsterRosterPrompts.md").read_text(encoding="utf-8")
+    text = (BESTIARY_WIKI / "MonsterRosterPrompts.md").read_text(encoding="utf-8")
     result: dict[str, dict] = {}
     matches = list(re.finditer(r'<a id="([a-z0-9_]+)"></a>\s*\n#### ([^\n]+)', text))
     for i, m in enumerate(matches):
@@ -92,7 +93,7 @@ def parse_new_prompts() -> dict[str, dict]:
             "heading": m.group(2).strip(),
             "role_line": quote.group(1).strip() if quote else "",
             "text": code.group(1).strip() if code else "",
-            "source": "docs/wiki/MonsterRosterPrompts.md",
+            "source": "docs/wiki/bestiary/MonsterRosterPrompts.md",
         }
     return result
 
@@ -126,7 +127,7 @@ def prompt_for(card: dict, new_prompts: dict[str, dict]) -> dict:
 
 
 def card_link_from_wiki(card_id: str) -> str:
-    return f"bestiary/{card_id}.md"
+    return f"{card_id}.md"
 
 
 def card_link_from_card(card_id: str) -> str:
@@ -186,7 +187,7 @@ def render_indext(cards: list[dict], biomes: list[dict]) -> str:
         f"- [Все монстры по тиру](Bestiary-all.md) — единый список без разбивки по биомам.",
         "- [Ростер и дизайн-план](MonsterRoster.md) — 180 монстров, целевые статы и таблица совпадений.",
         "- [Промпты монстров](MonsterRosterPrompts.md) — полные EN-промпты с якорями.",
-        "- [Как устроен бестиарий в git](../../data/bestiary/README.md) — JSON-карточки, схема, валидатор и генератор.",
+        "- [Как устроен бестиарий в git](../../../data/bestiary/README.md) — JSON-карточки, схема, валидатор и генератор.",
         "",
     ]
     return "\n".join(lines)
@@ -317,7 +318,7 @@ def render_card(card: dict, biomes_by_id: dict[str, dict], prompt: dict) -> str:
         if bid == "any":
             continue
         name = biomes_by_id.get(bid, {}).get("name_ru", bid)
-        biome_links.append(f"[{name}](../{biome_page(bid)})")
+        biome_links.append(f"[{name}]({biome_page(bid)})")
     if "any" in card.get("biomes", []):
         biome_links.append("любой биом")
 
@@ -325,7 +326,7 @@ def render_card(card: dict, biomes_by_id: dict[str, dict], prompt: dict) -> str:
     lines = [
         f"# {card['name_ru']} — `{cid}`",
         "",
-        f"[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: {', '.join(biome_links)} · [Ростер](../MonsterRoster.md)",
+        f"[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: {', '.join(biome_links)} · [Ростер](MonsterRoster.md)",
         "",
         f"**Tier {card['tier']}** · роль: **{ROLE_LABELS.get(card['role'], card['role'])}** · статус: **{STATUS_LABELS.get(card['status'], card['status'])}** · ассет: **{ASSET_LABELS.get(card['asset_status'], card['asset_status'])}** · в игре: **{'да' if card['in_game'] else 'нет'}**",
         "",
@@ -433,7 +434,7 @@ def render_card(card: dict, biomes_by_id: dict[str, dict], prompt: dict) -> str:
     lines += ["## Промпт монстра", ""]
     prompt_file = card["prompt"]["file"]
     if card["prompt"].get("anchor"):
-        prompt_link = f"../MonsterRosterPrompts.md#{card['prompt']['anchor']}"
+        prompt_link = f"MonsterRosterPrompts.md#{card['prompt']['anchor']}"
     else:
         rel = Path(prompt_file).relative_to("docs")
         prompt_link = "../../" + rel.as_posix()
@@ -459,11 +460,11 @@ def render_card(card: dict, biomes_by_id: dict[str, dict], prompt: dict) -> str:
         lines += ["_Текст промпта не найден в источнике — откройте ссылку выше._", ""]
 
     if prompt.get("anchor"):
-        lines += [f"См. также: [MonsterRosterPrompts.md#{prompt['anchor']}](../MonsterRosterPrompts.md#{prompt['anchor']})", ""]
+        lines += [f"См. также: [MonsterRosterPrompts.md#{prompt['anchor']}](MonsterRosterPrompts.md#{prompt['anchor']})", ""]
 
     lines += [
         "---",
-        f"[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра]({json_rel})",
+        f"[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра]({json_rel})",
         "",
     ]
     return "\n".join(lines)
@@ -476,10 +477,10 @@ def main() -> None:
     new_prompts = parse_new_prompts()
     CARDS_DIR.mkdir(parents=True, exist_ok=True)
 
-    (WIKI / "Bestiary.md").write_text(render_indext(cards, biomes), encoding="utf-8")
-    (WIKI / "Bestiary-all.md").write_text(render_all_page(cards), encoding="utf-8")
+    (BESTIARY_WIKI / "Bestiary.md").write_text(render_indext(cards, biomes), encoding="utf-8")
+    (BESTIARY_WIKI / "Bestiary-all.md").write_text(render_all_page(cards), encoding="utf-8")
     for b in biomes:
-        (WIKI / biome_page(b["id"])).write_text(render_biome_page(b, cards), encoding="utf-8")
+        (BESTIARY_WIKI / biome_page(b["id"])).write_text(render_biome_page(b, cards), encoding="utf-8")
     for card in cards:
         prompt = prompt_for(card, new_prompts)
         (CARDS_DIR / f"{card['id']}.md").write_text(

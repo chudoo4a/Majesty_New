@@ -1,6 +1,6 @@
 # Соломенный голем — `enemy_straw_golem`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Луга](../Bestiary-meadow.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Луга](Bestiary-meadow.md) · [Ростер](MonsterRoster.md)
 
 **Tier 4** · роль: **танк** · статус: **готов (не внедрён)** · ассет: **принят** · в игре: **да**
 
@@ -101,7 +101,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#meadow_t4_2)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#meadow_t4_2)
 Заголовок: 2. Соломенный голем — T4, Луга
 
 > Роль: медленный танк · Боевая модель: много HP, слабый но вязкий урон, боится огня
@@ -115,7 +115,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#meadow_t4_2](../MonsterRosterPrompts.md#meadow_t4_2)
+См. также: [MonsterRosterPrompts.md#meadow_t4_2](MonsterRosterPrompts.md#meadow_t4_2)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_straw_golem.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_straw_golem.json)

@@ -78,7 +78,7 @@
 
 У каждого промпта под промптом есть раздел «Изображения в проекте» со ссылками и встроенными превью, а в шапке файла — строка «Ассеты в git». Что уже готово:
 
-- **UI:** 4 концепта меню и 4 концепта HUD — `art/concepts/ui_menu/`; вырезанные спрайты, иконки и анимации — `assets/ui/` (см. [wiki/UIAssets.md](../wiki/UIAssets.md) и `assets/ui/README.md`).
+- **UI:** 4 концепта меню и 4 концепта HUD — `art/concepts/ui_menu/`; вырезанные спрайты, иконки и анимации — `assets/ui/` (см. [wiki/UIAssets.md](../wiki/dev/UIAssets.md) и `assets/ui/README.md`).
 - **Гоблины:** базовые листы 4×8 (`assets/sprites/goblins/`), AI-листы (`assets/sprites/goblin_*_ai/`), король (`assets/sprites/king/king/`).
 - **Враги:** готовые листы 4×8 и превью (`assets/sprites/enemies/`).
 - **Люди:** крестьяне (`assets/sprites/humans/villager_*`), королевская стража (`assets/sprites/humans/royal_guard_*`), деревни (`assets/textures/villages/`). Отдельного листа `militia` пока нет — ополчение использует листы `farmer`/`woman`/`elder`.

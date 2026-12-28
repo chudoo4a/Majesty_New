@@ -1,6 +1,6 @@
 # Дикий кабан — `enemy_wild_boar`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Луга](../Bestiary-meadow.md), [Тёмный лес](../Bestiary-dark_forest.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Луга](Bestiary-meadow.md), [Тёмный лес](Bestiary-dark_forest.md) · [Ростер](MonsterRoster.md)
 
 **Tier 4** · роль: **нейтральный таран** · статус: **якорь (в игре)** · ассет: **существующий** · в игре: **да**
 
@@ -120,4 +120,4 @@
 </details>
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_wild_boar.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_wild_boar.json)

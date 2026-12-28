@@ -1,6 +1,6 @@
 # Теневой лучник — `enemy_shadow_archer`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Тёмный лес](../Bestiary-dark_forest.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Тёмный лес](Bestiary-dark_forest.md) · [Ростер](MonsterRoster.md)
 
 **Tier 4** · роль: **ranged_damage** · статус: **готов (не внедрён)** · ассет: **принят** · в игре: **да**
 
@@ -103,7 +103,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#dark_forest_t4_3)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#dark_forest_t4_3)
 Заголовок: 3. Теневой лучник — T4, Тёмный лес
 
 > Роль: дальний дамагер · Боевая модель: стреляет из темноты, меняет позицию
@@ -117,7 +117,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#dark_forest_t4_3](../MonsterRosterPrompts.md#dark_forest_t4_3)
+См. также: [MonsterRosterPrompts.md#dark_forest_t4_3](MonsterRosterPrompts.md#dark_forest_t4_3)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_shadow_archer.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_shadow_archer.json)

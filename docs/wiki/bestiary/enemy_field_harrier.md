@@ -1,6 +1,6 @@
 # Полевой сарычок — `enemy_field_harrier`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Луга](../Bestiary-meadow.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Луга](Bestiary-meadow.md) · [Ростер](MonsterRoster.md)
 
 **Tier 1** · роль: **застрельщик** · статус: **готов (не внедрён)** · ассет: **принят** · в игре: **да**
 
@@ -101,7 +101,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#meadow_t1_1)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#meadow_t1_1)
 Заголовок: 1. Полевой сарычок — T1, Луга
 
 > Роль: налётчик/разведчик · Боевая модель: пикирует на одиночку, быстро отступает
@@ -115,7 +115,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#meadow_t1_1](../MonsterRosterPrompts.md#meadow_t1_1)
+См. также: [MonsterRosterPrompts.md#meadow_t1_1](MonsterRosterPrompts.md#meadow_t1_1)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_field_harrier.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_field_harrier.json)

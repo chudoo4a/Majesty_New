@@ -1,6 +1,6 @@
 # Костяной дракончик болот — `enemy_bone_dragonkin`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Топь](../Bestiary-bog.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Топь](Bestiary-bog.md) · [Ростер](MonsterRoster.md)
 
 **Tier 8** · роль: **элитный босс** · статус: **готов (не внедрён)** · ассет: **доработать** · в игре: **да**
 
@@ -104,7 +104,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#bog_t8_2)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#bog_t8_2)
 Заголовок: 2. Костяной дракончик болот — T8, Топь
 
 > Роль: летающий яд · Боевая модель: ядовитое облако, пикирование
@@ -118,7 +118,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#bog_t8_2](../MonsterRosterPrompts.md#bog_t8_2)
+См. также: [MonsterRosterPrompts.md#bog_t8_2](MonsterRosterPrompts.md#bog_t8_2)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_bone_dragonkin.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_bone_dragonkin.json)

@@ -1,6 +1,6 @@
 # Кракен топей — `enemy_bog_kraken`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Топь](../Bestiary-bog.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Топь](Bestiary-bog.md) · [Ростер](MonsterRoster.md)
 
 **Tier 10** · роль: **апекс-босс** · статус: **готов (не внедрён)** · ассет: **доработать** · в игре: **да**
 
@@ -104,7 +104,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#bog_t10_2)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#bog_t10_2)
 Заголовок: 2. Кракен топей — T10, Топь
 
 > Роль: апекс-засада · Боевая модель: щупальца из воды, утягивает
@@ -118,7 +118,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#bog_t10_2](../MonsterRosterPrompts.md#bog_t10_2)
+См. также: [MonsterRosterPrompts.md#bog_t10_2](MonsterRosterPrompts.md#bog_t10_2)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_bog_kraken.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_bog_kraken.json)

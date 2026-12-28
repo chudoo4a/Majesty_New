@@ -1,6 +1,6 @@
 # Косарь-разбойничек — `enemy_sickle_bandit`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Луга](../Bestiary-meadow.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Луга](Bestiary-meadow.md) · [Ростер](MonsterRoster.md)
 
 **Tier 4** · роль: **застрельщик** · статус: **готов (не внедрён)** · ассет: **принят** · в игре: **да**
 
@@ -102,7 +102,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#meadow_t4_3)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#meadow_t4_3)
 Заголовок: 3. Косарь-разбойничек — T4, Луга
 
 > Роль: пеший застрельщик · Боевая модель: держит дистанцию серпом/косой, режет при сближении
@@ -116,7 +116,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#meadow_t4_3](../MonsterRosterPrompts.md#meadow_t4_3)
+См. также: [MonsterRosterPrompts.md#meadow_t4_3](MonsterRosterPrompts.md#meadow_t4_3)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_sickle_bandit.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_sickle_bandit.json)

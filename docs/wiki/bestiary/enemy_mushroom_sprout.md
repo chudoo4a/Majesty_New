@@ -1,6 +1,6 @@
 # Грибной шмыг — `enemy_mushroom_sprout`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Тёмный лес](../Bestiary-dark_forest.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Тёмный лес](Bestiary-dark_forest.md) · [Ростер](MonsterRoster.md)
 
 **Tier 1** · роль: **дальний контроллер** · статус: **готов (не внедрён)** · ассет: **принят** · в игре: **да**
 
@@ -104,7 +104,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#dark_forest_t1_1)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#dark_forest_t1_1)
 Заголовок: 1. Грибной шмыг — T1, Тёмный лес
 
 > Роль: мелкий ядозник · Боевая модель: плюётся спорами, убегает
@@ -118,7 +118,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#dark_forest_t1_1](../MonsterRosterPrompts.md#dark_forest_t1_1)
+См. также: [MonsterRosterPrompts.md#dark_forest_t1_1](MonsterRosterPrompts.md#dark_forest_t1_1)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_mushroom_sprout.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_mushroom_sprout.json)

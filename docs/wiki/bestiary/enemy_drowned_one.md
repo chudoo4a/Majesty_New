@@ -1,6 +1,6 @@
 # Утопленник-бродяга — `enemy_drowned_one`
 
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · Биомы: [Топь](../Bestiary-bog.md) · [Ростер](../MonsterRoster.md)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · Биомы: [Топь](Bestiary-bog.md) · [Ростер](MonsterRoster.md)
 
 **Tier 3** · роль: **хвататель** · статус: **готов (не внедрён)** · ассет: **доработать** · в игре: **да**
 
@@ -102,7 +102,7 @@
 
 ## Промпт монстра
 
-Источник: [docs/wiki/MonsterRosterPrompts.md](../MonsterRosterPrompts.md#bog_t3_1)
+Источник: [docs/wiki/bestiary/MonsterRosterPrompts.md](MonsterRosterPrompts.md#bog_t3_1)
 Заголовок: 1. Утопленник-бродяга — T3, Топь
 
 > Роль: нежить-медляк · Боевая модель: хватает и тянет, медленный
@@ -116,7 +116,7 @@
 
 </details>
 
-См. также: [MonsterRosterPrompts.md#bog_t3_1](../MonsterRosterPrompts.md#bog_t3_1)
+См. также: [MonsterRosterPrompts.md#bog_t3_1](MonsterRosterPrompts.md#bog_t3_1)
 
 ---
-[← Выбор биома](../Bestiary.md) · [Все монстры](../Bestiary-all.md) · [Ростер](../MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_drowned_one.json)
+[← Выбор биома](Bestiary.md) · [Все монстры](Bestiary-all.md) · [Ростер](MonsterRoster.md) · [JSON монстра](../../../data/bestiary/json/enemy_drowned_one.json)

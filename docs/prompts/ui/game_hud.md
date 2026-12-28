@@ -1,6 +1,6 @@
 # Игровой HUD (в процессе игры)
 
-Промпт для концептов игрового HUD поверх кадра игры. Формат 16:9, результаты — `art/concepts/ui_menu/ingame_variant_*.png` (в git). Вырезанные из концепта B иконки действий и анимации — в `assets/ui/` (см. [UIAssets.md](../../wiki/UIAssets.md)).
+Промпт для концептов игрового HUD поверх кадра игры. Формат 16:9, результаты — `art/concepts/ui_menu/ingame_variant_*.png` (в git). Вырезанные из концепта B иконки действий и анимации — в `assets/ui/` (см. [UIAssets.md](../../wiki/dev/UIAssets.md)).
 
 ## Промпт (RU)
 
@@ -32,7 +32,7 @@ D) «Компактный рейнджер»: тонкая верхняя стр
 ## Вырезанные ассеты из концептов
 Из варианта B («Военный планшет») вырезаны 6 иконок действий (64×64 RGBA): `action_food`, `action_drum`, `action_whip`, `action_gold_lure`, `action_bounty`, `action_explore` и 8-кадровые петли к ним — `assets/ui/icons/action_*.png`, `assets/ui/anim/action_*_idle_strip.png`. Варианты A, C и D оставлены как самостоятельные компоновки HUD; новые иконки для остальных элементов (казна, здоровье короля, носильщики, мотивация, давление, тревога, лазарет, улучшения) описаны в [icons.md](icons.md).
 
-**Вариант B внедрён в игру как живой HUD:** `scripts/game_hud.gd` строит компоновку B (верхняя панель, отряд/цели/поход/карта, инспектор, события, кнопки действий с анимированными иконками). Скин-ассеты из `ingame_variant_b.png` — в `assets/ui/skin/` (скрипт `tools/art/extract_hud_b_skin.py`), живой скриншот — `assets/ui/skin/live_preview.png`, описание — [UIAssets.md](../../wiki/UIAssets.md).
+**Вариант B внедрён в игру как живой HUD:** `scripts/game_hud.gd` строит компоновку B (верхняя панель, отряд/цели/поход/карта, инспектор, события, кнопки действий с анимированными иконками). Скин-ассеты из `ingame_variant_b.png` — в `assets/ui/skin/` (скрипт `tools/art/extract_hud_b_skin.py`), живой скриншот — `assets/ui/skin/live_preview.png`, описание — [UIAssets.md](../../wiki/dev/UIAssets.md).
 
 ## Изображения в проекте
 - **Вариант A — «Классика»**: [art/concepts/ui_menu/ingame_variant_a.png](../../../art/concepts/ui_menu/ingame_variant_a.png)

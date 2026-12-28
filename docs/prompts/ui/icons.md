@@ -2,7 +2,7 @@
 
 - **Код/ассеты:** `assets/ui/` (манифест `assets/ui/ui_manifest.json`, превью `assets/ui/preview.png`, скрипт нарезки `tools/art/extract_ui_concepts.py`), текущий HUD — `scripts/game_hud.gd` (пока процедурный, тема Godot по умолчанию).
 
-- **Что уже вырезано из концептов:** 6 иконок действий (`action_food`, `action_drum`, `action_whip`, `action_gold_lure`, `action_bounty`, `action_explore`) и 8 анимационных полос к ним, эмблема короны с анимацией `crown_idle`, костёр с петлёй `campfire_loop`, две фоновые пластины меню. Подробности и соответствие 8 концептов — в [docs/wiki/UIAssets.md](../../wiki/UIAssets.md).
+- **Что уже вырезано из концептов:** 6 иконок действий (`action_food`, `action_drum`, `action_whip`, `action_gold_lure`, `action_bounty`, `action_explore`) и 8 анимационных полос к ним, эмблема короны с анимацией `crown_idle`, костёр с петлёй `campfire_loop`, две фоновые пластины меню. Подробности и соответствие 8 концептов — в [docs/wiki/UIAssets.md](../../wiki/dev/UIAssets.md).
 
 - **Формат новых иконок:** 64×64 RGBA в игре (мастер 512×512+), один объект по центру, без текста и цифр, читаемость при 24–32 px. Стиль — тёмное дерево, кованая бронза/золото, пергамент, приглушённые землистые цвета из `style.md`.
 
@@ -54,6 +54,6 @@
 ## Изображения в проекте
 - **Превью всех вырезанных UI-спрайтов и анимаций**: [assets/ui/preview.png](../../../assets/ui/preview.png)
 - **Манифест**: [assets/ui/ui_manifest.json](../../../assets/ui/ui_manifest.json)
-- **Описание и соответствие 8 концептов**: [docs/wiki/UIAssets.md](../../wiki/UIAssets.md)
+- **Описание и соответствие 8 концептов**: [docs/wiki/UIAssets.md](../../wiki/dev/UIAssets.md)
 
 ![Превью UI-спрайтов](../../../assets/ui/preview.png)
