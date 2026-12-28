@@ -128,7 +128,7 @@ func set_villager_state(new_state: VillagerState, target: Vector2 = Vector2.INF,
 		VillagerState.RETURN:
 			_attack_target = null
 			_go_target(home_pos)
-	queue_redraw()
+	_request_redraw()
 
 func _ensure_work_target() -> void:
 	if work_points.is_empty():
@@ -176,6 +176,11 @@ func _follow_path(delta: float, stop_dist: float = 6.0) -> bool:
 		global_position += _facing * minf(dist - stop_dist, move_speed * delta)
 	return global_position.distance_to(target_pos) <= stop_dist + 2.0
 
+func _request_redraw() -> void:
+	if not RunMetrics.data_only:
+		queue_redraw()
+
+
 func tick(delta: float) -> void:
 	if not alive or delta <= 0.0:
 		return
@@ -200,7 +205,7 @@ func tick(delta: float) -> void:
 		VillagerState.FLEE, VillagerState.RETURN:
 			_follow_path(delta, 10.0)
 	_moving = global_position.distance_to(pos_before) > 0.05
-	queue_redraw()
+	_request_redraw()
 
 func _tick_work(delta: float) -> void:
 	if _wait_timer > 0.0:
@@ -271,7 +276,7 @@ func take_damage(amount: int, attacker: Node = null) -> void:
 		return
 	if state == VillagerState.FIGHT and float(hp) / float(maxi(1, max_hp)) < FLEE_HP_RATIO:
 		set_villager_state(VillagerState.FLEE)
-	queue_redraw()
+	_request_redraw()
 
 func _die(attacker: Node = null) -> void:
 	if not alive:

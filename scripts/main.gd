@@ -301,6 +301,7 @@ var sim_stats := {
 	"enemy_food_foraged": 0,
 	"king_defended": 0,
 	"enemy_stuck_detected": 0,
+	"enemy_think_deferred": 0,
 	"enemy_investigate_triggered": 0,
 	"lair_treasure_added": 0,
 	"lair_reinforcement_up": 0,
@@ -715,15 +716,22 @@ func get_ai_config() -> Dictionary:
 # Вызывается до входа в дерево. UI-тесты тоже работают в headless, но им нужен HUD.
 func configure_simulation(without_ui := false) -> void:
 	run_source = "sim"
-	headless_data_only = DisplayServer.get_name() == "headless" and (without_ui or OS.get_cmdline_user_args().has("--no-visuals"))
+	# В headless симуляторы по умолчанию работают без презентационного слоя;
+	# --visuals=1 — явный opt-in для проверок с HUD/сценой (например, UI-тестов).
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var visuals_opt_in: bool = args.has("--visuals=1") or args.has("--visuals=true") or args.has("--visuals")
+	if DisplayServer.get_name() == "headless":
+		headless_data_only = without_ui or not visuals_opt_in
+	else:
+		headless_data_only = args.has("--no-visuals") or without_ui
 
 func _ready() -> void:
 	RunMetrics.data_only = headless_data_only
 	if headless_data_only:
 		hide()
-	if DisplayServer.get_name() == "headless" and is_inside_tree():
-		# Безоконный режим Godot создаёт квадратный вьюпорт 64×64; для тестов,
-		# ботов и симуляций фиксируем базовую видимую область 1280×720.
+	if DisplayServer.get_name() == "headless" and is_inside_tree() and not headless_data_only:
+		# Безоконный режим Godot создаёт квадратный вьюпорт 64×64; для тестов с HUD
+		# фиксируем базовую видимую область 1280×720 (data-only вьюпорт не трогает).
 		var root_vp := get_viewport()
 		if root_vp != null and root_vp.size != Vector2i(1280, 720):
 			root_vp.size = Vector2i(1280, 720)
@@ -764,7 +772,8 @@ func _ready() -> void:
 			else:
 				mission.destination = expedition.portal_pos
 				mission.marker = "Портал"
-			mission.queue_redraw()
+			if not headless_data_only:
+				mission.queue_redraw()
 			mission._update_panel()
 	if mission != null:
 		_refresh_hud()
@@ -844,7 +853,8 @@ func _spawn_goblin(type: Goblin.GoblinType, pos: Vector2) -> void:
 	g.carry_motivation = 100.0
 	goblins.append(g)
 	sim_stats["goblin_spawned"] = int(sim_stats.get("goblin_spawned",0)) + 1
-	_log("spawn_goblin name=%s type=%s pos=%s" % [g.goblin_name, str(type), str(pos)])
+	if _logs_enabled():
+		_log("spawn_goblin name=%s type=%s pos=%s" % [g.goblin_name, str(type), str(pos)])
 
 
 func _spawn_goblin_from_snapshot(snap: Dictionary, pos: Vector2) -> Goblin:
@@ -853,7 +863,8 @@ func _spawn_goblin_from_snapshot(snap: Dictionary, pos: Vector2) -> Goblin:
 	if not used_goblin_names.has(g.goblin_name):
 		used_goblin_names.append(g.goblin_name)
 	goblins.append(g)
-	_log("restore_goblin name=%s type=%s lv=%d leader=%s pos=%s" % [g.goblin_name, str(g.goblin_type), g.level, str(g.is_leader), str(pos)])
+	if _logs_enabled():
+		_log("restore_goblin name=%s type=%s lv=%d leader=%s pos=%s" % [g.goblin_name, str(g.goblin_type), g.level, str(g.is_leader), str(pos)])
 	return g
 
 
@@ -1745,7 +1756,8 @@ func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> bool
 			stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
 			record_noise(snapped_re, 120.0, "collection_flag")
 			record_world_event("place_stimulus", {"type": str(type), "x": snapped_re.x, "y": snapped_re.y, "cost": cost, "id": existing_flag.name, "lure": false, "moved": true})
-			_log("Collection flag moved to %s" % str(snapped_re))
+			if _logs_enabled():
+				_log("Collection flag moved to %s" % str(snapped_re))
 			_poke_goblins()
 			return true
 	if stim_max_active.has(type):
@@ -1870,7 +1882,8 @@ func _boost_reward_marker(marker: Node) -> void:
 	if "reward_exp" in marker: marker.reward_exp = int(marker.reward_exp) + 2
 	if "radius" in marker: marker.radius = minf(float(marker.radius) + 20.0, 420.0)
 	if "power" in marker: marker.power = minf(float(marker.power) + 0.15, 3.0)
-	_log("reward_boosted id=%s total_gold=%s" % [str(marker.name), str(marker.reward_gold) if "reward_gold" in marker else "?"])
+	if _logs_enabled():
+		_log("reward_boosted id=%s total_gold=%s" % [str(marker.name), str(marker.reward_gold) if "reward_gold" in marker else "?"])
 	record_world_event("reward_boosted", {"stim_id": str(marker.name), "type": str(st), "total_gold": int(marker.reward_gold) if "reward_gold" in marker else 0, "power": float(marker.power) if "power" in marker else 0.0, "radius": float(marker.radius) if "radius" in marker else 0.0})
 	_poke_goblins()
 	_show_note("Награда усилена: +%dg (всего %d)" % [add_gold, int(marker.reward_gold) if "reward_gold" in marker else add_gold])
@@ -1893,12 +1906,14 @@ func _cancel_reward_marker(marker: Node) -> void:
 		refund = int(marker.reward_gold)
 	if refund > 0:
 		economy.refund(refund)
-	_log("cancel_reward refund=%d type=%s" % [refund, str(marker.stimulus_type) if "stimulus_type" in marker else "?"])
+	if _logs_enabled():
+		_log("cancel_reward refund=%d type=%s" % [refund, str(marker.stimulus_type) if "stimulus_type" in marker else "?"])
 	record_world_event("reward_cancelled", {"type": str(marker.stimulus_type) if "stimulus_type" in marker else "?", "refund": refund, "stim_id": str(marker.name)})
 	_show_note("Награда отменена (+%dg в казну)" % refund)
 
 func _place_attack_bounty_at(world_pos: Vector2) -> bool:
-	_log("place_attack_bounty_at %s" % str(world_pos))
+	if _logs_enabled():
+		_log("place_attack_bounty_at %s" % str(world_pos))
 	record_world_event("intent_bounty_place", {"x": world_pos.x, "y": world_pos.y})
 	if phase != GamePhase.PLAYING:
 		return false
@@ -1984,7 +1999,8 @@ func _place_attack_bounty_at(world_pos: Vector2) -> bool:
 
 
 func _place_explore_reward_at(world_pos: Vector2) -> bool:
-	_log("place_explore_reward_at %s" % str(world_pos))
+	if _logs_enabled():
+		_log("place_explore_reward_at %s" % str(world_pos))
 	record_world_event("intent_explore_place", {"x": world_pos.x, "y": world_pos.y})
 	if phase != GamePhase.PLAYING:
 		return false
@@ -2113,7 +2129,8 @@ func _regenerate() -> void:
 	_spawn_initial_goblins(); _spawn_initial_enemies()
 	_update_hostile_cache(0.0)
 	_center_camera_on_king(); _refresh_hud()
-	_log("RESET seed=%d" % map.map_seed)
+	if _logs_enabled():
+		_log("RESET seed=%d" % map.map_seed)
 	if run_source == "manual":
 		_init_live_session()
 
@@ -2322,7 +2339,8 @@ func _record_map_report() -> void:
 		return
 	var rep: Dictionary = map.get_generation_report()
 	record_world_event("map_generated", rep)
-	_log("MAP seed=%d mode=%s route=%d wall=%.2f repairs=%d val=%s" % [int(map.map_seed), str(rep.get("mode", "")), int(rep.get("route_cells", 0)), float(rep.get("wall_ratio", 0.0)), int(rep.get("repairs", 0)), str(rep.get("validation", {}))])
+	if _logs_enabled():
+		_log("MAP seed=%d mode=%s route=%d wall=%.2f repairs=%d val=%s" % [int(map.map_seed), str(rep.get("mode", "")), int(rep.get("route_cells", 0)), float(rep.get("wall_ratio", 0.0)), int(rep.get("repairs", 0)), str(rep.get("validation", {}))])
 
 
 func _world_scale() -> float:
@@ -2626,7 +2644,8 @@ func _find_pressure_spawn_pos() -> Vector2:
 func _show_note(msg: String) -> void:
 	if hud != null:
 		hud.add_event(msg)
-	_log("NOTE: " + msg)
+	if _logs_enabled():
+		_log("NOTE: " + msg)
 
 func _cleanup_arrays() -> void:
 	stimuli = stimuli.filter(func(s): return is_instance_valid(s))
@@ -2664,7 +2683,8 @@ func _check_win_lose(delta: float = 0.0) -> void:
 			last_win_reason = "expedition_" + str(expedition.mode)
 			record_world_event("win_reason", {"reason": last_win_reason, "t": _world_time})
 			phase = GamePhase.WON
-			_log("WIN " + last_win_reason)
+			if _logs_enabled():
+				_log("WIN " + last_win_reason)
 			_show_status("*** ПОБЕДА: поход завершён! ***\nR — новая карта")
 			_finalize_live_run("win")
 			return
@@ -2672,7 +2692,8 @@ func _check_win_lose(delta: float = 0.0) -> void:
 			phase = GamePhase.LOST
 			last_lose_reason = "king_dead"
 			record_world_event("lose_reason", {"reason": last_lose_reason, "t": _world_time})
-			_log("LOSE")
+			if _logs_enabled():
+				_log("LOSE")
 			_show_status("*** ПОРАЖЕНИЕ: короля потеряли! ***\nR — новая карта")
 			_finalize_live_run("loss")
 		return
@@ -2681,7 +2702,8 @@ func _check_win_lose(delta: float = 0.0) -> void:
 		phase = GamePhase.WON
 		last_win_reason = "finish"
 		record_world_event("win_reason", {"reason": last_win_reason, "t": _world_time})
-		_log("WIN")
+		if _logs_enabled():
+			_log("WIN")
 		_show_status("*** ПОБЕДА: короля донесли! ***\nR — новая карта")
 		_finalize_live_run("win")
 		return
@@ -2689,7 +2711,8 @@ func _check_win_lose(delta: float = 0.0) -> void:
 		phase = GamePhase.LOST
 		last_lose_reason = "king_dead"
 		record_world_event("lose_reason", {"reason": last_lose_reason, "t": _world_time})
-		_log("LOSE")
+		if _logs_enabled():
+			_log("LOSE")
 		_show_status("*** ПОРАЖЕНИЕ: короля потеряли! ***\nR — новая карта")
 		_finalize_live_run("loss")
 
@@ -2710,7 +2733,8 @@ func _toggle_pause() -> void:
 	paused = not paused
 	if hud != null and hud.has_method("set_pause_active"):
 		hud.set_pause_active(paused)
-	_log("PAUSE %s" % ("ON" if paused else "OFF"))
+	if _logs_enabled():
+		_log("PAUSE %s" % ("ON" if paused else "OFF"))
 	if not paused:
 		_refresh_hud()
 		_update_goblin_info()
@@ -2762,6 +2786,7 @@ func request_enemy_think() -> bool:
 	if _enemy_think_budget > 0:
 		_enemy_think_budget -= 1
 		return true
+	inc_stat("enemy_think_deferred")
 	return false
 
 
@@ -3044,11 +3069,13 @@ func _claim_kill_bounty_for_enemy(enemy: Node, killer: Node) -> void:
 			if taken_ok:
 				_split_reward(parts, rg, re, "kill")
 				spawn_float_text((killer as Node2D).global_position + Vector2(0, -28) if killer != null and is_instance_valid(killer) else Vector2.ZERO, "+%d зол. +%d опыта" % [rg, re], Color(1.0,0.9,0.3))
-				_log("bounty_claimed killer=%s reward=%d exp=%d participants=%d" % [str(killer.goblin_name) if ("goblin_name" in killer) else str(killer), rg, re, parts.size()])
+				if _logs_enabled():
+					_log("bounty_claimed killer=%s reward=%d exp=%d participants=%d" % [str(killer.goblin_name) if ("goblin_name" in killer) else str(killer), rg, re, parts.size()])
 				inc_stat("reward_claimed")
 				record_world_event("bounty_claimed", {"by": str(killer.goblin_name) if ("goblin_name" in killer) else str(killer), "by_id": str(killer.get_instance_id()) if killer is Object else "", "gold": rg, "exp": re, "participants": parts.size(), "enemy": str(enemy.name) if enemy != null and is_instance_valid(enemy) else "", "enemy_id": str(enemy.get_instance_id()) if enemy != null and is_instance_valid(enemy) else "", "stim_id": str(s.name)})
 		else:
-			_log("bounty_unclaimed_no_killer enemy=%s (marker kept)" % str(enemy))
+			if _logs_enabled():
+				_log("bounty_unclaimed_no_killer enemy=%s (marker kept)" % str(enemy))
 			# keep marker; player can cancel it manually
 		return
 
@@ -3606,13 +3633,18 @@ func _update_goblin_info() -> void:
 func spawn_damage_number(pos: Vector2, amount: int, color: Color = Color(1,0.4,0.3)) -> void:
 	spawn_float_text(pos + Vector2(_visual_rng.randf_range(-10, 10), -20), "-%d" % amount, color)
 
+func _logs_enabled() -> bool:
+	return not headless_data_only or verbose_logs
+
+
 func _log(msg: String) -> void:
-	if headless_data_only and not verbose_logs:
+	if not _logs_enabled():
 		return
 	print("[GK] " + msg)
 
 func log_event(msg: String) -> void:
-	_log(msg)
+	if _logs_enabled():
+		_log(msg)
 
 func inc_stat(name: String, v: int = 1) -> void:
 	sim_stats[name] = int(sim_stats.get(name, 0)) + v
@@ -3793,7 +3825,8 @@ func on_lair_alarm(lair: Node, attacker: Node) -> void:
 		if not _can_auto_spawn_enemy():
 			break
 		spawn_lair_enemy(lair, int(lair.exit_enemy_type), "defender", false, attacker)
-	lair.queue_redraw()
+	if not headless_data_only:
+		lair.queue_redraw()
 	_show_note("Логово «%s» атаковано! Выходят защитники" % str(lair.lair_name_ru))
 	_poke_goblins()
 
@@ -3837,7 +3870,8 @@ func on_lair_destroyed(lair: Node, attacker: Node) -> void:
 			e.leash_radius = 340.0
 			if "state" in e and e.state in [Enemy.EnemyState.ROAM, Enemy.EnemyState.RETREAT]:
 				e._enter_state(Enemy.EnemyState.HOME_IDLE)
-	lair.queue_redraw()
+	if not headless_data_only:
+		lair.queue_redraw()
 
 func _claim_lair_bounty(lair: Node, killer: Node) -> void:
 	if lair == null or not is_instance_valid(lair):

@@ -24,8 +24,12 @@ func _run_bot() -> void:
 	living = _get_arg("living","on")
 	sim_seconds = float(_get_arg("sim-seconds","180"))
 	var run := Journey.new(seed_val, Journey.BELL)
-	if OS.get_cmdline_user_args().has("--no-visuals"):
-		preload("res://tests/initial_world_cache.gd").prepare(run, OS.get_cmdline_user_args().has("--refresh-world"))
+	# В headless кампания по умолчанию идёт без презентационного слоя; --visuals=1 — явный opt-in.
+	var cargs: PackedStringArray = OS.get_cmdline_user_args()
+	var visuals_opt_in: bool = cargs.has("--visuals=1") or cargs.has("--visuals=true") or cargs.has("--visuals")
+	var data_only_run: bool = cargs.has("--no-visuals") or (DisplayServer.get_name() == "headless" and not visuals_opt_in)
+	if data_only_run:
+		preload("res://tests/initial_world_cache.gd").prepare(run, cargs.has("--refresh-world"))
 	else:
 		run.ensure_world()
 	var delay := int(_get_arg("delay","0"))

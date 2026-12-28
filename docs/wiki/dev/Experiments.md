@@ -175,6 +175,14 @@ P11 показал, что рост карты без масштабирован
 
 **Проверки после правок:** `run_tests.gd` 1818/0 (добавлены тесты двойных счётчиков, `prev_action`/событий, агрегатов набегов после обрезки журнала, первого шага обучения, ключа кэша), `ui.gd` failures=0, `living_world.gd` failures=0, `campaign_maps.gd` failures=0, `living_series.gd` failures=0, `sim_stats` smoke (mixed 60 с, `--fixed-fps 60`) exit 0, `validate_bestiary.py` OK. `journey.gd` — те же 4 предсуществующих провала (не связаны с этапами).
 
+## Этапы 3–5 (28.12.2026)
+
+**Этап 3 — `Inventory`.** Правила слотов/бонусов/покупок/продажи/зелий вынесены в `scripts/inventory.gd`; `goblin.gd`, `game_hud.gd`, `journey.gd` используют модуль. `Journey._valid_leader` строго проверяет `gear_slots` (включая пару лука и старые `gear_weapon_tier/gear_armor_tier` 0–3). Тесты: `run_tests.gd` 1867/0; контрольные сиды 3 и 5 после рефакторинга совпали с серией этапов 1–2 (87.9 с / 21% и 88.6 с / 61%, без изменений). `ui.gd`/`living_world.gd`/`campaign_maps.gd` failures=0.
+
+**Этап 4 — окна и команды.** `main._close_top_window()` закрывает верхнее окно (торг/навыки/улучшения/лазарет) раньше привала и работает на паузе; `game.gd` и `game_input.gd` используют один обработчик. `command_village_raid_at` объединяет HUD-кнопку, `F` и бота; операции размещения/найма возвращают `bool` и проверяют цену один раз. UI-тесты покрывают `P → I → Esc` (пауза сохраняется), `K → Esc`, повторный Esc → привал, размещение на паузе, заказ еды через HUD и повтор через бота без двойного списания, найм с отказом. `run_tests.gd` 1867/0, `ui.gd` failures=0.
+
+**Этап 5 — симуляции и автоматизация.** `sim_stats` переведён на мировые часы (`elapsed_source=world_clock`): smoke `mixed` 20 с, `--fixed-fps 60` — `seconds=20.0`, `seconds_active=20.0`, `seconds_world=20.0`, `enemy_think_deferred=330`. `campaign_player` в headless без флагов теперь `visuals_disabled=true` (data-only), с `--visuals=1` — HUD включён; оба smoke-прогона (seed 101, 20 с и 10 с) завершились `[PLAYER] timeout` без ошибок. Guard-ы `_request_redraw`/`_logs_enabled` добавлены в `goblin.gd`/`enemy.gd`/`villager.gd`/`expedition.gd`/`main.gd`; счётчик `enemy_think_deferred`; `tools/check(.ps1)`; `server.py` читает `GOBLIN_LIVE_RUNS_DIR` для резервных live-кадров. Итог: `run_tests.gd` 1875/0, `ui.gd` failures=0, `living_world.gd` failures=0, `campaign_maps.gd` failures=0, `living_series.gd` failures=0, `validate_bestiary.py` OK; `journey.gd` — те же 4 предсуществующих провала.
+
 ## Что проверять в следующих экспериментах
 
 - Серии из нескольких карт с переносом лидеров (рост силы отряда).

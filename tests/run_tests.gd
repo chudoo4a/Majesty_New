@@ -1,6 +1,7 @@
 extends SceneTree
 
 const SpriteStorage = preload("res://scripts/sprite_storage.gd")
+const RunMetrics = preload("res://scripts/run_metrics.gd")
 
 # Minimal GDScript tests for Goblin King prototype.
 # Run (Godot 4): godot4 --headless --path . -s tests/run_tests.gd
@@ -369,6 +370,7 @@ func _init() -> void:
 	_test_review_regressions()
 	_test_stage1_telemetry_fixes()
 	_test_inventory_module()
+	_test_stage5_simulation_resilience()
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
@@ -6022,6 +6024,35 @@ func _test_camp_shop() -> void:
 	sw.free()
 	sw2.free()
 
+
+func _test_stage5_simulation_resilience() -> void:
+	var MainScript = load("res://scripts/main.gd")
+	var m = MainScript.new()
+	# В headless configure_simulation без флага --visuals=1 включает data-only по умолчанию.
+	m.configure_simulation()
+	_assert(m.headless_data_only, "stage5: headless simulation defaults to data-only")
+	_assert(m.run_source == "sim", "stage5: configure_simulation marks run_source")
+	m.configure_simulation(true)
+	_assert(m.headless_data_only, "stage5: explicit without_ui forces data-only")
+	# Счётчик отложенных решений врагов при исчерпанном бюджете 8/кадр.
+	m._enemy_think_budget = 2
+	_assert(m.request_enemy_think() and m.request_enemy_think(), "stage5: enemy think budget grants up to limit")
+	var deferred0: int = int(m.sim_stats.get("enemy_think_deferred", -1))
+	_assert(not m.request_enemy_think(), "stage5: exhausted enemy think budget defers")
+	var deferred1: int = int(m.sim_stats.get("enemy_think_deferred", 0))
+	_assert(deferred0 == 0 and deferred1 == 1, "stage5: deferred enemy thinks counted")
+	m.queue_free()
+	# Логи и перерисовка отключаются в data-only, но включаются при verbose_logs.
+	var prev_data: bool = RunMetrics.data_only
+	RunMetrics.data_only = true
+	m = MainScript.new()
+	m.headless_data_only = true
+	m.verbose_logs = false
+	_assert(not m._logs_enabled(), "stage5: main logs disabled in data-only")
+	m.verbose_logs = true
+	_assert(m._logs_enabled(), "stage5: verbose logs re-enable main logs")
+	m.free()
+	RunMetrics.data_only = prev_data
 
 func _test_inventory_module() -> void:
 	var Inv = load("res://scripts/inventory.gd")

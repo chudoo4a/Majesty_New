@@ -1,0 +1,42 @@
+#!/bin/sh
+# Локальная автоматическая проверка: импорт + ключевые наборы + короткая вылазка.
+# Использование: tools/check (движок ищется как в tools/godot; можно задать GODOT_BIN=/путь/к/godot).
+set -eu
+cd -P "$(/usr/bin/dirname "$0")/.."
+
+engine=${GODOT_BIN:-}
+if [ -z "$engine" ] || [ ! -x "$engine" ]; then
+    for candidate in /Applications/Godot.app/Contents/MacOS/Godot \
+        "$HOME/Applications/Godot.app/Contents/MacOS/Godot" \
+        "$PWD/.godot/engine" /opt/homebrew/bin/godot /usr/local/bin/godot \
+        /usr/bin/godot4 /usr/bin/godot; do
+        if [ -x "$candidate" ] && [ -f "$candidate" ]; then
+            engine=$candidate
+            break
+        fi
+    done
+fi
+if [ -z "$engine" ] || [ ! -x "$engine" ] || [ ! -f "$engine" ]; then
+    echo "Godot 4 не найден. Задайте GODOT_BIN или установите ссылку .godot/engine." >&2
+    exit 1
+fi
+
+echo "== import ($engine)"
+"$engine" --headless --path "$PWD" --import
+
+for suite in run_tests ui living_world campaign_maps; do
+    echo "== tests/$suite.gd"
+    "$engine" --headless --fixed-fps 60 --path "$PWD" -s "res://tests/$suite.gd"
+done
+
+echo "== short campaign (player-cold, balanced, seed 101, 60s)"
+out=$(mktemp "${TMPDIR:-/tmp}/goblin-check.XXXXXX")
+trap 'rm -f "$out"' EXIT
+"$engine" --headless --fixed-fps 60 --path "$PWD" -s res://tests/campaign_player.gd -- \
+    --mode=balanced --seed=101 --living=on --sim-seconds=60 --delay=0 --no-visuals --refresh-world >"$out" 2>&1
+cat "$out"
+if ! grep -q '^\[PLAYER\] ' "$out"; then
+    echo "Нет строки [PLAYER] в короткой вылазке." >&2
+    exit 1
+fi
+echo "== OK"

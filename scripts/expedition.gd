@@ -482,7 +482,12 @@ func _process(delta: float) -> void:
 	_redraw_acc += delta
 	if _redraw_acc >= 0.1:
 		_redraw_acc = 0.0
+		_request_redraw()
+
+func _request_redraw() -> void:
+	if not RunMetrics.data_only:
 		queue_redraw()
+
 
 func is_won() -> bool:
 	if world == null:

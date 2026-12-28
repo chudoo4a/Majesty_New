@@ -207,18 +207,43 @@ def ingest_run(payload):
     return run_id
 
 
+def live_dirs():
+    """Основной каталог live_runs плюс резервные из GOBLIN_LIVE_RUNS_DIR (os.pathsep)."""
+    dirs = [LIVE_DIR]
+    extra = os.environ.get('GOBLIN_LIVE_RUNS_DIR', '')
+    for part in extra.split(os.pathsep):
+        part = part.strip()
+        if part:
+            p = Path(part).expanduser()
+            if p not in dirs:
+                dirs.append(p)
+    return dirs
+
+
 def ingest_live_runs():
-    """Scan tools/sim_dashboard/data/live_runs/*.json and ingest manual runs once.
+    """Scan tools/sim_dashboard/data/live_runs/*.json and fallback directories.
 
     Manual game sessions write scenario='live_play' / source='live_gameplay';
     files starting with '_' are in-progress checkpoints and are skipped.
+    Fallback paths (e.g. Godot user://live_runs when res:// is read-only) can be
+    passed via GOBLIN_LIVE_RUNS_DIR. Deduplication is by session_id.
     """
-    if not LIVE_DIR.exists():
+    dirs = live_dirs()
+    if not any(d.exists() for d in dirs):
         return 0
     init_db()
     conn = db()
     ingested = 0
-    for path in sorted(LIVE_DIR.glob('*.json')):
+    files = []
+    seen_paths = set()
+    for d in dirs:
+        if d.exists():
+            for path in sorted(d.glob('*.json')):
+                key = str(path.resolve())
+                if key not in seen_paths:
+                    seen_paths.add(key)
+                    files.append(path)
+    for path in files:
         if path.name.startswith('_'):
             continue
         try:

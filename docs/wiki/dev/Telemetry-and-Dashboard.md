@@ -30,7 +30,7 @@
 
 Полный снимок прогона: конфигурация (`config`: сборка, сид, сценарий, цены/перезарядки/лимиты стимулов, параметры ИИ, купленные улучшения), счётчики (`counters`), распределение состояний, снимки гоблинов, `decisions`, `osc_metrics`, `world_events`.
 
-Метаданные воспроизводимости в `config`: `git_sha` (из `GOBLIN_GIT_SHA`, `.git_revision` или `.git/HEAD`; `unknown`, если недоступно), `godot_version`, `telemetry_schema` (сейчас 2), `seed`, `scenario`, `sim_hz`, `fixed_fps`, `policy_tree`, `seconds_requested`, `seconds_active`, `ended_reason` (`time_limit` / `won` / `lost`), а также `decisions_total`, `decisions_exported`, `decisions_truncated`, `world_events_total`, `world_events_exported`, `world_events_truncated`. Для ручных живых прогонов те же метаданные пишутся в `config` файла `live_runs/*.json` (плюс `session_id`, `started_at`, `saved_at`, `is_final`).
+Метаданные воспроизводимости в `config`: `git_sha` (из `GOBLIN_GIT_SHA`, `.git_revision` или `.git/HEAD`; `unknown`, если недоступно), `godot_version`, `telemetry_schema` (сейчас 2), `seed`, `scenario`, `sim_hz`, `fixed_fps`, `policy_tree`, `seconds_requested`, `seconds_active`, `seconds_world`, `elapsed_source` (`world_clock` по `main._world_time` или `frame_dt`), `ended_reason` (`time_limit` / `won` / `lost`), а также `decisions_total`, `decisions_exported`, `decisions_truncated`, `world_events_total`, `world_events_exported`, `world_events_truncated`. Для ручных живых прогонов те же метаданные пишутся в `config` файла `live_runs/*.json` (плюс `session_id`, `started_at`, `saved_at`, `is_final`).
 
 `osc_metrics` (policy tree, антиосцилляционный слой): `goblin_decisions`, `choice_decisions` (без событийных записей), `action_switches`, `aba_10s` (паттерны A→B→A в окне 10 с), `osc_index = 100 × aba_10s / choice_decisions`, `close_gap` (разрыв с alt1 < 0.1), `policy_decisions`, `policy_mismatch`, `carry_escort_switches`. Дополнительно в `[SIM]` печатается строка `[SIM] osc: {...}`.
 
@@ -38,9 +38,9 @@
 
 При обычном (не headless) запуске `scripts/main.gd` сам записывает игровую сессию в `tools/sim_dashboard/data/live_runs/`:
 - чекпоинты каждые 15 с — в `_partial_<session>.json` (дашборд их игнорирует);
-- финальный файл `<session>.json` — при победе, поражении, рестарте по `R` или выходе из игры;
+- финальный файл `<session>.json` — при победе, поражении, рестарте по `R` или выходе из игры (запись атомарная: `.tmp` → переименование; финализация только после успешной записи);
 - метки: `scenario="live_play"`, `source="live_gameplay"`, `tags=["live","manual","gameplay"]`, `is_live=true`, `session_id`, `final_reason` (`win`/`loss`/`restart`/`window_close`/`exit`); формат совместим с `[SIM_JSON]` (счётчики, решения, события, таймлайн, `osc_metrics`).
-Headless-симуляции и blind-прогоны выставляют `run_source="sim"` и файлы не создают. `server.py` при старте и при запросах `/api/runs` / `/api/summary` автоматически подхватывает новые файлы из `live_runs/` (один раз на `session_id` через таблицу `live_sessions`) и пишет в `runs.source`. В дашборде есть фильтр «Источник» (`source=sim` / `source=live_gameplay`), а живые прогоны подписаны «Живой прогон (ручная игра)» и считаются отдельной карточкой «Живых прогонов». В `runs` также хранятся `session_id` и `tags`.
+Headless-симуляции и blind-прогоны выставляют `run_source="sim"` и файлы не создают. `server.py` при старте и при запросах `/api/runs` / `/api/summary` автоматически подхватывает новые файлы из `live_runs/` (один раз на `session_id` через таблицу `live_sessions`) и пишет в `runs.source`. Если игра писала в резервный `user://live_runs`, укажите каталоги через `GOBLIN_LIVE_RUNS_DIR` (через `os.pathsep`); сервер просканирует их вместе с основным. В дашборде есть фильтр «Источник» (`source=sim` / `source=live_gameplay`), а живые прогоны подписаны «Живой прогон (ручная игра)» и считаются отдельной карточкой «Живых прогонов». В `runs` также хранятся `session_id` и `tags`.
 
 ## Бот для прогонов (`tests/bot_autoplay.gd`)
 
@@ -139,7 +139,7 @@ python3 server.py          # Windows: run_dashboard.bat
 ## Ограничения интерпретации
 
 - **Один прогон — не стратегия.** Симуляции детерминированы при фиксированном шаге и сиде, но разные сиды дают разные карты; выводы о балансе делаются по сериям и парам «до/после» на одних сидах (см. `Experiments.md`).
-- **`seconds` — активное время.** После `WON`/`LOST` сбор прекращается; `seconds_active`/`seconds` меньше `seconds_requested`, а `ended_reason` показывает причину остановки. Сравнивать длительность нужно по `seconds_active`.
+- **`seconds` — активное время.** После `WON`/`LOST` сбор прекращается; `seconds_active`/`seconds` / `seconds_world` считаются по мировым часам `main._world_time` (`elapsed_source=world_clock`) и меньше `seconds_requested`, а `ended_reason` показывает причину остановки. Сравнивать длительность нужно по `seconds_active`. Счётчик `enemy_think_deferred` в `counters` показывает, сколько раз враг откладывал решение из-за лимита 8 решений на кадр.
 - **Журналы обрезаются.** `decision_log` ограничен 2000 записями (обрезка пачкой), `world_event_log` — 1000. `decisions_total`/`world_events_total` считают все записи, `*_exported` — попавшие в файл, `*_truncated=true` предупреждает о потере хвоста. Для полной картины используйте `osc_metrics`, счётчики и временной ряд, а не только сырой лог.
 - **`osc_metrics` считаются по экспортированному `decision_log` и включают только choice-решения** (без событийных записей); при сильной обрезке журнала метрика может быть смещена к концу прогона.
 - **`policy_tree` влияет на поведение.** Сравнивать прогоны нужно с одинаковым флагом `--policy-tree`; по умолчанию в игре он выключен, а сценарии с `--policy-tree=1` проверяют гибрид.

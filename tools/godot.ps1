@@ -44,7 +44,11 @@ if ($command -cin 'player', 'player-fast', 'player-cold') {
                 Write-Warning 'Project settings changed. Using editor. Run tools/install-sim-release.ps1 again.'
             }
         }
+    } else {
+        # headless-симулятор по умолчанию data-only; player — явный opt-in с HUD.
+        $bot += '--visuals=1'
     }
+
     $options = $fixed
     if (!$engine) { $options += @('-s', 'res://tests/campaign_player.gd') }
     $options += @('--') + $bot

@@ -558,7 +558,7 @@ func _refresh_visuals() -> void:
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_warrior_anim = "idle"
 	_warrior_anim_t = 0.0
-	queue_redraw()
+	_request_redraw()
 
 func _base_attack_range_for_type() -> float:
 	match goblin_type:
@@ -988,7 +988,8 @@ func learn_tree_talent(node_id: String) -> bool:
 			"goblin": goblin_name, "type": talent_tree_key(), "talent": node_id,
 			"name": str(n.get("name", node_id)), "cost": cost, "level": level, "personal_gold_left": personal_gold,
 		})
-	_log("TREE_TALENT %s cost=%dg wallet=%d" % [node_id, cost, personal_gold])
+	if _logs_enabled():
+		_log("TREE_TALENT %s cost=%dg wallet=%d" % [node_id, cost, personal_gold])
 	return true
 
 func reset_talent_tree(cost_gold: int = 10) -> bool:
@@ -1365,7 +1366,8 @@ func _evolve_to(target_key: String) -> bool:
 			"strength": strength, "agility": agility, "str_growth": str_growth, "agi_growth": agi_growth,
 			"potential": pot_now, "aptitude": aptitude.duplicate(true),
 		})
-	_log("EVOLVE %s -> %s lv=%d pot=%.2f str_growth=%d agi_growth=%d" % [_type_name_for_id(old_type), _type_name_for_id(new_type), level, pot_now, str_growth, agi_growth])
+	if _logs_enabled():
+		_log("EVOLVE %s -> %s lv=%d pot=%.2f str_growth=%d agi_growth=%d" % [_type_name_for_id(old_type), _type_name_for_id(new_type), level, pot_now, str_growth, agi_growth])
 	if world != null and world.has_method("_show_note"):
 		world._show_note("%s становится: %s!" % [goblin_name, _type_name_for_id(new_type)])
 	if world != null and world.has_method("spawn_float_text"):
@@ -1393,7 +1395,8 @@ func _maybe_specialize() -> bool:
 	_stat("specialization_" + pick)
 	if world != null and world.has_method("record_world_event"):
 		world.record_world_event("goblin_specialized", {"name": goblin_name, "type": _spec_key_for_type(goblin_type), "spec": pick, "spec_name": specialization_name_ru(), "level": level, "str_growth": str_growth, "agi_growth": agi_growth})
-	_log("SPECIALIZE %s %s lv=%d str_growth=%d agi_growth=%d" % [_spec_key_for_type(goblin_type), pick, level, str_growth, agi_growth])
+	if _logs_enabled():
+		_log("SPECIALIZE %s %s lv=%d str_growth=%d agi_growth=%d" % [_spec_key_for_type(goblin_type), pick, level, str_growth, agi_growth])
 	if world != null and world.has_method("_show_note"):
 		world._show_note("%s — новая ветка: %s!" % [goblin_name, specialization_name_ru()])
 	return true
@@ -1647,7 +1650,8 @@ func receive_bounty_reward(gold_amount: int, exp_amount: int, _kind: String = ""
 	personal_gold += g_amt
 	if e_amt > 0:
 		gain_exp(e_amt, "reward")
-	_log("REWARD kind=%s +%dg +%dexp wallet=%d" % [_kind, g_amt, e_amt, personal_gold])
+	if _logs_enabled():
+		_log("REWARD kind=%s +%dg +%dexp wallet=%d" % [_kind, g_amt, e_amt, personal_gold])
 
 func level_up(source: String = "") -> void:
 	level += 1
@@ -1687,7 +1691,7 @@ func _process(delta: float) -> void:
 		if _death_anim_active:
 			_death_anim_t += delta
 			_bob_t += delta
-			queue_redraw()
+			_request_redraw()
 			if _death_anim_t >= _ai_death_time():
 				_death_anim_active = false
 				queue_free()
@@ -1748,7 +1752,7 @@ func _process(delta: float) -> void:
 		_act(delta)
 	if _warrior_ai_ready:
 		_update_warrior_ai_anim(delta)
-	queue_redraw()
+	_request_redraw()
 
 func _count_allies_in_radius(radius: float, limit: int = 2147483647) -> int:
 	if world == null or not world.has_method("get_goblins"):
@@ -1926,7 +1930,8 @@ func _update_healing(delta: float) -> void:
 			if _is_escape_complete():
 				hp = mini(max_hp, hp + maxi(1, int(ceil(max_hp * 0.06))))
 			if _can_exit_heal():
-				_log("HEAL_DONE hp=%d/%d" % [hp, max_hp])
+				if _logs_enabled():
+					_log("HEAL_DONE hp=%d/%d" % [hp, max_hp])
 				state = State.WANDER
 				_engage_lock_cd = ENGAGE_LOCK_TIME
 				_flee_exit_cooldown = 8.0
@@ -2009,7 +2014,8 @@ func consume_food_node(food_node: Variant) -> float:
 		world.on_food_eaten(self, kind, base_nutrition, gain, source_type)
 	elif world != null and world.has_method("inc_stat"):
 		world.inc_stat("food_eaten")
-	_log("EAT_FOOD kind=%s base=%.0f gain=%.1f lv=%d appet=%.2f motiv=%.0f" % [kind, base_nutrition, gain, level, MeatDropsScript.appetite_mult(level), carry_motivation])
+	if _logs_enabled():
+		_log("EAT_FOOD kind=%s base=%.0f gain=%.1f lv=%d appet=%.2f motiv=%.0f" % [kind, base_nutrition, gain, level, MeatDropsScript.appetite_mult(level), carry_motivation])
 	if kind == "meat" and world != null and world.has_method("spawn_float_text") and world is Node and (world as Node).is_inside_tree():
 		world.spawn_float_text(pos + Vector2(0, -20), "+%d мотивации (мясо)" % int(round(gain)), Color(1.0, 0.62, 0.48))
 	return gain
@@ -2171,7 +2177,8 @@ func _decide() -> void:
 		if not ("has_target" in king and king.has_target):
 			if _carry_no_target_time < 1.5:
 				return
-			_log("DETACH reason=no_target")
+			if _logs_enabled():
+				_log("DETACH reason=no_target")
 			_record_decision("detach", "no_target", 0.0, king, {"motivation": carry_motivation, "state_before": "CARRYING", "chain": "carry_end"})
 			_detach_from_king()
 			return
@@ -2182,7 +2189,8 @@ func _decide() -> void:
 			if def_target != null:
 				var plan_def: Dictionary = _best_attack_plan(true)
 				if plan_def.has("target") and plan_def["target"] != null and not plan_def.get("rejected", false):
-					_log("DETACH reason=defend_king")
+					if _logs_enabled():
+						_log("DETACH reason=defend_king")
 					_record_decision("detach", "defend_king", 0.0, king, {"motivation": carry_motivation, "state_before": "CARRYING", "chain": "carry_interrupt"})
 					_detach_from_king(false)
 					_attack_target = plan_def["target"]
@@ -2196,7 +2204,8 @@ func _decide() -> void:
 					return
 				# План отклонён (силы/ratio), но король реально в опасности: не бежать блуждать, а занять позицию у короля.
 				if ("under_attack_timer" in king) and float(king.under_attack_timer) > 0.0:
-					_log("DETACH reason=defend_king_guard")
+					if _logs_enabled():
+						_log("DETACH reason=defend_king_guard")
 					_record_decision("detach", "defend_king_guard", 0.0, king, {"motivation": carry_motivation, "state_before": "CARRYING", "chain": "carry_interrupt"})
 					_detach_from_king(false)
 					state = State.MOVE_TO_TARGET
@@ -2208,7 +2217,8 @@ func _decide() -> void:
 					return
 		# Meter empty => leave stretcher and go do own business.
 		if carry_motivation <= 0.0:
-			_log("DETACH reason=no_motivation")
+			if _logs_enabled():
+				_log("DETACH reason=no_motivation")
 			_record_decision("detach", "no_motivation", 0.0, king, {"motivation": carry_motivation, "state_before": "CARRYING", "chain": "carry_drop"})
 			_detach_from_king()
 		return
@@ -2436,7 +2446,8 @@ func _decide() -> void:
 						enemy_power_v = float(plan.get("enemy_power", 0.0))
 						if ratio_v < req_v:
 							reason = "too_risky_ratio"
-					_log("NO_ATTACK nearby=%s d=%.0f hp=%d/%d motiv=%.0f ratio=%.2f req=%.2f allies=%d" % [str(ne.name), global_position.distance_to(ne.global_position), hp, max_hp, carry_motivation, ratio_v, req_v, allies_v])
+					if _logs_enabled():
+						_log("NO_ATTACK nearby=%s d=%.0f hp=%d/%d motiv=%.0f ratio=%.2f req=%.2f allies=%d" % [str(ne.name), global_position.distance_to(ne.global_position), hp, max_hp, carry_motivation, ratio_v, req_v, allies_v])
 					_stat("no_attack")
 					_record_decision("no_attack", reason, ratio_v, ne, {"dist": global_position.distance_to(ne.global_position), "hp": hp, "hp_max": max_hp, "motivation": carry_motivation, "ratio": ratio_v, "required": req_v, "allies": allies_v, "enemy_power": enemy_power_v})
 
@@ -2568,7 +2579,8 @@ func _decide() -> void:
 			alts.append(c)
 			if alts.size() >= 2:
 				break
-		_log("DECIDE action=%s score=%.2f hp=%d/%d motiv=%.0f carry_need=%.2f roam=%s alt1=%s/%.2f alt2=%s/%.2f" % [best_action, best_score, hp, max_hp, carry_motivation, _carry_need_factor(), str(_roam_timer > 0.0), str(alts[0].get("action","")) if alts.size()>0 else "-", float(alts[0].get("score",0.0)) if alts.size()>0 else 0.0, str(alts[1].get("action","")) if alts.size()>1 else "-", float(alts[1].get("score",0.0)) if alts.size()>1 else 0.0])
+		if _logs_enabled():
+			_log("DECIDE action=%s score=%.2f hp=%d/%d motiv=%.0f carry_need=%.2f roam=%s alt1=%s/%.2f alt2=%s/%.2f" % [best_action, best_score, hp, max_hp, carry_motivation, _carry_need_factor(), str(_roam_timer > 0.0), str(alts[0].get("action","")) if alts.size()>0 else "-", float(alts[0].get("score",0.0)) if alts.size()>0 else 0.0, str(alts[1].get("action","")) if alts.size()>1 else "-", float(alts[1].get("score",0.0)) if alts.size()>1 else 0.0])
 		var nearest := _find_nearest_enemy()
 		var extra := {
 			"prev": prev,
@@ -2680,7 +2692,8 @@ func _decide() -> void:
 			if _attack_target != null and is_instance_valid(_attack_target):
 				var ratio_v: float = float(plan.get("ratio", 0.0))
 				var req_v: float = float(plan.get("required", 0.0))
-				_log("ATTACK target=%s ratio=%.2f req=%.2f hp=%d/%d motiv=%.0f" % [str(_attack_target.name), ratio_v, req_v, hp, max_hp, carry_motivation])
+				if _logs_enabled():
+					_log("ATTACK target=%s ratio=%.2f req=%.2f hp=%d/%d motiv=%.0f" % [str(_attack_target.name), ratio_v, req_v, hp, max_hp, carry_motivation])
 				_stat("attack_started")
 		"attack_lair":
 			_cancel_roam()
@@ -2688,7 +2701,8 @@ func _decide() -> void:
 			state = State.ATTACKING
 			_attack_commit_cd = ATTACK_COMMIT_TIME
 			if _attack_target != null and is_instance_valid(_attack_target):
-				_log("ATTACK_LAIR target=%s ratio=%.2f req=%.2f hp=%d/%d" % [str(_attack_target.name), float(best_lair_plan.get("ratio", 0.0)), float(best_lair_plan.get("required", 0.0)), hp, max_hp])
+				if _logs_enabled():
+					_log("ATTACK_LAIR target=%s ratio=%.2f req=%.2f hp=%d/%d" % [str(_attack_target.name), float(best_lair_plan.get("ratio", 0.0)), float(best_lair_plan.get("required", 0.0)), hp, max_hp])
 				_stat("attack_lair_started")
 				var lid_now: int = int(_attack_target.get_instance_id())
 				if lid_now != _last_attack_lair_id:
@@ -2809,7 +2823,8 @@ func _try_attach_to_king() -> bool:
 	state = State.CARRYING
 	_add_aptitude("carry", CARRY_ATTACH_APTITUDE)
 	set_meta("want_carry", false)
-	_log("CARRY attached slot=%d motiv=%.1f" % [slot, carry_motivation])
+	if _logs_enabled():
+		_log("CARRY attached slot=%d motiv=%.1f" % [slot, carry_motivation])
 	_stat("carry_attached")
 	_record_decision("carry_attach", "at_stretcher", carry_motivation, king, {"slot": slot, "king_target": str(king.target_position) if king != null else "", "chain": "carry_start"})
 	if world != null and world.has_method("record_world_event"):
@@ -2849,7 +2864,8 @@ func _start_flee(policy_extra: Dictionary = {}) -> void:
 	_exp_goal_kind = ""
 	_detach_from_king()
 	state = State.FLEEING
-	_log("FLEE hp=%d/%d morale=%.2f burst=%.1f" % [hp, max_hp, _morale, _burst_damage])
+	if _logs_enabled():
+		_log("FLEE hp=%d/%d morale=%.2f burst=%.1f" % [hp, max_hp, _morale, _burst_damage])
 	_stat("flee_started")
 	var flee_extra: Dictionary = {"morale": _morale, "burst": _burst_damage, "hp": hp, "hp_max": max_hp}
 	for pk: Variant in policy_extra.keys():
@@ -3502,7 +3518,20 @@ func _cancel_shop_trip() -> void:
 		_current_choice = ""
 		_pick_wander_target(true)
 
+func _logs_enabled() -> bool:
+	if not RunMetrics.data_only:
+		return true
+	return world != null and ("verbose_logs" in world) and bool(world.verbose_logs)
+
+
+func _request_redraw() -> void:
+	if not RunMetrics.data_only:
+		queue_redraw()
+
+
 func _log(msg: String) -> void:
+	if not _logs_enabled():
+		return
 	var prefix := "[Goblin:%s]" % goblin_name
 	if world != null and world.has_method("log_event"):
 		world.log_event(prefix + " " + msg)
@@ -3647,7 +3676,8 @@ func _on_arrived() -> void:
 			_loot_shout_timer = 0.0
 			state = State.LOOTING
 			_stat("village_raid_started")
-			_log("LOOT start %s/%s village=%s" % [str(_loot_target.get("kind","")), str(_loot_target.get("index",0)), str(_raid_village.village_id) if _raid_village != null else "?"])
+			if _logs_enabled():
+				_log("LOOT start %s/%s village=%s" % [str(_loot_target.get("kind","")), str(_loot_target.get("index",0)), str(_raid_village.village_id) if _raid_village != null else "?"])
 			_record_decision("loot", "village_loot_start", 0.0, _raid_village, {"kind": str(_loot_target.get("kind","")), "loot_index": int(_loot_target.get("index", 0))})
 			return
 		_abort_loot(true)
@@ -3695,7 +3725,8 @@ func _on_arrived() -> void:
 					var main_node := get_parent()
 					if main_node != null and main_node.has_method("spawn_float_text"):
 						main_node.spawn_float_text(global_position + Vector2(0, -28), "+%d зол. +%d опыта" % [rg, re], Color(0.6,0.9,1.0))
-					_log("CLAIM_EXPLORE +%d зол. +%d опыта" % [rg, re])
+					if _logs_enabled():
+						_log("CLAIM_EXPLORE +%d зол. +%d опыта" % [rg, re])
 					_stat("reward_claimed")
 					_stat("explore_claimed")
 					var stim_id := str(_gather_target.name) if _gather_target != null and is_instance_valid(_gather_target) else ""
@@ -3725,7 +3756,8 @@ func _on_arrived() -> void:
 						# Кучка камней частично разобрана — остаток остаётся лежать на месте.
 						consumed = true
 						if stone_tgt is Node2D:
-							(stone_tgt as Node2D).queue_redraw()
+							if not RunMetrics.data_only:
+								(stone_tgt as Node2D).queue_redraw()
 					if consumed:
 						stones += take_n
 						# Боеприпасный камень даёт совсем лёгкую долю склонности к сбору (не превращает пеонов в собирателей).
@@ -3870,7 +3902,8 @@ func _start_loot(v: Node, target: Dictionary) -> void:
 		if world != null and world.has_method("record_world_event"):
 			world.record_world_event("village_raid_failed", {"by": goblin_name, "village_id": int(v.village_id) if "village_id" in v else -1, "reason": "unreachable", "x": pos.x, "y": pos.y})
 		_record_decision("loot_abort", "unreachable", 0.0, v, {"kind": str(target.get("kind", "")), "loot_index": int(target.get("index", 0))})
-		_log("RAID unreachable village=%s kind=%s dist=%.0f" % [str(v.village_id) if "village_id" in v else "?", str(target.get("kind", "")), global_position.distance_to(pos)])
+		if _logs_enabled():
+			_log("RAID unreachable village=%s kind=%s dist=%.0f" % [str(v.village_id) if "village_id" in v else "?", str(target.get("kind", "")), global_position.distance_to(pos)])
 		state = State.WANDER
 		_pick_wander_target(true)
 		return
@@ -3881,7 +3914,8 @@ func _start_loot(v: Node, target: Dictionary) -> void:
 	state = State.MOVE_TO_TARGET
 	set_meta("want_loot", true)
 	_record_decision("raid_village", str(target.get("reason", "village_raid")), 0.0, v, {"kind": str(target.get("kind", "")), "loot_index": int(target.get("index", 0))})
-	_log("RAID -> village=%s kind=%s dist=%.0f" % [str(v.village_id), str(target.get("kind", "")), global_position.distance_to(pos)])
+	if _logs_enabled():
+		_log("RAID -> village=%s kind=%s dist=%.0f" % [str(v.village_id), str(target.get("kind", "")), global_position.distance_to(pos)])
 
 func _abort_loot(blocked: bool = true) -> void:
 	var was_looting: bool = state == State.LOOTING or (state == State.MOVE_TO_TARGET and _raid_village != null)
@@ -3893,7 +3927,8 @@ func _abort_loot(blocked: bool = true) -> void:
 		_raid_cooldown = maxf(_raid_cooldown, LOOT_ABORT_COOLDOWN)
 	if was_looting:
 		_record_decision("loot_abort", "villager_interrupt" if blocked else "target_lost", 0.0, null, {})
-		_log("LOOT abort blocked=%s" % str(blocked))
+		if _logs_enabled():
+			_log("LOOT abort blocked=%s" % str(blocked))
 
 func _village_by_id(vid: int) -> Node:
 	if vid < 0 or world == null or not world.has_method("get_villages"):
@@ -4029,7 +4064,8 @@ func _update_looting(delta: float) -> void:
 		var vid: int = int(_raid_village.village_id) if _raid_village != null and is_instance_valid(_raid_village) else -1
 		var res: Dictionary = _raid_village.apply_loot(kind, idx, self) if _raid_village != null and is_instance_valid(_raid_village) else {}
 		if not res.is_empty():
-			_log("LOOTED village=%s kind=%s treasury=%d personal=%d anger=%d" % [str(vid), str(res.get("kind", "")), int(res.get("treasury", 0)), int(res.get("personal", 0)), int(res.get("anger", 0))])
+			if _logs_enabled():
+				_log("LOOTED village=%s kind=%s treasury=%d personal=%d anger=%d" % [str(vid), str(res.get("kind", "")), int(res.get("treasury", 0)), int(res.get("personal", 0)), int(res.get("anger", 0))])
 		_clear_intents()
 		state = State.WANDER
 		_pick_wander_target(true)
@@ -4158,7 +4194,8 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 		return
 	var dodge_ch: float = tree_fx("dodge_chance")
 	if dodge_ch > 0.0 and randf() < dodge_ch:
-		_log("DODGE")
+		if _logs_enabled():
+			_log("DODGE")
 		return
 	var dmg_in: int = amount
 	var hp_ratio_td: float = float(hp) / float(maxi(1, max_hp))
@@ -4219,7 +4256,8 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 		if state == State.FLEEING and world != null and world.has_method("inc_stat"):
 			world.inc_stat("goblin_died_fleeing")
 		alive = false
-		_log("DEAD hp=%d" % hp)
+		if _logs_enabled():
+			_log("DEAD hp=%d" % hp)
 		_record_decision("dead", "killed", 0.0, _attacker, {"by": str(_attacker.name) if _attacker != null and is_instance_valid(_attacker) else ""})
 		_detach_from_king()
 		if world != null and world.has_method("on_goblin_died"):
@@ -4228,7 +4266,7 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 			_warrior_anim = "death"
 			_death_anim_t = 0.0
 			_death_anim_active = true
-			queue_redraw()
+			_request_redraw()
 		else:
 			queue_free()
 		return
@@ -4251,7 +4289,8 @@ func _detach_from_king(wander_away: bool = true) -> void:
 		else:
 			_pick_wander_target(false)
 	if was_carrying:
-		_log("DETACH carry_motivation=%.1f hp=%d/%d" % [carry_motivation, hp, max_hp])
+		if _logs_enabled():
+			_log("DETACH carry_motivation=%.1f hp=%d/%d" % [carry_motivation, hp, max_hp])
 		_stat("carry_detached")
 		if world != null and world.has_method("record_world_event"):
 			world.record_world_event("carry_detach", {"by": goblin_name, "by_id": str(get_instance_id()), "motivation": carry_motivation, "hp": hp, "wander_away": wander_away})
@@ -4595,7 +4634,8 @@ func _recalc_path() -> bool:
 					state = State.WANDER
 					_pick_wander_target(true)
 		_stat("path_fail")
-		_log("NAV empty_path to=%s from=%s" % [str(target_pos), str(global_position)])
+		if _logs_enabled():
+			_log("NAV empty_path to=%s from=%s" % [str(target_pos), str(global_position)])
 		_record_decision("path_fail", "empty_path", 0.0, null, {"to_x": target_pos.x, "to_y": target_pos.y, "from_x": global_position.x, "from_y": global_position.y, "failed_id": failed_id})
 		return false
 	_path_fail_streak = 0
@@ -5073,7 +5113,8 @@ func _do_flee(delta: float) -> void:
 		_engage_lock_cd = ENGAGE_LOCK_TIME
 		_burst_damage = 0.0
 		_flee_exit_cooldown = 8.0
-		_log("HEAL_START hp=%d/%d" % [hp, max_hp])
+		if _logs_enabled():
+			_log("HEAL_START hp=%d/%d" % [hp, max_hp])
 		return
 	# if arrived but still not safe, force replan next frame
 	if _arrived_at_target():
@@ -5278,7 +5319,8 @@ func _begin_roam() -> bool:
 		world.inc_stat("roam_events")
 		if best.distance_to(home) > leash:
 			world.inc_stat("roam_beyond_leash")
-	_log("ROAM start anchor=%s R=%.0f leash=%.0f ambition=%.2f bravado=%.2f" % [str(_roam_anchor), R, leash, _ambition(), _bravado()])
+	if _logs_enabled():
+		_log("ROAM start anchor=%s R=%.0f leash=%.0f ambition=%.2f bravado=%.2f" % [str(_roam_anchor), R, leash, _ambition(), _bravado()])
 	return true
 
 func _bounty_bonus_for_target(target: Node) -> float:

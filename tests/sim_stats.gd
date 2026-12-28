@@ -46,6 +46,9 @@ var requested_seconds: float = 0.0
 var active_seconds: float = 0.0
 var ended_reason: String = "time_limit"
 var fixed_fps_mode: bool = false
+var world_time_start: float = 0.0
+var world_time_total: float = 0.0
+var elapsed_source: String = "world_clock"
 
 func _get_arg(name: String, default_val: String) -> String:
 	var env := OS.get_environment(name.to_upper())
@@ -114,21 +117,32 @@ func _init() -> void:
 
 	requested_seconds = sim_seconds
 	var elapsed := 0.0
+	var last_elapsed := 0.0
 	var sample_acc := 0.0
 	var next_event := 5.0
 	var dt: float = 1.0 / sim_hz
+	var has_world_clock: bool = "_world_time" in main
+	world_time_start = float(main._world_time) if has_world_clock else 0.0
+	elapsed_source = "world_clock" if has_world_clock else "frame_dt"
 	while elapsed < requested_seconds:
 		# Не собираем состояния после завершения партии (победа/поражение).
 		if not _sim_playing(main):
 			ended_reason = "won" if int(main.phase) == 1 else "lost"
 			break
 		await process_frame
+		# Время отчёта берём из мировых часов main, а не из счётчика кадров:
+		# при любой калибровке time_scale длительность совпадает с игровым временем.
+		if has_world_clock:
+			elapsed = maxf(0.0, float(main._world_time) - world_time_start)
+		else:
+			elapsed += dt
+		var step: float = maxf(0.0, elapsed - last_elapsed)
+		last_elapsed = elapsed
 		if not _sim_playing(main):
 			ended_reason = "won" if int(main.phase) == 1 else "lost"
 			break
 		_collect_new_decisions(main)
-		elapsed += dt
-		sample_acc += dt
+		sample_acc += step
 		if elapsed >= next_event:
 			_scenario_events(main, elapsed)
 			next_event += 10.0
@@ -136,6 +150,7 @@ func _init() -> void:
 			sample_acc = 0.0
 			_sample(main, elapsed)
 	active_seconds = elapsed
+	world_time_total = maxf(0.0, float(main._world_time) - world_time_start) if has_world_clock else elapsed
 
 	_print_report(main, elapsed)
 	var metrics_ok: bool = _assert_metrics(main, elapsed)
@@ -531,6 +546,8 @@ func _print_report(main: Node, elapsed: float) -> void:
 		"sim_seconds": sim_seconds,
 		"seconds_requested": requested_seconds,
 		"seconds_active": active_seconds,
+		"seconds_world": world_time_total,
+		"elapsed_source": elapsed_source,
 		"ended_reason": ended_reason,
 		"scenario": scenario,
 		"seed": sim_seed,

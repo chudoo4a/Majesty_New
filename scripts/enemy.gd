@@ -623,7 +623,8 @@ func _consume_forage_target() -> void:
 					"enemy": name, "enemy_type": int(enemy_type), "lair_id": lair_id,
 					"gold": gold_amount, "x": pos.x, "y": pos.y,
 				})
-		_log("STOLE gold=%d lair=%d" % [gold_amount, lair_id])
+		if _logs_enabled():
+			_log("STOLE gold=%d lair=%d" % [gold_amount, lair_id])
 	else:
 		if world != null:
 			if world.has_method("inc_stat"):
@@ -633,7 +634,8 @@ func _consume_forage_target() -> void:
 					"enemy": name, "enemy_type": int(enemy_type), "lair_id": lair_id,
 					"food_kind": food_kind, "source": food_source, "x": pos.x, "y": pos.y,
 				})
-		_log("FORAGE food=%s src=%s" % [food_kind, food_source])
+		if _logs_enabled():
+			_log("FORAGE food=%s src=%s" % [food_kind, food_source])
 	_enter_state(EnemyState.HOME_IDLE)
 
 
@@ -857,7 +859,7 @@ func _process(delta: float) -> void:
 	_act(delta)
 	# Перерисовываем только видимые LOD 0/1; далёкий LOD 2 за пределами кадра не тратит кадры.
 	if _lod_level <= 1:
-		queue_redraw()
+		_request_redraw()
 
 func _enter_state(new_state: EnemyState) -> void:
 	var prev := state
@@ -1443,9 +1445,23 @@ func gain_exp(amount: int) -> void:
 	if level >= level_cap:
 		exp_points = mini(exp_points, maxi(0, exp_to_next - 1))
 	if leveled:
-		_log("[ENEMY] level_up %s level=%d cap=%d" % [name, level, level_cap])
+		if _logs_enabled():
+			_log("[ENEMY] level_up %s level=%d cap=%d" % [name, level, level_cap])
+
+func _logs_enabled() -> bool:
+	if not RunMetrics.data_only:
+		return true
+	return world != null and ("verbose_logs" in world) and bool(world.verbose_logs)
+
+
+func _request_redraw() -> void:
+	if not RunMetrics.data_only:
+		queue_redraw()
+
 
 func _log(msg: String) -> void:
+	if not _logs_enabled():
+		return
 	if world != null and world.has_method("_log"):
 		world._log(msg)
 

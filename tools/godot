@@ -29,6 +29,9 @@ case "${1-play}" in
         set -- "--mode=$style" "--seed=$seed" "--living=$living" "--sim-seconds=$seconds" "--delay=$delay"
         if [ "$command" != player ]; then
             set -- "$@" --no-visuals
+        else
+            # headless-симулятор по умолчанию data-only; player — явный opt-in с HUD.
+            set -- "$@" --visuals=1
         fi
         if [ "$command" = player-cold ]; then
             set -- "$@" --refresh-world
