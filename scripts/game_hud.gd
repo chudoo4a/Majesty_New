@@ -36,6 +36,7 @@ const UI = preload("res://scripts/ui_style.gd")
 const SkillTreeViewScript = preload("res://scripts/skill_tree_view.gd")
 const TalentTreesScript = preload("res://scripts/talent_trees.gd")
 const CampShopScript = preload("res://scripts/camp_shop.gd")
+const InventoryScript = preload("res://scripts/inventory.gd")
 
 const UNIT_NAMES: Array[String] = ["Пеон", "Носильщик", "Воин", "Собиратель", "Лучник", "Барабанщик"]
 const UNIT_ICON_FILES: Array[String] = ["unit_peon", "unit_carrier", "unit_warrior", "unit_gatherer", "unit_archer", "unit_drummer"]
@@ -1214,7 +1215,7 @@ func _update_inspector_loadout(g: Variant) -> void:
 	for i in range(_loadout_item_cells.size()):
 		var slot: String = ["right", "left", "armor"][i]
 		var cell: Dictionary = _loadout_item_cells[i]
-		var it: Dictionary = g.gear_item(slot) if g.has_method("gear_item") else {}
+		var it: Dictionary = InventoryScript.slot_item(g.gear_slots, slot) if ("gear_slots" in g and g.gear_slots is Dictionary) else {}
 		var nm: Label = cell["name"]
 		var bn: Label = cell["bonus"]
 		var cap: Label = cell["caption"]
@@ -1595,16 +1596,14 @@ func refresh_trade_ui() -> void:
 			if not is_instance_valid(g):
 				continue
 			if "potion_slots" in g:
-				for st: Dictionary in g.potion_slots:
-					var k: String = str(st.get("kind", ""))
-					potion_counts[k] = int(potion_counts.get(k, 0)) + int(st.get("count", 0))
+				for kind_i: String in CampShopScript.POTION_ORDER:
+					var pn: int = InventoryScript.potion_count(g.potion_slots, kind_i)
+					if pn > 0:
+						potion_counts[kind_i] = int(potion_counts.get(kind_i, 0)) + pn
 			if "gear_slots" in g and g.gear_slots is Dictionary:
-				for sl: Variant in (g.gear_slots as Dictionary).keys():
-					var it: Variant = (g.gear_slots as Dictionary)[sl]
-					if it is Dictionary:
-						var iid: String = str((it as Dictionary).get("id", ""))
-						if iid == "bow" and str(sl) == "left":
-							continue
+				for eq_v: Variant in InventoryScript.equipped_unique(g.gear_slots):
+					var iid: String = str((eq_v as Dictionary).get("id", ""))
+					if iid != "":
 						gear_counts[iid] = int(gear_counts.get(iid, 0)) + 1
 	lines.append("[b]ЛАВКА · ЗЕЛЬЯ[/b]")
 	var mult: float = float(main.goblin_shop_price_mult()) if main.has_method("goblin_shop_price_mult") else 1.0

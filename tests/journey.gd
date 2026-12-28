@@ -177,6 +177,51 @@ func _saves() -> void:
 		check(not run.restore(path) and run.world_seed == 101 and run.active == 1, "invalid roster mutated run")
 	run.nodes[1].next = [0]
 	check(run.save(path) and not run.restore(path), "backward edge")
+	# Валидация gear_slots вождя в сохранении.
+	var lpath := "user://leader_gear_%d.save" % Time.get_ticks_usec()
+	var base := {"version":1, "seed":101, "arc":Journey.BELL, "history":[], "active":1, "leaders":[], "gold":0}
+	var good_leader := {"name":"Вождь", "is_leader":true, "type":2, "level":3,
+		"gear_slots":{"right":{"id":"sword","tier":2}, "left":{"id":"shield","tier":1}, "armor":{"id":"armor","tier":3}},
+		"gear_weapon_tier":2, "gear_armor_tier":3}
+	base.leaders = [good_leader]
+	var lf := FileAccess.open(lpath, FileAccess.WRITE); lf.store_var(base); lf.close()
+	var lr := Journey.new(5, Journey.FEAST)
+	check(lr.restore(lpath) and lr.leaders.size() == 1 and str((lr.leaders[0].gear_slots.get("right", {}) as Dictionary).get("id", "")) == "sword", "valid leader gear accepted")
+	var valid_bow := {"name":"Лучник", "is_leader":true, "type":4, "level":2,
+		"gear_slots":{"right":{"id":"bow","tier":3}, "left":{"id":"bow","tier":3}}}
+	base.leaders = [valid_bow]
+	lf = FileAccess.open(lpath, FileAccess.WRITE); lf.store_var(base); lf.close()
+	lr = Journey.new(5, Journey.FEAST)
+	check(lr.restore(lpath), "valid bow leader gear accepted")
+	var legacy_leader := {"name":"Старик", "is_leader":true, "type":2, "level":2, "gear_weapon_tier":2, "gear_armor_tier":1}
+	base.leaders = [legacy_leader]
+	lf = FileAccess.open(lpath, FileAccess.WRITE); lf.store_var(base); lf.close()
+	lr = Journey.new(5, Journey.FEAST)
+	check(lr.restore(lpath), "legacy leader tiers accepted")
+	var bad_gears := [
+		{"right":{"id":"unknown","tier":1}},
+		{"right":{"id":"bow","tier":1}},
+		{"right":{"id":"bow","tier":1}, "left":{"id":"bow","tier":2}},
+		{"right":{"id":"bow","tier":1}, "left":{"id":"shield","tier":1}},
+		{"right":{"id":"sword","tier":4}},
+		{"right":{"id":"sword","tier":"1"}},
+		{"left":{"id":"sword","tier":1}},
+		{"right":{"id":"sword","tier":1}, "head":{"id":"armor","tier":1}},
+		[],
+	]
+	for bg in bad_gears:
+		var bad_leader: Dictionary = legacy_leader.duplicate(true)
+		bad_leader["gear_slots"] = bg
+		base.leaders = [bad_leader]
+		lf = FileAccess.open(lpath, FileAccess.WRITE); lf.store_var(base); lf.close()
+		lr = Journey.new(5, Journey.FEAST)
+		check(not lr.restore(lpath), "invalid leader gear rejected: %s" % str(bg))
+	var bad_legacy := {"name":"Старик", "is_leader":true, "type":2, "level":2, "gear_weapon_tier":4}
+	base.leaders = [bad_legacy]
+	lf = FileAccess.open(lpath, FileAccess.WRITE); lf.store_var(base); lf.close()
+	lr = Journey.new(5, Journey.FEAST)
+	check(not lr.restore(lpath), "invalid legacy gear tier rejected")
+	DirAccess.remove_absolute(lpath)
 	DirAccess.remove_absolute(path)
 
 func _revive(world) -> void:

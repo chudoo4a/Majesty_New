@@ -11,6 +11,7 @@ const GoblinCombatPlannerScript = preload("res://scripts/goblin_combat_planner.g
 const MeatDropsScript = preload("res://scripts/meat_drops.gd")
 const TalentTreesScript = preload("res://scripts/talent_trees.gd")
 const CampShopScript = preload("res://scripts/camp_shop.gd")
+const InventoryScript = preload("res://scripts/inventory.gd")
 
 enum GoblinType { PEON, CARRIER, WARRIOR, GATHERER, ARCHER, DRUMMER }
 enum State { IDLE, WANDER, MOVE_TO_TARGET, CARRYING, GATHERING, GUARDING, ATTACKING, FLEEING, HEALING, LOOTING }
@@ -1510,7 +1511,7 @@ func make_snapshot() -> Dictionary:
 		"aptitude": aptitude.duplicate(true),
 		"base_attack_range": base_attack_range,
 		"is_leader": is_leader,
-		"gear_slots": gear_slots.duplicate(true),
+		"gear_slots": InventoryScript.normalize_slots(gear_slots),
 		"gear_weapon_tier": gear_weapon_tier,
 		"gear_armor_tier": gear_armor_tier,
 	}
@@ -1558,23 +1559,7 @@ func apply_snapshot(snap: Dictionary) -> void:
 	stones = int(snap.get("stones", 0))
 	var hist_src: Variant = snap.get("action_history", {})
 	action_history = (hist_src as Dictionary).duplicate(true) if hist_src is Dictionary else {}
-	gear_slots = {}
-	var gs_src: Variant = snap.get("gear_slots", null)
-	if gs_src is Dictionary:
-		for slot: Variant in (gs_src as Dictionary).keys():
-			var it: Variant = (gs_src as Dictionary)[slot]
-			if it is Dictionary and str(it.get("id", "")) != "":
-				gear_slots[str(slot)] = {"id": str(it.get("id", "")), "tier": clampi(int(it.get("tier", 1)), 1, 3)}
-	else:
-		# Миграция старых снимков: gear_weapon_tier/gear_armor_tier → слоты предметов.
-		var old_w: int = clampi(int(snap.get("gear_weapon_tier", 0)), 0, 3)
-		var old_a: int = clampi(int(snap.get("gear_armor_tier", 0)), 0, 3)
-		if old_w > 0:
-			var wid: String = CampShopScript.item_for_class_default(int(goblin_type))
-			for sl: Variant in CampShopScript.item_slots(wid):
-				gear_slots[str(sl)] = {"id": wid, "tier": old_w}
-		if old_a > 0:
-			gear_slots["armor"] = {"id": "armor", "tier": old_a}
+	gear_slots = InventoryScript.from_snapshot(snap, int(goblin_type))
 	_sync_legacy_gear_tiers()
 	potion_slots.clear()
 	is_leader = bool(snap.get("is_leader", false))
@@ -3082,10 +3067,7 @@ func _update_shop_potions_timers(delta: float) -> void:
 		_maybe_use_potions()
 
 func gear_item(slot: String) -> Dictionary:
-	var it: Variant = gear_slots.get(slot, null)
-	if it is Dictionary and str((it as Dictionary).get("id", "")) != "":
-		return it as Dictionary
-	return {}
+	return InventoryScript.slot_item(gear_slots, slot)
 
 
 func _gear_item_tier(slot: String) -> int:
@@ -3094,24 +3076,8 @@ func _gear_item_tier(slot: String) -> int:
 
 
 func _gear_bonus_sum(kind: String) -> float:
-	# Двуручный предмет (лук) лежит и в right, и в left — учитываем его один раз.
-	var total: float = 0.0
-	var seen: Dictionary = {}
-	for slot: Variant in gear_slots.keys():
-		var it: Variant = gear_slots[slot]
-		if not (it is Dictionary):
-			continue
-		var iid: String = str((it as Dictionary).get("id", ""))
-		var itier: int = int((it as Dictionary).get("tier", 0))
-		if iid == "" or itier <= 0 or seen.has(iid):
-			continue
-		if not CampShopScript.item_allowed(int(goblin_type), iid):
-			continue
-		seen[iid] = true
-		var def: Dictionary = CampShopScript.item_def(iid)
-		if str(def.get("bonus_kind", "")) == kind:
-			total += CampShopScript.item_bonus(iid, itier)
-	return total
+	# Двуручный предмет (лук) лежит и в right, и в left — Inventory учитывает его один раз.
+	return InventoryScript.bonus_sum(gear_slots, int(goblin_type), kind)
 
 
 func _gear_hp_mult() -> float:
@@ -3131,59 +3097,30 @@ func _gear_dmg_mult() -> float:
 func _gear_range_bonus() -> float:
 	if goblin_type != GoblinType.ARCHER:
 		return 0.0
-	var total: float = 0.0
-	var seen: Dictionary = {}
-	for slot: Variant in gear_slots.keys():
-		var it: Variant = gear_slots[slot]
-		if not (it is Dictionary):
-			continue
-		var iid: String = str((it as Dictionary).get("id", ""))
-		if iid == "" or seen.has(iid):
-			continue
-		if CampShopScript.item_allowed(int(goblin_type), iid):
-			seen[iid] = true
-			total += CampShopScript.item_range_bonus(iid, int((it as Dictionary).get("tier", 0)))
-	return total
+	return InventoryScript.range_bonus(gear_slots, int(goblin_type))
 
 
 func _gear_armor_extra() -> int:
-	var it: Dictionary = gear_item("armor")
-	if it.is_empty():
-		return 0
-	if CampShopScript.item_allowed(int(goblin_type), str(it.get("id", ""))) and int(it.get("tier", 0)) >= 3:
-		return CampShopScript.ARMOR_TIER3_ARMOR
-	return 0
+	return InventoryScript.armor_extra(gear_slots, int(goblin_type))
 
 
 func _sync_legacy_gear_tiers() -> void:
 	# Производные legacy-поля: тир классового оружия (правая рука; для лука — оба) и тир брони.
-	var it_r: Dictionary = gear_item("right")
-	var it_l: Dictionary = gear_item("left")
-	gear_weapon_tier = int(it_r.get("tier", 0)) if not it_r.is_empty() else 0
-	if gear_weapon_tier <= 0 and not it_l.is_empty():
-		gear_weapon_tier = int(it_l.get("tier", 0))
-	gear_armor_tier = _gear_item_tier("armor")
+	var lt: Dictionary = InventoryScript.legacy_tiers(gear_slots)
+	gear_weapon_tier = int(lt.get("weapon", 0))
+	gear_armor_tier = int(lt.get("armor", 0))
 
 
 func _potion_tier_by_kind(kind: String) -> int:
-	for p: Dictionary in potion_slots:
-		if str(p.get("kind", "")) == kind and int(p.get("count", 0)) > 0:
-			return int(p.get("tier", 1))
-	return 0
+	return InventoryScript.potion_tier(potion_slots, kind)
 
 
 func _potion_count_by_kind(kind: String) -> int:
-	for p: Dictionary in potion_slots:
-		if str(p.get("kind", "")) == kind:
-			return int(p.get("count", 0))
-	return 0
+	return InventoryScript.potion_count(potion_slots, kind)
 
 
 func potion_stack_total() -> int:
-	var n: int = 0
-	for p: Dictionary in potion_slots:
-		n += int(p.get("count", 0))
-	return n
+	return InventoryScript.potion_total(potion_slots)
 
 
 func _can_use_potion(kind: String) -> bool:
@@ -3195,24 +3132,16 @@ func _can_use_potion(kind: String) -> bool:
 
 
 func _use_potion(kind: String) -> bool:
-	var idx: int = -1
-	for i in range(potion_slots.size()):
-		if str(potion_slots[i].get("kind", "")) == kind:
-			idx = i
-			break
-	if idx < 0:
+	var res: Dictionary = InventoryScript.use_potion(potion_slots, kind)
+	if not bool(res.get("ok", false)):
 		return false
-	var entry: Dictionary = potion_slots[idx]
-	var tier: int = clampi(int(entry.get("tier", 1)), 1, 3)
-	var val: float = CampShopScript.potion_value(kind, tier)
-	entry["count"] = int(entry.get("count", 0)) - 1
-	if int(entry["count"]) <= 0:
-		potion_slots.remove_at(idx)
+	var tier: int = int(res.get("tier", 1))
+	var val: float = float(res.get("value", 0.0))
 	if kind == "vigor":
 		carry_motivation = clampf(carry_motivation + val, 0.0, 100.0)
 	else:
-		potion_buffs[kind] = {"t": CampShopScript.potion_duration(kind, tier), "value": val, "tier": tier}
-	potion_cds[kind] = CampShopScript.potion_cooldown(kind, tier)
+		potion_buffs[kind] = {"t": float(res.get("duration", 0.0)), "value": val, "tier": tier}
+	potion_cds[kind] = float(res.get("cooldown", 0.0))
 	potion_global_cd = CampShopScript.POTION_GLOBAL_CD
 	_stat("potion_used")
 	if world != null and world.has_method("record_world_event"):
@@ -3289,31 +3218,21 @@ func _shop_pick_potion(camp: Node) -> Dictionary:
 			all_kinds.append(k)
 	for kind_v: Variant in all_kinds:
 		var kind: String = str(kind_v)
-		var existing: Dictionary = {}
-		for p: Dictionary in potion_slots:
-			if str(p.get("kind", "")) == kind:
-				existing = p
-				break
-		if not existing.is_empty():
-			var existing_count: int = int(existing.get("count", 0))
+		var idx: int = InventoryScript.potion_index(potion_slots, kind)
+		if idx >= 0:
+			var existing_count: int = int((potion_slots[idx] as Dictionary).get("count", 0))
 			if existing_count >= CampShopScript.POTION_STACK_MAX:
 				continue
-			var cur_tier: int = clampi(int(existing.get("tier", 1)), 1, 3)
-			var cur_price: int = CampShopScript.potion_price(kind, cur_tier, mult)
-			var best_tier: int = 0
-			var best_cost: int = 0
+			var cur_tier: int = InventoryScript.potion_tier(potion_slots, kind)
 			for tier: int in [3, 2, 1]:
 				if tier < cur_tier or not bool(world.potion_tier_unlocked(tier)):
 					continue
-				var c: int = CampShopScript.potion_price(kind, tier, mult)
-				# Улучшение всего стака до более высокого тира оплачивается целиком (разница за все имеющиеся зелья + новое).
-				var full_cost: int = c if tier == cur_tier else maxi(1, (c - cur_price) * existing_count + c)
+				# Стоимость с учётом апгрейда всего стака (разница за все имеющиеся зелья + новое).
+				var full_cost: int = InventoryScript.potion_purchase_cost(potion_slots, kind, tier, mult)
+				if full_cost <= 0:
+					continue
 				if full_cost <= budget:
-					best_tier = tier
-					best_cost = full_cost
-					break
-			if best_tier > 0:
-				return {"kind": "potion", "id": kind, "tier": best_tier, "cost": best_cost, "stacked": true}
+					return {"kind": "potion", "id": kind, "tier": tier, "cost": full_cost, "stacked": true}
 		else:
 			if potion_slots.size() >= max_slots:
 				continue
@@ -3496,14 +3415,10 @@ func _act_shop_trip(delta: float) -> void:
 
 
 func _sell_item_half(slot: String, mult: float) -> int:
-	var it: Dictionary = gear_item(slot)
-	if it.is_empty():
-		return 0
-	var refund: int = int(round(float(CampShopScript.item_price(str(it.get("id", "")), int(it.get("tier", 1)), mult)) * CampShopScript.SELL_REFUND_RATIO))
-	gear_slots.erase(slot)
-	if world != null and world.has_method("inc_stat"):
-		world.inc_stat("gear_sold")
-	return refund
+	var res: Dictionary = InventoryScript.sell_slot(gear_slots, slot, mult)
+	if bool(res.get("sold", false)):
+		_stat("gear_sold")
+	return int(res.get("refund", 0))
 
 
 func _shop_complete_purchase(trip_kind: String) -> bool:
@@ -3515,27 +3430,15 @@ func _shop_complete_purchase(trip_kind: String) -> bool:
 		var cand: Dictionary = _shop_pick_potion(camp)
 		if cand.is_empty():
 			return false
-		var cost: int = int(cand.get("cost", 0))
-		if personal_gold < cost:
+		var max_slots: int = int(world.max_potion_slots()) if world != null and world.has_method("max_potion_slots") else 2
+		var pres: Dictionary = InventoryScript.apply_potion_purchase(potion_slots, personal_gold, cand, max_slots)
+		if not bool(pres.get("ok", false)):
 			return false
-		personal_gold -= cost
-		var pid: String = str(cand.get("id", "rage"))
-		var ptier: int = int(cand.get("tier", 1))
-		var stack: Dictionary = {}
-		for p: Dictionary in potion_slots:
-			if str(p.get("kind", "")) == pid:
-				stack = p
-				break
-		if stack.is_empty():
-			potion_slots.append({"kind": pid, "tier": ptier, "count": 1})
-		else:
-			stack["count"] = mini(CampShopScript.POTION_STACK_MAX, int(stack.get("count", 0)) + 1)
-			stack["tier"] = maxi(int(stack.get("tier", 1)), ptier)
-		var after_count: int = 0
-		for p2: Dictionary in potion_slots:
-			if str(p2.get("kind", "")) == pid:
-				after_count = int(p2.get("count", 0))
-				break
+		var cost: int = int(pres.get("cost", 0))
+		personal_gold = int(pres.get("gold_after", personal_gold))
+		var pid: String = str(pres.get("item", ""))
+		var ptier: int = int(pres.get("tier", 1))
+		var after_count: int = int(pres.get("count", 0))
 		_stat("potion_bought")
 		_stat("personal_gold_spent_shop", cost)
 		if world != null:
@@ -3546,48 +3449,29 @@ func _shop_complete_purchase(trip_kind: String) -> bool:
 	var gear: Dictionary = _shop_pick_gear(camp)
 	if gear.is_empty():
 		return false
-	var g_cost: int = int(gear.get("cost", 0))
-	if personal_gold < g_cost:
-		return false
-	personal_gold -= g_cost
-	var gid: String = str(gear.get("id", ""))
-	var gslots: Array = CampShopScript.item_slots(gid)
-	var g_tier: int = int(gear.get("tier", 1))
-	var prev_tier: int = 0
-	var refund: int = 0
-	if gid == "bow":
-		# Лук занимает оба слота рук: всё, что было в руках, продаётся за 50%.
-		for sl2: String in ["right", "left"]:
-			var old_it: Dictionary = gear_item(sl2)
-			if old_it.is_empty():
-				continue
-			if str(old_it.get("id", "")) == "bow":
-				prev_tier = maxi(prev_tier, int(old_it.get("tier", 0)))
-				gear_slots.erase(sl2)
-			else:
-				refund += _sell_item_half(sl2, mult)
-		gear_slots["right"] = {"id": "bow", "tier": g_tier}
-		gear_slots["left"] = {"id": "bow", "tier": g_tier}
-	else:
-		var slot_name: String = str(gslots[0])
-		var old2: Dictionary = gear_item(slot_name)
-		if not old2.is_empty() and str(old2.get("id", "")) == gid:
-			prev_tier = int(old2.get("tier", 0))
-		elif not old2.is_empty():
-			refund += _sell_item_half(slot_name, mult)
-		gear_slots[slot_name] = {"id": gid, "tier": g_tier}
-	personal_gold += refund
 	var old_max: int = max_hp
+	var gres: Dictionary = InventoryScript.apply_gear_purchase(gear_slots, personal_gold, gear, mult)
+	if not bool(gres.get("ok", false)):
+		return false
+	var g_cost: int = int(gres.get("cost", 0))
+	var refund: int = int(gres.get("refund", 0))
+	var gid: String = str(gres.get("item", ""))
+	var g_tier: int = int(gres.get("tier", 1))
+	var gslots: Array = CampShopScript.item_slots(gid)
+	personal_gold = int(gres.get("gold_after", personal_gold))
+	var sold_count: int = int(gres.get("sold_count", 0))
+	if sold_count > 0:
+		_stat("gear_sold", sold_count)
 	_sync_legacy_gear_tiers()
 	_recalc_stats()
 	if gid == "armor":
 		hp = min(max_hp, hp + maxi(0, max_hp - old_max))
-	_stat("gear_upgraded" if prev_tier > 0 else "gear_bought")
+	_stat("gear_upgraded" if bool(gres.get("upgraded", false)) else "gear_bought")
 	_stat("personal_gold_spent_forge", maxi(0, g_cost - refund))
 	if world != null:
 		if world.has_method("record_world_event"):
-			world.record_world_event("gear_equipped", {"goblin": goblin_name, "item": gid, "slot": str(ggear_slot_for_event(gid)), "tier": g_tier, "cost": g_cost, "refund": refund, "personal_gold_after": personal_gold, "camp_id": int(camp.camp_id)})
-	_record_decision("buy_gear", "camp_shop", float(g_cost), camp, {"item": gid, "tier": g_tier, "slot": gslots[0] if not gslots.is_empty() else "", "personal_gold_after": personal_gold})
+			world.record_world_event("gear_equipped", {"goblin": goblin_name, "item": gid, "slot": str(gres.get("slot", ggear_slot_for_event(gid))), "tier": g_tier, "cost": g_cost, "refund": refund, "personal_gold_after": personal_gold, "camp_id": int(camp.camp_id)})
+	_record_decision("buy_gear", "camp_shop", float(g_cost), camp, {"item": gid, "tier": g_tier, "slot": str(gres.get("slot", gslots[0] if not gslots.is_empty() else "")), "personal_gold_after": personal_gold})
 	if world != null and world.has_method("_show_note"):
 		world._show_note("%s: %s (−%dg)" % [goblin_name, CampShopScript.item_name(gid, g_tier), g_cost - refund])
 	return true

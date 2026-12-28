@@ -368,6 +368,7 @@ func _init() -> void:
 	_test_camp_shop()
 	_test_review_regressions()
 	_test_stage1_telemetry_fixes()
+	_test_inventory_module()
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
@@ -6021,6 +6022,128 @@ func _test_camp_shop() -> void:
 	sw.free()
 	sw2.free()
 
+
+func _test_inventory_module() -> void:
+	var Inv = load("res://scripts/inventory.gd")
+	var Shop = load("res://scripts/camp_shop.gd")
+	var G = load("res://scripts/goblin.gd")
+	# --- Валидация и нормализация слотов ---
+	_assert(Inv.valid_slots({}), "inventory: empty slots valid")
+	_assert(Inv.valid_slots({"right": {"id": "sword", "tier": 2}, "left": {"id": "shield", "tier": 1}, "armor": {"id": "armor", "tier": 3}}), "inventory: sword+shield+armor valid")
+	_assert(Inv.valid_slots({"right": {"id": "bow", "tier": 2}, "left": {"id": "bow", "tier": 2}}), "inventory: complete bow pair valid")
+	_assert(not Inv.valid_slots({"right": {"id": "bow", "tier": 2}}), "inventory: incomplete bow pair invalid")
+	_assert(not Inv.valid_slots({"right": {"id": "bow", "tier": 1}, "left": {"id": "bow", "tier": 2}}), "inventory: bow tier mismatch invalid")
+	_assert(not Inv.valid_slots({"right": {"id": "bow", "tier": 1}, "left": {"id": "shield", "tier": 1}}), "inventory: bow with shield invalid")
+	_assert(not Inv.valid_slots({"right": {"id": "unknown", "tier": 1}}), "inventory: unknown item invalid")
+	_assert(not Inv.valid_slots({"right": {"id": "shield", "tier": 1}}), "inventory: item in wrong slot invalid")
+	_assert(not Inv.valid_slots({"right": {"id": "sword", "tier": 0}}), "inventory: tier 0 invalid")
+	_assert(not Inv.valid_slots({"right": {"id": "sword", "tier": 4}}), "inventory: tier 4 invalid")
+	_assert(not Inv.valid_slots({"right": {"id": "sword", "tier": "1"}}), "inventory: non-int tier invalid")
+	_assert(not Inv.valid_slots({"head": {"id": "armor", "tier": 1}}), "inventory: unknown slot invalid")
+	_assert(not Inv.valid_slots([]), "inventory: non-dict slots invalid")
+	# Нормализация: неизвестные предметы отбрасываются, неполная пара лука чинится/снимается.
+	var norm_unknown: Dictionary = Inv.normalize_slots({"right": {"id": "mystery", "tier": 2}, "armor": {"id": "armor", "tier": 9}})
+	_assert(norm_unknown.size() == 1 and int((norm_unknown.get("armor", {}) as Dictionary).get("tier", 0)) == 3, "inventory: normalize drops unknown and clamps tier")
+	var norm_partial: Dictionary = Inv.normalize_slots({"right": {"id": "bow", "tier": 2}})
+	_assert(str((norm_partial.get("left", {}) as Dictionary).get("id", "")) == "bow" and int((norm_partial.get("left", {}) as Dictionary).get("tier", 0)) == 2, "inventory: normalize completes partial bow")
+	var norm_mismatch: Dictionary = Inv.normalize_slots({"right": {"id": "bow", "tier": 1}, "left": {"id": "bow", "tier": 3}})
+	_assert(int((norm_mismatch.get("right", {}) as Dictionary).get("tier", 0)) == 3 and int((norm_mismatch.get("left", {}) as Dictionary).get("tier", 0)) == 3, "inventory: normalize equalizes bow tiers")
+	var norm_conflict: Dictionary = Inv.normalize_slots({"right": {"id": "sword", "tier": 1}, "left": {"id": "bow", "tier": 2}})
+	_assert(str((norm_conflict.get("right", {}) as Dictionary).get("id", "")) == "sword" and not norm_conflict.has("left"), "inventory: normalize drops conflicting bow")
+	# --- Бонусы: уникальный обход, лук один раз, несовместимый класс без бонуса ---
+	var bow_slots := {"right": {"id": "bow", "tier": 3}, "left": {"id": "bow", "tier": 3}}
+	_assert(Inv.equipped_unique(bow_slots).size() == 1, "inventory: bow counted once in unique list")
+	_assert(absf(Inv.bonus_sum(bow_slots, 4, "ranged_dmg") - 0.12) < 0.001, "inventory: bow bonus once")
+	_assert(absf(Inv.range_bonus(bow_slots, 4) - 30.0) < 0.01, "inventory: bow range bonus once")
+	_assert(absf(Inv.range_bonus(bow_slots, 2) - 0.0) < 0.001, "inventory: wrong class gets no bow bonus")
+	var mix_slots := {"right": {"id": "sword", "tier": 2}, "left": {"id": "shield", "tier": 3}, "armor": {"id": "armor", "tier": 3}}
+	_assert(absf(Inv.bonus_sum(mix_slots, 2, "melee_dmg") - 0.09) < 0.001 and absf(Inv.bonus_sum(mix_slots, 2, "hp") - 0.04) < 0.001 and Inv.armor_extra(mix_slots, 2) == 1, "inventory: sword/shield/armor bonuses independent")
+	var lt: Dictionary = Inv.legacy_tiers(bow_slots)
+	_assert(int(lt.get("weapon", 0)) == 3 and int(lt.get("armor", 0)) == 0, "inventory: legacy tiers from bow pair")
+	# --- Покупка зелий через модуль: отказ, успех, апгрейд стака, лимит слота/стака ---
+	var potions: Array = []
+	var gold := 10
+	var deny: Dictionary = Inv.apply_potion_purchase(potions, gold, {"kind": "potion", "id": "rage", "tier": 1, "cost": 18}, 2)
+	_assert(not bool(deny.get("ok", true)) and potions.is_empty(), "inventory: potion refusal leaves state untouched")
+	var buy1: Dictionary = Inv.apply_potion_purchase(potions, 100, {"kind": "potion", "id": "rage", "tier": 1, "cost": 18}, 2)
+	_assert(bool(buy1.get("ok", false)) and int(buy1.get("gold_after", 0)) == 82 and potions.size() == 1 and int((potions[0] as Dictionary).get("count", 0)) == 1, "inventory: potion purchase cost 18 once")
+	_assert(Inv.potion_count(potions, "rage") == 1 and Inv.potion_tier(potions, "rage") == 1 and Inv.potion_total(potions) == 1, "inventory: potion counters")
+	# Стак из 2 зелий I: покупка II стоит (23-18)*2+23 = 33.
+	(potions[0] as Dictionary)["count"] = 2
+	_assert(Inv.potion_purchase_cost(potions, "rage", 2, 1.0) == 33, "inventory: stack upgrade cost for 2 doses")
+	_assert(Inv.potion_purchase_cost(potions, "rage", 0, 1.0) == 0 and Inv.potion_purchase_cost(potions, "nope", 1, 1.0) == 0, "inventory: invalid potion cost rejected")
+	var up: Dictionary = Inv.apply_potion_purchase(potions, 50, {"kind": "potion", "id": "rage", "tier": 2, "cost": 33}, 2)
+	_assert(bool(up.get("ok", false)) and int(up.get("gold_after", 0)) == 17 and int((potions[0] as Dictionary).get("count", 0)) == 3 and int((potions[0] as Dictionary).get("tier", 0)) == 2, "inventory: stack upgrade applies to whole stack")
+	var lower: Dictionary = Inv.apply_potion_purchase(potions, 50, {"kind": "potion", "id": "rage", "tier": 1, "cost": 18}, 2)
+	_assert(not bool(lower.get("ok", true)) and int((potions[0] as Dictionary).get("count", 0)) == 3, "inventory: cannot buy lower tier into higher stack")
+	(potions[0] as Dictionary)["count"] = 10
+	_assert(Inv.potion_purchase_cost(potions, "rage", 2, 1.0) == 0, "inventory: full stack blocks cost")
+	var full: Dictionary = Inv.apply_potion_purchase(potions, 50, {"kind": "potion", "id": "rage", "tier": 2, "cost": 23}, 2)
+	_assert(not bool(full.get("ok", true)) and int((potions[0] as Dictionary).get("count", 0)) == 10, "inventory: full stack blocks purchase")
+	(potions[0] as Dictionary)["count"] = 1
+	var second: Dictionary = Inv.apply_potion_purchase(potions, 50, {"kind": "potion", "id": "swift", "tier": 1, "cost": 14}, 2)
+	_assert(bool(second.get("ok", false)) and potions.size() == 2, "inventory: second potion slot")
+	var third: Dictionary = Inv.apply_potion_purchase(potions, 50, {"kind": "potion", "id": "vigor", "tier": 1, "cost": 12}, 2)
+	_assert(not bool(third.get("ok", true)) and potions.size() == 2, "inventory: third slot blocked")
+	# Использование: расход 1 дозы, пустой стак освобождает слот.
+	(potions[0] as Dictionary)["count"] = 1
+	var use1: Dictionary = Inv.use_potion(potions, "rage")
+	_assert(bool(use1.get("ok", false)) and int(use1.get("tier", 0)) == 2 and potions.size() == 1 and Inv.potion_count(potions, "rage") == 0, "inventory: use potion decrements and frees slot")
+	_assert(not bool(Inv.use_potion(potions, "rage").get("ok", true)), "inventory: using absent potion fails")
+	# --- Покупка/продажа снаряжения через модуль ---
+	var gs: Dictionary = {}
+	var gdeny: Dictionary = Inv.apply_gear_purchase(gs, 10, {"kind": "gear", "id": "sword", "tier": 1, "cost": 45}, 1.0)
+	_assert(not bool(gdeny.get("ok", true)) and gs.is_empty(), "inventory: gear refusal leaves state untouched")
+	var gbad: Dictionary = Inv.apply_gear_purchase(gs, 100, {"kind": "gear", "id": "mystery", "tier": 1, "cost": 1}, 1.0)
+	_assert(not bool(gbad.get("ok", true)) and gs.is_empty(), "inventory: unknown gear rejected")
+	var gbuy: Dictionary = Inv.apply_gear_purchase(gs, 100, {"kind": "gear", "id": "sword", "tier": 1, "cost": 45}, 1.0)
+	_assert(bool(gbuy.get("ok", false)) and int(gbuy.get("gold_after", 0)) == 55 and str(Inv.slot_item(gs, "right").get("id", "")) == "sword", "inventory: sword purchase right hand")
+	var gshield: Dictionary = Inv.apply_gear_purchase(gs, 55, {"kind": "gear", "id": "shield", "tier": 1, "cost": 35}, 1.0)
+	_assert(bool(gshield.get("ok", false)) and int(gshield.get("gold_after", 0)) == 20 and str(Inv.slot_item(gs, "left").get("id", "")) == "shield", "inventory: shield purchase left hand")
+	# Замена меча на апгрейд с зачётом: меч II стоит 95, старый меч I зачитывается 45 → 50.
+	gs = {"right": {"id": "sword", "tier": 1}}
+	var gup: Dictionary = Inv.apply_gear_purchase(gs, 50, {"kind": "gear", "id": "sword", "tier": 2, "cost": 50}, 1.0)
+	_assert(bool(gup.get("ok", false)) and bool(gup.get("upgraded", false)) and int(gup.get("refund", 0)) == 0 and int(gup.get("gold_after", 0)) == 0 and int(Inv.slot_item(gs, "right").get("tier", 0)) == 2, "inventory: sword upgrade trade-in")
+	# Замена другого предмета продаёт старый за 50%; лук занимает обе руки и продаёт меч+щит.
+	gs = {"right": {"id": "sword", "tier": 1}, "left": {"id": "shield", "tier": 1}, "armor": {"id": "armor", "tier": 1}}
+	var gbow: Dictionary = Inv.apply_gear_purchase(gs, 100, {"kind": "gear", "id": "bow", "tier": 1, "cost": 55}, 1.0)
+	var exp_refund: int = int(round(45 * 0.5)) + int(round(35 * 0.5))
+	_assert(bool(gbow.get("ok", false)) and int(gbow.get("sold_count", 0)) == 2 and int(gbow.get("refund", 0)) == exp_refund and int(gbow.get("gold_after", 0)) == 100 - 55 + exp_refund, "inventory: bow sells both hands at 50%")
+	_assert(str(Inv.slot_item(gs, "right").get("id", "")) == "bow" and str(Inv.slot_item(gs, "left").get("id", "")) == "bow" and str(Inv.slot_item(gs, "armor").get("id", "")) == "armor", "inventory: bow occupies both hands, armor kept")
+	var gbow2: Dictionary = Inv.apply_gear_purchase(gs, 110, {"kind": "gear", "id": "bow", "tier": 2, "cost": 110}, 1.0)
+	_assert(bool(gbow2.get("ok", false)) and bool(gbow2.get("upgraded", false)) and int(gbow2.get("sold_count", 0)) == 0 and int(Inv.slot_item(gs, "left").get("tier", 0)) == 2, "inventory: bow upgrade keeps both hands")
+	# Продажа слота.
+	var sold: Dictionary = Inv.sell_slot(gs, "left", 1.0)
+	var sell_gs: Dictionary = gs
+	# (gs содержит лук; продаём armor, чтобы проверить 50%)
+	var sold_armor: Dictionary = Inv.sell_slot(sell_gs, "armor", 1.0)
+	_assert(bool(sold.get("sold", false)) and int(sold.get("refund", 0)) == int(round(110 * 0.5)) and int(sold_armor.get("refund", 0)) == 20 and not sell_gs.has("armor"), "inventory: sell slot refund 50% and clear")
+	var sold_empty: Dictionary = Inv.sell_slot(sell_gs, "armor", 1.0)
+	_assert(not bool(sold_empty.get("sold", true)) and int(sold_empty.get("refund", -1)) == 0, "inventory: sell empty slot no-op")
+	# --- Интеграция с гоблином: снимок/смерть/воскрешение и лидер в кампании ---
+	var a = G.new()
+	a.goblin_type = G.GoblinType.ARCHER
+	a._apply_type_base_stats()
+	a._recalc_stats()
+	var ar_base: float = float(a.attack_range)
+	a.gear_slots = {"right": {"id": "bow", "tier": 2}, "left": {"id": "bow", "tier": 2}}
+	a._sync_legacy_gear_tiers()
+	a._recalc_stats()
+	_assert(absf(a.attack_range - ar_base - 20.0) < 0.01 and a.gear_weapon_tier == 2 and a.gear_armor_tier == 0, "inventory: goblin recalc uses module for bow")
+	var asnap: Dictionary = a.make_snapshot()
+	var a2 = G.new()
+	a2.goblin_type = G.GoblinType.ARCHER
+	a2._apply_type_base_stats()
+	a2.apply_snapshot(asnap)
+	_assert(str(a2.gear_item("right").get("id", "")) == "bow" and str(a2.gear_item("left").get("id", "")) == "bow" and absf(a2.attack_range - a.attack_range) < 0.01, "inventory: snapshot roundtrip keeps bow and bonus")
+	# Неизвестный предмет и неполная пара лука в снимке не ломают загрузку.
+	asnap["gear_slots"] = {"right": {"id": "ghost", "tier": 2}, "left": {"id": "bow", "tier": 1}}
+	var a3 = G.new()
+	a3.goblin_type = G.GoblinType.ARCHER
+	a3._apply_type_base_stats()
+	a3.apply_snapshot(asnap)
+	_assert(str(a3.gear_item("right").get("id", "")) == "bow" and str(a3.gear_item("left").get("id", "")) == "bow" and int(a3.gear_item("right").get("tier", 0)) == 1, "inventory: snapshot normalizes unknown and completes partial bow")
+	a.free(); a2.free(); a3.free()
 
 func _test_stage1_telemetry_fixes() -> void:
 	var G = load("res://scripts/goblin.gd")

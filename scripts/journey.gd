@@ -25,6 +25,7 @@ const Living = preload("res://scripts/living_world.gd")
 const State = preload("res://scripts/world/world_state.gd")
 const WorldSave = preload("res://scripts/world/world_save.gd")
 const Generator = preload("res://scripts/world/world_generator.gd")
+const Inventory = preload("res://scripts/inventory.gd")
 var living: State
 
 func ensure_world() -> void:
@@ -298,4 +299,9 @@ func _valid_leader(snap: Dictionary) -> bool:
 		for value in snap.get(key,{}).values():
 			if typeof(value) not in [TYPE_INT,TYPE_FLOAT]:
 				return false
+	if snap.has("gear_slots") and not Inventory.valid_slots(snap.get("gear_slots")):
+		return false
+	for key in ["gear_weapon_tier","gear_armor_tier"]:
+		if snap.has(key) and (not snap[key] is int or snap[key] < 0 or snap[key] > Inventory.TIER_MAX):
+			return false
 	return snap.get("talents",[]) is Array
