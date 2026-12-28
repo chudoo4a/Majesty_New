@@ -909,6 +909,8 @@ func goblin_roster_free_slots() -> int:
 
 
 func _try_spawn_goblin_paid(type: Goblin.GoblinType, at_pos: Vector2 = Vector2.INF) -> bool:
+	if not is_command_allowed():
+		return false
 	if get_goblins().size() + revive_queue.size() >= MAX_GOBLINS:
 		_show_note("Отряд заполнен: максимум %d гоблинов (с учётом очереди оживления)" % MAX_GOBLINS)
 		return false
@@ -1262,30 +1264,30 @@ func notify_village_recovered(v: Node) -> void:
 	record_world_event("village_recovered", {"village_id": int(v.village_id), "name": v.display_name_ru, "x": v.global_position.x, "y": v.global_position.y, "villagers": v._alive_count()})
 	_show_note("%s восстановлена и снова готова дать отпор." % v.display_name_ru)
 
-func _place_village_raid_marker(v: Node) -> void:
+func _place_village_raid_marker(v: Node) -> bool:
 	if phase != GamePhase.PLAYING or v == null or not is_instance_valid(v):
-		return
+		return false
 	var type: Stimulus.StimulusType = Stimulus.StimulusType.VILLAGE_RAID
 	var cost: int = int(stim_costs.get(type, 0))
 	var cd: float = float(stim_cd_left.get(type, 0.0))
 	if cd > 0.0:
 		_show_note("Кулдаун: %.1fс" % cd)
-		return
+		return false
 	if _count_active_stimuli(type) >= int(stim_max_active.get(type, 99)):
 		_show_note("Лимит меток грабежа")
-		return
+		return false
 	if not economy.can_afford(cost):
 		_show_note("Не хватает золота (%d)" % cost)
-		return
+		return false
 	if not v.has_loot():
 		_show_note("В деревне пока нечего грабить — она восстанавливается")
-		return
+		return false
 	for ex: Variant in stimuli:
 		if not is_instance_valid(ex) or ("taken" in ex and ex.taken):
 			continue
 		if "stimulus_type" in ex and int(ex.stimulus_type) == int(type) and "target_village" in ex and int(ex.target_village) == int(v.village_id):
 			_show_note("На эту деревню уже есть метка грабежа")
-			return
+			return false
 	var s: Stimulus = Stimulus.new()
 	s.stimulus_type = type
 	s.global_position = v.global_position + Vector2(0, -42)
@@ -1308,6 +1310,8 @@ func _place_village_raid_marker(v: Node) -> void:
 	record_world_event("village_raid_marked", {"stim_id": s.name, "village_id": int(v.village_id), "name": v.display_name_ru, "cost": cost})
 	_poke_goblins()
 	_show_note("Гоблинам указано разграбить «%s» (-%dg)" % [v.display_name_ru, cost])
+	return true
+
 
 func _clear_punitive_marker() -> void:
 	if _punitive_marker != null and is_instance_valid(_punitive_marker):
@@ -1717,21 +1721,21 @@ func _place_flag_marker(pos: Vector2) -> void:
 	add_child(f)
 	stimuli.append(f)
 
-func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> void:
+func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> bool:
 	if phase != GamePhase.PLAYING:
-		return
+		return false
 	var cost: int = int(stim_costs.get(type, 0))
 	var cd: float = float(stim_cd_left.get(type, 0.0))
 	if cd > 0.0:
 		_show_note("Кулдаун: %.1fс" % cd)
-		return
+		return false
 	# Флаг сбора — единая точка сбора: повторная установка переносит существующий флаг на новое место.
 	if type == Stimulus.StimulusType.WHIP:
 		var existing_flag: Stimulus = _find_active_collection_flag()
 		if existing_flag != null:
 			if not economy.can_afford(cost):
 				_show_note("Не хватает золота (%d)" % cost)
-				return
+				return false
 			var snapped_re: Vector2 = _snap_world_pos(world_pos)
 			existing_flag.global_position = snapped_re
 			existing_flag.lifetime = 45.0
@@ -1743,15 +1747,15 @@ func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> void
 			record_world_event("place_stimulus", {"type": str(type), "x": snapped_re.x, "y": snapped_re.y, "cost": cost, "id": existing_flag.name, "lure": false, "moved": true})
 			_log("Collection flag moved to %s" % str(snapped_re))
 			_poke_goblins()
-			return
+			return true
 	if stim_max_active.has(type):
 		var max_active: int = int(stim_max_active[type])
 		if _count_active_stimuli(type) >= max_active:
 			_show_note("Лимит активных стимулов этого типа")
-			return
+			return false
 	if not economy.can_afford(cost):
 		_show_note("Не хватает золота (%d)" % cost)
-		return
+		return false
 	var snapped := _snap_world_pos(world_pos)
 	var s: Stimulus = Stimulus.new()
 	s.stimulus_type = type
@@ -1792,6 +1796,8 @@ func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> void
 	economy.spend(cost)
 	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
 	_poke_goblins()
+	return true
+
 
 func _find_active_collection_flag() -> Stimulus:
 	for s: Variant in stimuli:
@@ -1891,27 +1897,26 @@ func _cancel_reward_marker(marker: Node) -> void:
 	record_world_event("reward_cancelled", {"type": str(marker.stimulus_type) if "stimulus_type" in marker else "?", "refund": refund, "stim_id": str(marker.name)})
 	_show_note("Награда отменена (+%dg в казну)" % refund)
 
-func _place_attack_bounty_at(world_pos: Vector2) -> void:
+func _place_attack_bounty_at(world_pos: Vector2) -> bool:
 	_log("place_attack_bounty_at %s" % str(world_pos))
 	record_world_event("intent_bounty_place", {"x": world_pos.x, "y": world_pos.y})
 	if phase != GamePhase.PLAYING:
-		return
+		return false
 	var village_near: Node = _find_village_near_point(world_pos, 80.0)
 	if village_near != null:
-		_place_village_raid_marker(village_near)
-		return
+		return _place_village_raid_marker(village_near)
 	var type: Stimulus.StimulusType = Stimulus.StimulusType.BOUNTY
 	var cost: int = int(stim_costs.get(type, 0))
 	var cd: float = float(stim_cd_left.get(type, 0.0))
 	if cd > 0.0:
 		_show_note("Кулдаун: %.1fс" % cd)
-		return
+		return false
 	if _count_active_stimuli(type) >= int(stim_max_active.get(type, 99)):
 		_show_note("Лимит наград за атаку")
-		return
+		return false
 	if not economy.can_afford(cost):
 		_show_note("Не хватает золота (%d)" % cost)
-		return
+		return false
 	var lair: Node = _find_lair_near_point(world_pos, 32.0)
 	if lair != null:
 		for ex: Variant in stimuli:
@@ -1922,7 +1927,7 @@ func _place_attack_bounty_at(world_pos: Vector2) -> void:
 					continue
 				if "target_lair" in ex and int(ex.target_lair) == int(lair.lair_id):
 					_show_note("На это логово уже есть награда")
-					return
+					return false
 		var ls: Stimulus = Stimulus.new()
 		ls.stimulus_type = type
 		ls.global_position = lair.global_position + Vector2(0, -28)
@@ -1943,11 +1948,11 @@ func _place_attack_bounty_at(world_pos: Vector2) -> void:
 		record_world_event("bounty_placed_lair", {"stim_id": ls.name, "lair_id": int(lair.lair_id), "name": str(lair.lair_name_ru), "gold": cost, "exp": ls.reward_exp})
 		_poke_goblins()
 		_show_note("Награда за логово «%s» назначена (%dg)" % [str(lair.lair_name_ru), cost])
-		return
+		return true
 	var enemy: Node = _find_enemy_near_point(world_pos, 50.0)
 	if enemy == null:
 		_show_note("Кликни по врагу или логову для награды")
-		return
+		return false
 	# prevent duplicate bounty on same enemy
 	for ex: Variant in stimuli:
 		if not is_instance_valid(ex): continue
@@ -1955,7 +1960,7 @@ func _place_attack_bounty_at(world_pos: Vector2) -> void:
 		if "stimulus_type" in ex and int(ex.stimulus_type) == int(Stimulus.StimulusType.BOUNTY):
 			if "target_enemy" in ex and ex.target_enemy == enemy:
 				_show_note("На этого врага уже есть награда")
-				return
+				return false
 	var s: Stimulus = Stimulus.new()
 	s.stimulus_type = type
 	s.global_position = enemy.global_position + Vector2(0, -18)
@@ -1975,35 +1980,37 @@ func _place_attack_bounty_at(world_pos: Vector2) -> void:
 	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
 	_poke_goblins()
 	_show_note("Награда за врага назначена (%dg)" % cost)
+	return true
 
-func _place_explore_reward_at(world_pos: Vector2) -> void:
+
+func _place_explore_reward_at(world_pos: Vector2) -> bool:
 	_log("place_explore_reward_at %s" % str(world_pos))
 	record_world_event("intent_explore_place", {"x": world_pos.x, "y": world_pos.y})
 	if phase != GamePhase.PLAYING:
-		return
+		return false
 	var type: Stimulus.StimulusType = Stimulus.StimulusType.EXPLORE
 	var cost: int = int(stim_costs.get(type, 0))
 	var cd: float = float(stim_cd_left.get(type, 0.0))
 	if cd > 0.0:
 		_show_note("Кулдаун: %.1fс" % cd)
-		return
+		return false
 	if _count_active_stimuli(type) >= int(stim_max_active.get(type, 99)):
 		_show_note("Лимит флагов разведки")
-		return
+		return false
 	if not economy.can_afford(cost):
 		_show_note("Не хватает золота (%d)" % cost)
-		return
+		return false
 	var snapped := _snap_world_pos(world_pos)
 	# P0: флаг разведки нельзя ставить под носилками и в недостижимую точку.
 	if king != null and is_instance_valid(king):
 		if king.global_position.distance_to(snapped) < EXPLORE_MIN_KING_DIST:
 			_show_note("Флаг разведки — не ближе %d px от носилок" % int(EXPLORE_MIN_KING_DIST))
-			return
+			return false
 		if map != null and map.has_method("get_path_world"):
 			var check_path: PackedVector2Array = map.get_path_world(king.global_position, snapped)
 			if check_path.is_empty() or check_path[check_path.size() - 1].distance_to(snapped) > float(tile_size) + 4.0:
 				_show_note("Точка недостижима")
-				return
+				return false
 	var s: Stimulus = Stimulus.new()
 	s.stimulus_type = type
 	s.global_position = snapped
@@ -2022,6 +2029,8 @@ func _place_explore_reward_at(world_pos: Vector2) -> void:
 	stim_cd_left[type] = float(stim_cooldowns.get(type, 0.0))
 	_poke_goblins()
 	_show_note("Флаг разведки поставлен (%dg)" % cost)
+	return true
+
 
 func _poke_goblins() -> void:
 	for g: Variant in goblins:
@@ -3142,6 +3151,41 @@ func _toggle_trade_panel() -> void:
 	trade_open = not trade_open
 	if hud != null:
 		hud.set_trade_open(trade_open)
+
+func _close_top_window() -> bool:
+	# Единый порядок закрытия верхних окон: сначала окно, потом привал/пауза.
+	if trade_open:
+		trade_open = false
+		if hud != null:
+			hud.set_trade_open(false)
+		return true
+	if skill_tree_open:
+		skill_tree_open = false
+		if hud != null:
+			hud.set_skill_tree_open(false)
+		return true
+	if upgrades_open:
+		upgrades_open = false
+		if hud != null:
+			hud.set_upgrades_open(false)
+		return true
+	if revive_open:
+		revive_open = false
+		if hud != null:
+			hud.set_revive_open(false)
+		return true
+	return false
+
+
+func command_village_raid_at(world_pos: Vector2) -> bool:
+	if not is_command_allowed():
+		return false
+	var village: Node = _find_village_near_point(world_pos, 120.0)
+	if village == null:
+		_show_note("Рядом с курсором нет деревни — наведи мышь на деревню и нажми «Разорить деревню» (F)")
+		return false
+	return _place_village_raid_marker(village)
+
 
 func _open_trade_at_world(world_pos: Vector2) -> bool:
 	var camp_node: Node = get_active_camp()

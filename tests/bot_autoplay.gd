@@ -1369,7 +1369,10 @@ func _mode_extras(main_node: Node, gold: int, goblins: Array, kpos: Vector2, mov
 					continue
 				if kpos.distance_to((v as Node2D).global_position) <= 450.0:
 					var before_r: int = gold
-					main_node._place_attack_bounty_at((v as Node2D).global_position)
+					if main_node.has_method("command_village_raid_at"):
+						main_node.command_village_raid_at((v as Node2D).global_position)
+					else:
+						main_node._place_attack_bounty_at((v as Node2D).global_position)
 					if int(main_node.gold) < before_r:
 						_bot_counters["bot_village_raid"] = int(_bot_counters.get("bot_village_raid", 0)) + 1
 					break

@@ -150,6 +150,49 @@ func _run() -> void:
 	esc.pressed = true
 	game._input(esc)
 	check(not world.revive_open and game.page == null, "Esc skipped dialog")
+	# P → I → Esc: верхнее окно закрывается раньше паузы, пауза остаётся.
+	var kp := InputEventKey.new(); kp.physical_keycode = KEY_P; kp.pressed = true
+	var ki := InputEventKey.new(); ki.physical_keycode = KEY_I; ki.pressed = true
+	var kk := InputEventKey.new(); kk.physical_keycode = KEY_K; kk.pressed = true
+	world.input_controller.handle_unhandled_input(kp)
+	check(world.paused and not world.is_sim_active(), "P pauses simulation")
+	world.input_controller.handle_unhandled_input(ki)
+	check(world.trade_open and world.paused, "I opens trade while paused")
+	game._input(esc)
+	check(not world.trade_open and not hud.trade_panel.visible and world.paused and game.page == null, "Esc closes trade while paused and keeps pause")
+	# На паузе разрешённые действия (размещение стимула) остаются доступны.
+	world.gold = 60
+	var food_cost: int = int(world.stim_costs.get(Stimulus.StimulusType.DRUM, 0))
+	check(world._place_stimulus_at(world.king.global_position, Stimulus.StimulusType.DRUM) and world.gold == 60 - food_cost, "paused command placement still works and charges once")
+	world.input_controller.handle_unhandled_input(kp)
+	check(not world.paused and world.is_sim_active(), "P resumes simulation")
+	# K → Esc закрывает навыки; повторный Esc открывает привал, ещё один — возвращает в игру.
+	world.selected_goblin = world.goblins[0]
+	hud.update_goblin_info()
+	world.input_controller.handle_unhandled_input(kk)
+	check(world.skill_tree_open, "K opens skill tree")
+	game._input(esc)
+	check(not world.skill_tree_open and game.page == null, "Esc closes skill tree before pause")
+	game._input(esc)
+	check(game.page != null, "second Esc opens camp when allowed")
+	game._input(esc)
+	check(game.page == null and world.is_sim_active(), "Esc closes camp page")
+	# Одна и та же команда через HUD и прямой путь бота: стоимость проверяется и списывается один раз.
+	world.gold = 80
+	var food_before: int = world._count_active_stimuli(Stimulus.StimulusType.FOOD)
+	var gold_before_food: int = world.gold
+	var food_btn: Button = hud._action_buttons[Stimulus.StimulusType.FOOD]
+	food_btn.pressed.emit()
+	var spent_food: int = int(world.stim_costs.get(Stimulus.StimulusType.FOOD, 0))
+	check(world.gold == gold_before_food - spent_food and world._count_active_stimuli(Stimulus.StimulusType.FOOD) == food_before + 1, "HUD food order charges once")
+	var gold_after_hud: int = world.gold
+	check(not world._place_stimulus_at(world.king.global_position, Stimulus.StimulusType.FOOD) and world.gold == gold_after_hud and world._count_active_stimuli(Stimulus.StimulusType.FOOD) == food_before + 1, "bot repeat of same order blocked without double charge")
+	var hire_n: int = world.get_goblins().size()
+	world.gold = 50
+	var peon_cost: int = int(world.goblin_spawn_costs.get(Goblin.GoblinType.PEON, 0))
+	check(world._try_spawn_goblin_paid(Goblin.GoblinType.PEON) and world.gold == 50 - peon_cost and world.get_goblins().size() == hire_n + 1, "hire command charges once")
+	world.gold = 0
+	check(not world._try_spawn_goblin_paid(Goblin.GoblinType.PEON) and world.get_goblins().size() == hire_n + 1, "hire refusal leaves roster untouched")
 	hud.panels.toggle("route")
 	game._menu()
 	game._launch()

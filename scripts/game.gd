@@ -339,15 +339,13 @@ func _input(event: InputEvent) -> void:
 	if world == null or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if event.physical_keycode == KEY_ESCAPE:
-		if page == null and world.is_sim_active() and world.trade_open:
-			world._toggle_trade_panel()
-		elif page == null and world.is_sim_active() and world.revive_open:
-			world._toggle_revive_panel()
-		elif page == null and world.is_sim_active() and world.upgrades_open:
-			world._toggle_upgrades_panel()
-		elif page == null and (run == null or world.is_sim_active()):
+		# Сначала верхнее окно (торг/навыки/улучшения/лазарет) — в том числе на паузе;
+		# только потом привал/пауза. P → I → Esc закрывает торг, оставляя паузу.
+		if page == null and world.has_method("_close_top_window") and world._close_top_window():
+			pass
+		elif page == null and (run == null or world.is_sim_active() or world.paused):
 			_pause()
-		elif page != null and (run == null or world.is_sim_active()):
+		elif page != null and (run == null or world.is_sim_active() or world.paused):
 			_resume()
 		get_viewport().set_input_as_handled()
 	elif event.physical_keycode == KEY_R and run != null:

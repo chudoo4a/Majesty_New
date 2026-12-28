@@ -188,8 +188,11 @@ func handle_unhandled_input(event: InputEvent) -> void:
 			KEY_E:
 				if main.is_command_allowed(): main._place_explore_reward_at(main.get_global_mouse_position())
 			KEY_F:
-				if main.is_command_allowed() and main.hud != null and main.hud.has_method("trigger_village_raid_at"):
-					main.hud.trigger_village_raid_at(main.get_global_mouse_position())
+				if main.is_command_allowed():
+					if main.has_method("command_village_raid_at"):
+						main.command_village_raid_at(main.get_global_mouse_position())
+					elif main.hud != null and main.hud.has_method("trigger_village_raid_at"):
+						main.hud.trigger_village_raid_at(main.get_global_mouse_position())
 			KEY_U:
 				main._toggle_upgrades_panel()
 			KEY_P:
@@ -203,15 +206,8 @@ func handle_unhandled_input(event: InputEvent) -> void:
 			KEY_L:
 				main._toggle_selected_leader()
 			KEY_ESCAPE:
-				if main.trade_open:
-					main._toggle_trade_panel()
-				elif main.skill_tree_open:
-					main._toggle_skill_tree()
-				elif main.upgrades_open:
-					main._toggle_upgrades_panel()
-				elif main.revive_open:
-					main._toggle_revive_panel()
-				else:
-					exit_fullscreen()
+				if main.has_method("_close_top_window") and main._close_top_window():
+					return
+				exit_fullscreen()
 			KEY_F11:
 				set_fullscreen(not is_fullscreen())

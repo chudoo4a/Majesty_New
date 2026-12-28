@@ -2041,6 +2041,9 @@ func _find_village_for_raid(pos: Vector2, radius: float = 120.0) -> Node:
 func _trigger_village_raid_at(pos: Vector2) -> void:
 	if main == null:
 		return
+	if main.has_method("command_village_raid_at"):
+		main.command_village_raid_at(pos)
+		return
 	var village: Node = _find_village_for_raid(pos, 120.0)
 	if village != null:
 		if main.has_method("_place_village_raid_marker"):
