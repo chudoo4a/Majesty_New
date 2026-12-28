@@ -339,7 +339,9 @@ func _input(event: InputEvent) -> void:
 	if world == null or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if event.physical_keycode == KEY_ESCAPE:
-		if page == null and world.is_sim_active() and world.revive_open:
+		if page == null and world.is_sim_active() and world.trade_open:
+			world._toggle_trade_panel()
+		elif page == null and world.is_sim_active() and world.revive_open:
 			world._toggle_revive_panel()
 		elif page == null and world.is_sim_active() and world.upgrades_open:
 			world._toggle_upgrades_panel()

@@ -20,6 +20,7 @@ var lair_mode_label = null
 var revive_panel = null
 var revive_list = null
 var upgrades_panel = null
+var trade_panel = null
 var upgrades_list = null
 
 func setup(main_ref) -> void:
@@ -36,6 +37,12 @@ func refresh_revive_ui(_squad_size: int = -1, _leaders: int = -1) -> void:
 	pass
 
 func refresh_skill_tree_ui() -> void:
+	pass
+
+func set_trade_open(_open: bool) -> void:
+	pass
+
+func refresh_trade_ui() -> void:
 	pass
 
 func update_goblin_info() -> void:

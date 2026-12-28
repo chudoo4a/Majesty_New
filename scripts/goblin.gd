@@ -1449,24 +1449,6 @@ func development_summary_ru() -> String:
 		out += "\nВетка специализации: с %d уровня" % SPECIALIZATION_LEVEL
 	if goblin_type == GoblinType.DRUMMER:
 		out += "\nАура поддержки: +%d%% (поддержка %.0f)" % [int(round(drummer_support_aura_bonus() * 100.0)), float(aptitude.get("support", 0.0))]
-	if not gear_slots.is_empty() or not potion_slots.is_empty():
-		var gtxt: Array = []
-		for slot: String in CampShopScript.GEAR_SLOTS:
-			var it: Dictionary = gear_item(slot)
-			if it.is_empty():
-				continue
-			var iid: String = str(it.get("id", ""))
-			var itier: int = int(it.get("tier", 1))
-			var suffix: String = (" (" + CampShopScript.item_bonus_text(iid, itier) + ")") if CampShopScript.item_allowed(int(goblin_type), iid) else " (не подходит классу)"
-			gtxt.append("%s: %s%s" % [str(CampShopScript.SLOT_NAMES_RU.get(slot, slot)), CampShopScript.item_name(iid, itier), suffix])
-		if not gtxt.is_empty():
-			out += "\nСнаряжение: " + "; ".join(gtxt)
-		if not potion_slots.is_empty():
-			var ptxt: Array = []
-			for p: Dictionary in potion_slots:
-				var pd: Dictionary = CampShopScript.potion_def(str(p.get("kind", "")))
-				ptxt.append("%s %s ×%d" % [str(pd.get("name_ru", "?")), ["I", "II", "III"][clampi(int(p.get("tier", 1)) - 1, 0, 2)], int(p.get("count", 0))])
-			out += "\nЗелья: " + ", ".join(ptxt)
 	return out
 
 func _pick_talent_branch() -> String:
@@ -3579,6 +3561,8 @@ func _shop_complete_purchase(trip_kind: String) -> bool:
 		if world.has_method("record_world_event"):
 			world.record_world_event("gear_equipped", {"goblin": goblin_name, "item": gid, "slot": str(ggear_slot_for_event(gid)), "tier": g_tier, "cost": g_cost, "refund": refund, "personal_gold_after": personal_gold, "camp_id": int(camp.camp_id)})
 	_record_decision("buy_gear", "camp_shop", float(g_cost), camp, {"item": gid, "tier": g_tier, "slot": gslots[0] if not gslots.is_empty() else "", "personal_gold_after": personal_gold})
+	if world != null and world.has_method("_show_note"):
+		world._show_note("%s: %s (−%dg)" % [goblin_name, CampShopScript.item_name(gid, g_tier), g_cost - refund])
 	return true
 
 

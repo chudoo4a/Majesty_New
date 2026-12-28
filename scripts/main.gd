@@ -151,6 +151,7 @@ var revive_panel: PanelContainer:
 var revive_list: VBoxContainer:
 	get: return hud.revive_list if hud != null else null
 var revive_open: bool = false
+var trade_open: bool = false
 # Архитектурный модуль экономики: main.gold — совместимое свойство-делегат.
 var economy = GameEconomyScript.new(START_GOLD)
 var gold: int:
@@ -2013,6 +2014,9 @@ func _regenerate() -> void:
 	fallen_goblins.clear()
 	revive_queue.clear()
 	revive_open = false
+	trade_open = false
+	if hud != null and hud.has_method("set_trade_open"):
+		hud.set_trade_open(false)
 	paused = false
 	if hud != null and hud.has_method("set_pause_active"):
 		hud.set_pause_active(false)
@@ -3041,6 +3045,10 @@ func _toggle_upgrades_panel() -> void:
 		skill_tree_open = false
 		if hud != null:
 			hud.set_skill_tree_open(false)
+	if trade_open:
+		trade_open = false
+		if hud != null:
+			hud.set_trade_open(false)
 	upgrades_open = not upgrades_open
 	if hud != null:
 		hud.set_upgrades_open(upgrades_open)
@@ -3056,6 +3064,10 @@ func _toggle_revive_panel() -> void:
 		skill_tree_open = false
 		if hud != null:
 			hud.set_skill_tree_open(false)
+	if trade_open:
+		trade_open = false
+		if hud != null:
+			hud.set_trade_open(false)
 	revive_open = not revive_open
 	if hud != null:
 		hud.set_revive_open(revive_open)
@@ -3075,9 +3087,50 @@ func _toggle_skill_tree() -> void:
 		revive_open = false
 		if hud != null:
 			hud.set_revive_open(false)
+	if trade_open:
+		trade_open = false
+		if hud != null:
+			hud.set_trade_open(false)
 	skill_tree_open = not skill_tree_open
 	if hud != null:
 		hud.set_skill_tree_open(skill_tree_open)
+
+func _toggle_trade_panel() -> void:
+	if not is_command_allowed() and phase != GamePhase.PLAYING:
+		_show_note("Игра окончена (R — рестарт)")
+		return
+	if upgrades_open:
+		upgrades_open = false
+		if hud != null:
+			hud.set_upgrades_open(false)
+	if revive_open:
+		revive_open = false
+		if hud != null:
+			hud.set_revive_open(false)
+	if skill_tree_open:
+		skill_tree_open = false
+		if hud != null:
+			hud.set_skill_tree_open(false)
+	trade_open = not trade_open
+	if hud != null:
+		hud.set_trade_open(trade_open)
+
+func _open_trade_at_world(world_pos: Vector2) -> bool:
+	var camp_node: Node = get_active_camp()
+	if camp_node == null or not is_instance_valid(camp_node):
+		return false
+	var hit: bool = false
+	if "shop_pos" in camp_node and bool(camp_node.shop_open) and world_pos.distance_to(camp_node.shop_pos) <= 36.0:
+		hit = true
+	if "forge_pos" in camp_node and bool(camp_node.forge_open) and world_pos.distance_to(camp_node.forge_pos) <= 36.0:
+		hit = true
+	if not hit:
+		return false
+	if not trade_open:
+		_toggle_trade_panel()
+	elif hud != null:
+		hud.refresh_trade_ui()
+	return true
 
 func _learn_selected_tree_talent(node_id: String) -> bool:
 	if not is_command_allowed():
@@ -3261,6 +3314,7 @@ func _buy_king_upgrade(id: String) -> void:
 	_apply_king_upgrade(id)
 	if id in ["trade_charter", "apothecary_patent", "forge_patent", "royal_warrant"]:
 		inc_stat("patent_bought")
+		_show_note("Куплен патент «%s» за %dg" % [str(king_upgrades[id].get("name", id)), cost])
 	record_world_event("buy_upgrade", {"id": id, "cost": cost, "price_mult": king_upgrade_price_mult(), "gold_left": gold})
 	_refresh_upgrades_ui()
 	_refresh_hud()

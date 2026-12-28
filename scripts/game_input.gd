@@ -132,6 +132,8 @@ func handle_unhandled_input(event: InputEvent) -> void:
 					main._king_rally_boost()
 			elif mb.button_index == MOUSE_BUTTON_LEFT and not mb.double_click:
 				var world_pos2: Vector2 = main.get_global_mouse_position()
+				if main.has_method("_open_trade_at_world") and main.is_sim_active() and main._open_trade_at_world(world_pos2):
+					return
 				var gob_clicked: bool = main._try_select_goblin(world_pos2)
 				if not main.is_command_allowed():
 					return
@@ -196,11 +198,19 @@ func handle_unhandled_input(event: InputEvent) -> void:
 				main._toggle_revive_panel()
 			KEY_K:
 				main._toggle_skill_tree()
+			KEY_I:
+				main._toggle_trade_panel()
 			KEY_L:
 				main._toggle_selected_leader()
 			KEY_ESCAPE:
-				if main.skill_tree_open:
+				if main.trade_open:
+					main._toggle_trade_panel()
+				elif main.skill_tree_open:
 					main._toggle_skill_tree()
+				elif main.upgrades_open:
+					main._toggle_upgrades_panel()
+				elif main.revive_open:
+					main._toggle_revive_panel()
 				else:
 					exit_fullscreen()
 			KEY_F11:

@@ -35,6 +35,7 @@ const ACTION_ICONS := preload("res://assets/ui/royal/actions.svg")
 const UI = preload("res://scripts/ui_style.gd")
 const SkillTreeViewScript = preload("res://scripts/skill_tree_view.gd")
 const TalentTreesScript = preload("res://scripts/talent_trees.gd")
+const CampShopScript = preload("res://scripts/camp_shop.gd")
 
 const UNIT_NAMES: Array[String] = ["Пеон", "Носильщик", "Воин", "Собиратель", "Лучник", "Барабанщик"]
 const UNIT_ICON_FILES: Array[String] = ["unit_peon", "unit_carrier", "unit_warrior", "unit_gatherer", "unit_archer", "unit_drummer"]
@@ -58,6 +59,9 @@ var revive_info := Label.new()
 var revive_empty := Label.new()
 var revive_list: VBoxContainer = null
 var upgrades_panel: PanelContainer = null
+var trade_panel: PanelContainer = null
+var trade_text: RichTextLabel = null
+var trade_hint: Label = null
 var skill_tree_panel: PanelContainer = null
 var skill_tree_title: Label = null
 var skill_tree_points: Label = null
@@ -155,6 +159,14 @@ var _event_history: Array[String] = []
 var _upgrade_rows := {}
 var _upgrade_gold := -1
 var _upgrade_pressure := -1
+var _upgrades_patent_header: Label = null
+# Карточка снаряжения и зелий в инспекторе.
+var _insp_loadout: Control = null
+var _loadout_item_cells: Array[Dictionary] = []
+var _loadout_potion_cells: Array[Dictionary] = []
+var _loadout_gold_label: Label = null
+var _loadout_potions_header: Label = null
+var _loadout_effects_label: Label = null
 var _debug_controls: Control
 
 # Панель действий.
@@ -185,6 +197,7 @@ func setup(main_ref) -> void:
 	_build_pause_banner()
 	_build_upgrades_panel()
 	_build_revive_panel()
+	_build_trade_panel()
 	_build_skill_tree_panel()
 	_build_status_panel()
 	_build_resize_grips()
@@ -349,6 +362,7 @@ func _center_modal(panel: Control) -> void:
 func _layout_modals() -> void:
 	_center_modal(upgrades_panel)
 	_center_modal(revive_panel)
+	_center_modal(trade_panel)
 	_center_modal(skill_tree_panel)
 	_center_modal(_status_panel)
 	if _pause_banner != null:
@@ -535,10 +549,31 @@ func _layout_inspector_content(bg: Panel) -> void:
 	if _insp_sep != null:
 		_insp_sep.size = Vector2(maxf(40.0, w - 32.0), 1.0)
 	if _insp_scroll != null:
-		_insp_scroll.position = Vector2(14.0, 188.0)
-		_insp_scroll.size = Vector2(maxf(40.0, w - 28.0), maxf(40.0, h - 198.0))
+		_insp_scroll.position = Vector2(14.0, 334.0)
+		_insp_scroll.size = Vector2(maxf(40.0, w - 28.0), maxf(40.0, h - 344.0))
 		if goblin_info_label != null:
 			goblin_info_label.custom_minimum_size.x = maxf(40.0, _insp_scroll.size.x - 18.0)
+	if _insp_loadout != null:
+		_insp_loadout.size = Vector2(maxf(40.0, w), 142.0)
+		var cell_w: float = maxf(40.0, (float(w) - 32.0 - 8.0) / 3.0)
+		for i in range(_loadout_item_cells.size()):
+			var cell: Dictionary = _loadout_item_cells[i]
+			(cell["panel"] as Control).position = Vector2(16.0 + float(i) * (cell_w + 4.0), 14.0)
+			(cell["panel"] as Control).size = Vector2(cell_w, 44.0)
+			for k2: String in ["caption", "name", "bonus"]:
+				(cell[k2] as Label).size.x = maxf(20.0, cell_w - 8.0)
+		for i in range(_loadout_potion_cells.size()):
+			var pcell: Dictionary = _loadout_potion_cells[i]
+			(pcell["panel"] as Control).position = Vector2(16.0 + float(i) * (cell_w + 4.0), 74.0)
+			(pcell["panel"] as Control).size = Vector2(cell_w, 32.0)
+			for k3: String in ["name", "count"]:
+				(pcell[k3] as Label).size.x = maxf(20.0, cell_w - 8.0)
+		if _loadout_potions_header != null:
+			_loadout_potions_header.size.x = maxf(80.0, float(w) - 100.0)
+		if _loadout_gold_label != null:
+			_loadout_gold_label.size.x = maxf(80.0, float(w) - 132.0)
+		if _loadout_effects_label != null:
+			_loadout_effects_label.size.x = maxf(40.0, float(w) - 32.0)
 	if _insp_help_title != null:
 		_insp_help_title.position = Vector2(80.0, 41.0)
 		_insp_help_title.size = Vector2(maxf(40.0, w - 80.0 - 8.0), 25.0)
@@ -1012,9 +1047,11 @@ func _build_goblin_panel() -> void:
 	_insp_sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(_insp_sep)
 
+	_build_inspector_loadout(bg)
+
 	_insp_scroll = ScrollContainer.new()
-	_insp_scroll.position = Vector2(14, 188)
-	_insp_scroll.size = Vector2(274, 268)
+	_insp_scroll.position = Vector2(14, 334)
+	_insp_scroll.size = Vector2(274, 122)
 	_insp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_insp_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	bg.add_child(_insp_scroll)
@@ -1028,6 +1065,143 @@ func _build_goblin_panel() -> void:
 	goblin_info_label.add_theme_color_override("font_color", UI.TEXT)
 	goblin_info_label.add_theme_constant_override("line_spacing", 2)
 	_insp_scroll.add_child(goblin_info_label)
+
+func _build_inspector_loadout(bg: Control) -> void:
+	_insp_loadout = Control.new()
+	_insp_loadout.name = "InspectorLoadout"
+	_insp_loadout.position = Vector2.ZERO
+	_insp_loadout.size = Vector2(302, 142)
+	_insp_loadout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.add_child(_insp_loadout)
+	_label(_insp_loadout, "СНАРЯЖЕНИЕ", 16, 0, 120, 14, 10, UI.MUTED)
+	_loadout_gold_label = _label(_insp_loadout, "Личное золото: 0", 130, 0, 156, 14, 10, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	var slot_caps := ["Пр. рука", "Лев. рука", "Броня"]
+	for i in range(3):
+		var cell := Panel.new()
+		cell.name = "ItemSlot" + str(i)
+		cell.position = Vector2(16 + i * 90, 14)
+		cell.size = Vector2(86, 44)
+		cell.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
+		cell.mouse_filter = Control.MOUSE_FILTER_PASS
+		_insp_loadout.add_child(cell)
+		var cap := _label(cell, slot_caps[i], 4, 2, 78, 12, 9, UI.MUTED)
+		var nm := _label(cell, "пусто", 4, 14, 78, 15, 11, UI.TEXT)
+		var bn := _label(cell, "—", 4, 28, 78, 12, 9, UI.MUTED)
+		_loadout_item_cells.append({"panel": cell, "caption": cap, "name": nm, "bonus": bn})
+	_loadout_potions_header = _label(_insp_loadout, "ЗЕЛЬЯ · занято 0/2", 16, 61, 190, 12, 10, UI.MUTED)
+	for i in range(3):
+		var pcell := Panel.new()
+		pcell.name = "PotionSlot" + str(i)
+		pcell.position = Vector2(16 + i * 90, 74)
+		pcell.size = Vector2(86, 32)
+		pcell.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
+		pcell.mouse_filter = Control.MOUSE_FILTER_PASS
+		_insp_loadout.add_child(pcell)
+		var pnm := _label(pcell, "Слот " + ["I", "II", "III"][i], 4, 2, 78, 14, 10, UI.MUTED)
+		var pcnt := _label(pcell, "пусто", 4, 16, 78, 13, 9, UI.MUTED)
+		_loadout_potion_cells.append({"panel": pcell, "name": pnm, "count": pcnt})
+	_loadout_effects_label = _label(_insp_loadout, "Эффектов нет", 16, 110, 270, 26, 10, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
+	_loadout_effects_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+func _update_inspector_loadout(g: Variant) -> void:
+	if _insp_loadout == null or g == null or not is_instance_valid(g):
+		return
+	if _loadout_gold_label != null:
+		_loadout_gold_label.text = "Личное золото: %d" % int(g.personal_gold) if "personal_gold" in g else "Личное золото: 0"
+	var gtype: int = int(g.goblin_type) if "goblin_type" in g else 0
+	# Предметы: правая рука, левая рука, броня.
+	for i in range(_loadout_item_cells.size()):
+		var slot: String = ["right", "left", "armor"][i]
+		var cell: Dictionary = _loadout_item_cells[i]
+		var it: Dictionary = g.gear_item(slot) if g.has_method("gear_item") else {}
+		var nm: Label = cell["name"]
+		var bn: Label = cell["bonus"]
+		var pnl: Panel = cell["panel"]
+		if it.is_empty():
+			nm.text = "пусто"
+			nm.add_theme_color_override("font_color", UI.MUTED)
+			bn.text = "—"
+			bn.add_theme_color_override("font_color", UI.MUTED)
+			pnl.tooltip_text = "Слот пуст."
+			pnl.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
+		else:
+			var iid: String = str(it.get("id", ""))
+			var tier: int = int(it.get("tier", 1))
+			var ok: bool = CampShopScript.item_allowed(gtype, iid)
+			nm.text = CampShopScript.item_name(iid, tier)
+			nm.add_theme_color_override("font_color", UI.TEXT if ok else UI.CORAL)
+			bn.text = CampShopScript.item_bonus_text(iid, tier) if ok else "не для класса"
+			bn.add_theme_color_override("font_color", UI.MINT if ok else UI.CORAL)
+			var tip: String = "%s · %s" % [CampShopScript.item_name(iid, tier), str(CampShopScript.SLOT_NAMES_RU.get(slot, slot))]
+			if ok:
+				tip += " · " + CampShopScript.item_bonus_text(iid, tier) + ". Сохраняется после смерти и возрождения."
+				pnl.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.MINT, 6))
+			else:
+				tip += " · не подходит классу: бонус не действует. При покупке подходящего предмета продастся за 50%."
+				pnl.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.CORAL, 6))
+			pnl.tooltip_text = tip
+	# Зелья: 2 слота (+1 с trade_charter), стаки до 10.
+	var max_slots: int = int(main.max_potion_slots()) if main != null and main.has_method("max_potion_slots") else 2
+	var stacks: Array = g.potion_slots if "potion_slots" in g else []
+	var occupied: int = stacks.size()
+	if _loadout_potions_header != null:
+		var gh_txt: String = "ЗЕЛЬЯ · занято %d/%d" % [occupied, max_slots]
+		var gcd: float = float(g.potion_global_cd) if "potion_global_cd" in g else 0.0
+		if gcd > 0.0:
+			gh_txt += " · общий КД %d с" % int(ceil(gcd))
+		_loadout_potions_header.text = gh_txt
+	for i in range(_loadout_potion_cells.size()):
+		var pcell: Dictionary = _loadout_potion_cells[i]
+		var pnl2: Panel = pcell["panel"]
+		var pnm2: Label = pcell["name"]
+		var pcnt2: Label = pcell["count"]
+		if i >= max_slots:
+			pnm2.text = "Слот III"
+			pnm2.add_theme_color_override("font_color", UI.MUTED)
+			pcnt2.text = "закрыт"
+			pcnt2.add_theme_color_override("font_color", UI.MUTED)
+			pnl2.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
+			pnl2.tooltip_text = "Нужна «Торговая грамота» (250 золота из казны, давление P≥8): третий слот зелий и мгновенный доступ к лавке и кузне."
+			continue
+		if i < stacks.size():
+			var st: Dictionary = stacks[i]
+			var kind: String = str(st.get("kind", ""))
+			var ptier: int = clampi(int(st.get("tier", 1)), 1, 3)
+			var cnt: int = int(st.get("count", 0))
+			var pd: Dictionary = CampShopScript.potion_def(kind)
+			pnm2.text = "%s %s" % [str(pd.get("name_ru", kind)), ["I", "II", "III"][ptier - 1]]
+			pnm2.add_theme_color_override("font_color", UI.TEXT)
+			var cds: Dictionary = g.potion_cds if "potion_cds" in g else {}
+			var cd: float = float(cds.get(kind, 0.0))
+			var c_txt: String = "×%d" % cnt
+			if cd > 0.0:
+				c_txt += " · КД %d с" % int(ceil(cd))
+			pcnt2.text = c_txt
+			pcnt2.add_theme_color_override("font_color", UI.GOLD if cnt >= 10 else UI.TEXT)
+			var active: bool = false
+			if "potion_buffs" in g and (g.potion_buffs as Dictionary).has(kind):
+				active = float((g.potion_buffs as Dictionary)[kind].get("t", 0.0)) > 0.0
+			pnl2.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.MINT if active else UI.EDGE, 6))
+			pnl2.tooltip_text = "%s %s, %d шт. %s. Личный КД %d с, общий КД зелий 8 с. Гоблин пьёт сам; при смерти зелья теряются." % [str(pd.get("name_ru", kind)), ["I", "II", "III"][ptier - 1], cnt, CampShopScript.potion_description(kind, ptier), int(CampShopScript.potion_cooldown(kind, ptier))]
+		else:
+			pnm2.text = "Слот " + ["I", "II", "III"][i]
+			pnm2.add_theme_color_override("font_color", UI.MUTED)
+			pcnt2.text = "пусто"
+			pcnt2.add_theme_color_override("font_color", UI.MUTED)
+			pnl2.add_theme_stylebox_override("panel", UI.box(UI.RAISED, UI.EDGE, 6))
+			pnl2.tooltip_text = "Слот зелий пуст. Один слот — один вид зелья, стак до 10 шт."
+	if _loadout_effects_label != null:
+		var etxt: Array = []
+		if "potion_buffs" in g:
+			for kind2: String in ["rage", "stoneskin", "swift"]:
+				var b: Dictionary = (g.potion_buffs as Dictionary).get(kind2, {})
+				if not b.is_empty() and float(b.get("t", 0.0)) > 0.0:
+					var pd2: Dictionary = CampShopScript.potion_def(kind2)
+					etxt.append("%s %d с" % [str(pd2.get("name_ru", kind2)), int(ceil(float(b.get("t", 0.0))))])
+		_loadout_effects_label.text = ("Эффекты: " + " · ".join(etxt)) if not etxt.is_empty() else "Эффектов нет"
+		_loadout_effects_label.add_theme_color_override("font_color", UI.MINT if not etxt.is_empty() else UI.MUTED)
+
 
 func _build_inspector_help() -> void:
 	var bg := _inspector_help
@@ -1156,7 +1330,7 @@ func _build_action_bar() -> void:
 
 func _build_hint() -> void:
 	var hint_w: float = 632.0 * UI_SCALE
-	_hint_label = _label(self, "ПКМ — цель · P — пауза · Tab — панели · H/B/V/G/T/E/F — действия · U/Z/K — окна", (view_size.x - hint_w) * 0.5, _field_bottom() + 60.0, hint_w, 18.0 * UI_SCALE, 8, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	_hint_label = _label(self, "ПКМ — цель · P — пауза · H/B/V/G/T/E/F — действия · U/Z/K — окна · I — торг стоянки", (view_size.x - hint_w) * 0.5, _field_bottom() + 60.0, hint_w, 18.0 * UI_SCALE, 8, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 
 # ---------------------------------------------------------------------------
 # Модальные панели (лазарет, улучшения, статус)
@@ -1222,6 +1396,145 @@ func _build_revive_panel() -> void:
 	revive_empty.text = "Пока никто не погиб."
 	revive_list.add_child(revive_empty)
 	refresh_revive_ui()
+
+func _build_trade_panel() -> void:
+	trade_panel = PanelContainer.new()
+	trade_panel.name = "TradePanel"
+	trade_panel.size = Vector2(620, 480)
+	trade_panel.add_theme_stylebox_override("panel", UI.panel(16))
+	trade_panel.scale = Vector2.ONE * UI_SCALE
+	trade_panel.pivot_offset = Vector2.ZERO
+	trade_panel.clip_contents = true
+	trade_panel.visible = false
+	add_child(trade_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	trade_panel.add_child(v)
+	var title := _label(v, "Торг стоянки: лавка и кузня (I — закрыть)", 0, 0, 560, 24, 16, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, false)
+	UI.heading(title)
+	title.custom_minimum_size = Vector2(0, 24)
+	trade_hint = _label(v, "", 0, 0, 580, 34, 11, UI.TEXT, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP, false)
+	trade_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	trade_hint.custom_minimum_size = Vector2(0, 34)
+	trade_text = RichTextLabel.new()
+	trade_text.name = "TradeText"
+	trade_text.bbcode_enabled = true
+	trade_text.scroll_active = true
+	trade_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	trade_text.custom_minimum_size = Vector2(580, 380)
+	trade_text.add_theme_font_size_override("normal_font_size", 12)
+	trade_text.add_theme_font_size_override("bold_font_size", 13)
+	trade_text.add_theme_color_override("default_color", UI.TEXT)
+	v.add_child(trade_text)
+
+
+func _slot_list_text(id: String) -> String:
+	var parts: Array = []
+	for sl: Variant in CampShopScript.item_slots(id):
+		parts.append(str(CampShopScript.SLOT_NAMES_RU.get(str(sl), str(sl))))
+	return ", ".join(parts)
+
+
+func _item_classes_text(id: String) -> String:
+	var def: Dictionary = CampShopScript.item_def(id)
+	var names: Array = []
+	for c: Variant in def.get("classes", []):
+		names.append(UNIT_NAMES[clampi(int(c), 0, UNIT_NAMES.size() - 1)])
+	return ", ".join(names) if not names.is_empty() else "все"
+
+
+func refresh_trade_ui() -> void:
+	if trade_text == null or main == null:
+		return
+	var camp: Node = main.get_active_camp() if main.has_method("get_active_camp") else null
+	var lines: Array[String] = []
+	if camp == null or not is_instance_valid(camp):
+		trade_hint.text = "Стоянка не основана. Когда король простоит на месте 10 с, появятся лавка и кузня. С «Торговой грамотой» — сразу."
+	else:
+		var idle: float = float(camp.idle_time) if "idle_time" in camp else 0.0
+		var shop_open: bool = bool(camp.shop_open) if "shop_open" in camp else false
+		var forge_open: bool = bool(camp.forge_open) if "forge_open" in camp else false
+		var parts: Array = ["Стоянка основана (прошло %d с)" % int(idle)]
+		if shop_open:
+			parts.append("Лавка открыта")
+		else:
+			parts.append("Лавка откроется через %d с" % int(ceil(maxf(0.0, CampShopScript.SHOP_OPEN_DELAY - idle))))
+		if forge_open:
+			parts.append("Кузня открыта")
+		else:
+			parts.append("Кузня откроется через %d с" % int(ceil(maxf(0.0, CampShopScript.FORGE_OPEN_DELAY - idle))))
+		trade_hint.text = " · ".join(parts)
+	var discount: bool = main.has_king_upgrade("royal_warrant") if main.has_method("has_king_upgrade") else false
+	var pay: String = "Оплата: личное золото гоблинов."
+	if discount:
+		pay += " Действует скидка −15% («Королевский ордер»)."
+	trade_hint.text += "\n" + pay
+	# Сводка по отряду.
+	var potion_counts: Dictionary = {}
+	var gear_counts: Dictionary = {}
+	if main.has_method("get_goblins"):
+		for g: Variant in main.get_goblins():
+			if not is_instance_valid(g):
+				continue
+			if "potion_slots" in g:
+				for st: Dictionary in g.potion_slots:
+					var k: String = str(st.get("kind", ""))
+					potion_counts[k] = int(potion_counts.get(k, 0)) + int(st.get("count", 0))
+			if "gear_slots" in g and g.gear_slots is Dictionary:
+				for sl: Variant in (g.gear_slots as Dictionary).keys():
+					var it: Variant = (g.gear_slots as Dictionary)[sl]
+					if it is Dictionary:
+						var iid: String = str((it as Dictionary).get("id", ""))
+						if iid == "bow" and str(sl) == "left":
+							continue
+						gear_counts[iid] = int(gear_counts.get(iid, 0)) + 1
+	lines.append("[b]ЛАВКА · ЗЕЛЬЯ[/b]")
+	var mult: float = float(main.goblin_shop_price_mult()) if main.has_method("goblin_shop_price_mult") else 1.0
+	for kind: String in CampShopScript.POTION_ORDER:
+		var d: Dictionary = CampShopScript.potion_def(kind)
+		var row: Array = []
+		for tier: int in [1, 2, 3]:
+			var tag: String = ["I", "II", "III"][tier - 1]
+			if main.has_method("potion_tier_unlocked") and not bool(main.potion_tier_unlocked(tier)):
+				row.append("[color=#8a97a4]%s: закрыт[/color]" % tag)
+				continue
+			row.append("%s: %dз (%s)" % [tag, CampShopScript.potion_price(kind, tier, mult), CampShopScript.potion_description(kind, tier)])
+		lines.append("[b]%s[/b] · у отряда: %d шт.\n   %s" % [str(d.get("name_ru", kind)), int(potion_counts.get(kind, 0)), " · ".join(row)])
+	if not (main.has_method("potion_tier_unlocked") and bool(main.potion_tier_unlocked(2))):
+		lines.append("[color=#8a97a4]Тир II зелий закрыт: нужен «Аптекарский патент» (450 зол., P≥12).[/color]")
+	if not (main.has_method("potion_tier_unlocked") and bool(main.potion_tier_unlocked(3))):
+		lines.append("[color=#8a97a4]Тир III зелий закрыт: нужен «Королевский ордер» (1200 зол., P≥18).[/color]")
+	# Репост в выбранный слот: конец.
+	lines.append("")
+	lines.append("[b]КУЗНЯ · СНАРЯЖЕНИЕ[/b]")
+	for iid: String in ["sword", "shield", "bow", "sling", "yoke", "pick", "drum", "armor"]:
+		var def: Dictionary = CampShopScript.item_def(iid)
+		if def.is_empty():
+			continue
+		var tiers_txt: Array = []
+		for tier2: int in [1, 2, 3]:
+			var tag2: String = ["I", "II", "III"][tier2 - 1]
+			if main.has_method("gear_tier_unlocked") and not bool(main.gear_tier_unlocked(tier2)):
+				tiers_txt.append("[color=#8a97a4]%s: закрыт[/color]" % tag2)
+				continue
+			tiers_txt.append("%s: %dз (%s)" % [tag2, CampShopScript.item_price(iid, tier2, mult), CampShopScript.item_bonus_text(iid, tier2)])
+		lines.append("[b]%s[/b] — %s; классы: %s · надето: %d\n   %s" % [str(def.get("name_ru", iid)), _slot_list_text(iid), _item_classes_text(iid), int(gear_counts.get(iid, 0)), " · ".join(tiers_txt)])
+	if not (main.has_method("gear_tier_unlocked") and bool(main.gear_tier_unlocked(2))):
+		lines.append("[color=#8a97a4]Тир II снаряжения закрыт: нужен «Кузнечный патент» (650 зол., P≥12).[/color]")
+	if not (main.has_method("gear_tier_unlocked") and bool(main.gear_tier_unlocked(3))):
+		lines.append("[color=#8a97a4]Тир III снаряжения закрыт: нужен «Королевский ордер» (1200 зол., P≥18).[/color]")
+	lines.append("")
+	lines.append("[color=#8a97a4]Гоблины покупают сами за личное золото (сначала резерв на дерево навыков). Лук занимает обе руки; меч/щит и оружие при продаже возвращают 50%. Патенты — в «Улучшениях короля» (U).[/color]")
+	trade_text.text = "\n".join(lines)
+
+
+func set_trade_open(open: bool) -> void:
+	if trade_panel != null:
+		trade_panel.visible = open
+	if open:
+		refresh_trade_ui()
+	_sync_grips()
+
 
 func _build_skill_tree_panel() -> void:
 	skill_tree_panel = PanelContainer.new()
@@ -1381,6 +1694,8 @@ func refresh_hud() -> void:
 		info_label.text = "seed=%d hp=%d/%d gold=%d enemies=%d lairs=%d debug=%s" % [int(map.map_seed), int(king.hp), int(king.max_hp), int(main.gold), main.get_enemies().size(), main.lairs.size(), "on" if main.debug_draw else "off"]
 	if upgrades_panel.visible and (main.gold != _upgrade_gold or int(main.world_pressure_level) != _upgrade_pressure):
 		refresh_upgrades_ui()
+	if trade_panel != null and trade_panel.visible:
+		refresh_trade_ui()
 
 func _refresh_squad(squad: Array, leaders: int) -> void:
 	var counts := _goblin_counts_all(squad)
@@ -1679,6 +1994,14 @@ func _add_upgrade_row(id: String) -> void:
 	row.add_child(button)
 	_upgrade_rows[id] = {"label":label, "button":button}
 
+const PATENT_IDS := ["trade_charter", "apothecary_patent", "forge_patent", "royal_warrant"]
+const PATENT_TIPS := {
+	"trade_charter": "Нужно давление P≥8. Лавка и кузня открываются сразу; 3-й слот зелий. Оплата из казны.",
+	"apothecary_patent": "Нужно давление P≥12. Гоблины смогут покупать зелья II тира. I тир доступен всегда.",
+	"forge_patent": "Нужно давление P≥12. Гоблины смогут покупать оружие и броню II тира.",
+	"royal_warrant": "Нужно давление P≥18. Открывает III тир зелий и снаряжения и снижает цены для гоблинов на 15%.",
+}
+
 func refresh_upgrades_ui() -> void:
 	if main == null or upgrades_list == null:
 		return
@@ -1686,6 +2009,12 @@ func refresh_upgrades_ui() -> void:
 	_upgrade_pressure = int(main.world_pressure_level)
 	for id in main.king_upgrades_order:
 		if not _upgrade_rows.has(id):
+			if id == PATENT_IDS[0] and _upgrades_patent_header == null:
+				_upgrades_patent_header = Label.new()
+				_upgrades_patent_header.text = "ПАТЕНТЫ ЛАВКИ И КУЗНИ · оплата из казны"
+				_upgrades_patent_header.add_theme_font_size_override("font_size", 12)
+				_upgrades_patent_header.add_theme_color_override("font_color", UI.GOLD)
+				upgrades_list.add_child(_upgrades_patent_header)
 			_add_upgrade_row(id)
 		var up: Dictionary = main.king_upgrades[id]
 		var label: Label = _upgrade_rows[id].label
@@ -1703,6 +2032,9 @@ func refresh_upgrades_ui() -> void:
 			label.text += " " + req_txt + "."
 		button.text = "Куплено" if owned else "Купить · %d" % main.king_upgrade_cost(id)
 		button.disabled = not main._can_buy_king_upgrade(id) or not main.is_command_allowed()
+		if PATENT_TIPS.has(id):
+			label.tooltip_text = str(PATENT_TIPS[id])
+			button.tooltip_text = str(PATENT_TIPS[id])
 
 func _goblin_type_ru(t: int) -> String:
 	match t:
@@ -1883,6 +2215,7 @@ func update_goblin_info() -> void:
 	_insp_hp_bar.set_values(float(g.hp), float(maxi(1, int(g.max_hp))))
 	_insp_mot_value.text = "%d%%" % int(g.carry_motivation)
 	_insp_mot_bar.set_values(float(g.carry_motivation), 100.0)
+	_update_inspector_loadout(g)
 
 	var lines: Array[String] = []
 	lines.append(why if why != "" else "Ожидание")

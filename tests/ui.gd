@@ -48,6 +48,17 @@ func _run() -> void:
 	world.selected_goblin = world.goblins[0]
 	hud.update_goblin_info()
 	check(hud._inspector_details.is_visible_in_tree() and not hud._inspector_help.visible, "missing selected unit")
+	check(hud._insp_loadout != null and hud._loadout_item_cells.size() == 3 and hud._loadout_potion_cells.size() == 3, "loadout card: 3 item slots + 3 potion slots")
+	check(hud._loadout_item_cells[0].name.text == "пусто" and hud._loadout_effects_label.text == "Эффектов нет", "loadout card: empty state")
+	world.selected_goblin.gear_slots["right"] = {"id": "sword", "tier": 2}
+	world.selected_goblin.potion_slots.append({"kind": "rage", "tier": 1, "count": 3})
+	hud.update_goblin_info()
+	check(hud._loadout_item_cells[0].name.text == "Стальной меч II" and hud._loadout_item_cells[0].bonus.text == "+9% урона в ближнем бою", "loadout card: item name and bonus")
+	check(hud._loadout_potion_cells[0].count.text.begins_with("×3"), "loadout card: potion stack count")
+	check("занято 1/2" in hud._loadout_potions_header.text, "loadout card: occupied potion slots")
+	world.selected_goblin.gear_slots.clear()
+	world.selected_goblin.potion_slots.clear()
+	hud.update_goblin_info()
 	world.selected_goblin = null
 	hud.update_goblin_info()
 	check(hud._inspector_help.is_visible_in_tree() and not hud._inspector_details.visible, "missing inspector shortcuts")
@@ -89,7 +100,8 @@ func _run() -> void:
 	hud.refresh_hud()
 	check(not buy.disabled, "stale upgrade price")
 	buy.pressed.emit()
-	check(buy.disabled and world.gold == 0 and hud.upgrades_list.get_child_count() == world.king_upgrades_order.size(), "purchase refresh")
+	check(buy.disabled and world.gold == 0 and hud.upgrades_list.get_child_count() == world.king_upgrades_order.size() + 1, "purchase refresh")
+	check(hud._upgrades_patent_header != null and hud._upgrades_patent_header.text.begins_with("ПАТЕНТЫ ЛАВКИ И КУЗНИ"), "patents section header")
 	var up_scroll := hud.upgrades_list.get_parent() as ScrollContainer
 	check(up_scroll != null, "upgrades list is scrollable (new king upgrades not clipped)")
 	for uid: String in ["iron_frame", "repair_kit", "watchtower"]:
@@ -99,6 +111,20 @@ func _run() -> void:
 	await process_frame
 	var wt_btn: Button = hud._upgrade_rows.watchtower.button
 	check(wt_btn != null and wt_btn.get_global_rect().intersects(up_scroll.get_global_rect()), "watchtower upgrade row scrolls into view")
+	world._toggle_trade_panel()
+	await process_frame
+	check(world.trade_open and hud.trade_panel.visible and not world.upgrades_open, "trade panel opens and closes upgrades")
+	check(hud.trade_panel.scale.is_equal_approx(Vector2(0.8, 0.8)), "trade panel shrunk")
+	check("ЛАВКА" in hud.trade_text.text and "КУЗНЯ" in hud.trade_text.text and "Ярость" in hud.trade_text.text and "Броня" in hud.trade_text.text, "trade panel content")
+	check("Купить" not in hud.trade_text.text, "trade panel is read-only")
+	world._toggle_upgrades_panel()
+	check(world.upgrades_open and not world.trade_open and not hud.trade_panel.visible, "upgrades closes trade panel")
+	world._toggle_trade_panel()
+	var esc_trade := InputEventKey.new()
+	esc_trade.physical_keycode = KEY_ESCAPE
+	esc_trade.pressed = true
+	game._input(esc_trade)
+	check(not world.trade_open and not hud.trade_panel.visible and game.page == null, "Esc closes trade panel")
 	for i in range(25):
 		world.fallen_goblins.append(world.goblins[0].make_snapshot())
 	world._toggle_revive_panel()
