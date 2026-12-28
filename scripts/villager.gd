@@ -52,6 +52,11 @@ var _retarget_timer: float = 0.0
 var _attack_target: Node = null
 var _path: PackedVector2Array = PackedVector2Array()
 var _path_i: int = 0
+var _path_failed: bool = false
+var _path_fail_cd: float = 0.0
+var _path_fail_streak: int = 0
+const PATH_FAIL_BASE_CD := 0.5
+const PATH_FAIL_MAX_CD := 4.0
 var _bob_t: float = 0.0
 var _facing: Vector2 = Vector2(0, 1)
 var _index: int = 0
@@ -142,6 +147,7 @@ func _go_target(pos: Vector2) -> void:
 	_path = PackedVector2Array()
 	_path_i = 0
 	_repath_timer = REPATH_INTERVAL
+	_path_failed = false
 	if village == null:
 		return
 	var map_ref: Variant = village.map if "map" in village else null
@@ -150,8 +156,31 @@ func _go_target(pos: Vector2) -> void:
 		if not p.is_empty():
 			_path = p
 			_path_i = 1 if global_position.distance_to(p[0]) < 6.0 else 0
+			_path_fail_streak = 0
+			_path_fail_cd = 0.0
+		else:
+			# Пустой путь: не идти напрямую сквозь стены, ждать backoff и повторить запрос.
+			_path_failed = true
+			_path_fail_streak = mini(_path_fail_streak + 1, 4)
+			_path_fail_cd = minf(PATH_FAIL_MAX_CD, PATH_FAIL_BASE_CD * pow(2.0, float(_path_fail_streak - 1)))
+			_repath_timer = maxf(REPATH_INTERVAL, _path_fail_cd)
 
 func _follow_path(delta: float, stop_dist: float = 6.0) -> bool:
+	if _path.is_empty():
+		# При пустом пути вариантов движения нет: либо перестроить маршрут после backoff,
+		# либо ждать/оставаться на месте (раньше житель шёл к цели по прямой сквозь стены).
+		if _path_failed and _path_fail_cd <= 0.0 and global_position.distance_to(target_pos) > stop_dist:
+			_go_target(target_pos)
+		if _path.is_empty():
+			var dist_t: float = global_position.distance_to(target_pos)
+			if dist_t <= stop_dist:
+				return true
+			# Короткий финальный шаг к близкой точке (<12 px, для неё путь не запрашивался).
+			if not _path_failed and dist_t <= 12.0 and dist_t > 0.001:
+				_facing = (target_pos - global_position) / dist_t
+				global_position += _facing * minf(dist_t - stop_dist, move_speed * delta)
+				return global_position.distance_to(target_pos) <= stop_dist + 2.0
+			return false
 	var step: float = move_speed * delta
 	while step > 0.0 and _path_i < _path.size():
 		var next: Vector2 = _path[_path_i]
@@ -190,6 +219,7 @@ func tick(delta: float) -> void:
 	var pos_before: Vector2 = global_position
 	_attack_cd = maxf(0.0, _attack_cd - delta)
 	_repath_timer = maxf(0.0, _repath_timer - delta)
+	_path_fail_cd = maxf(0.0, _path_fail_cd - delta)
 	_retarget_timer = maxf(0.0, _retarget_timer - delta)
 	if village == null or not is_instance_valid(village):
 		return

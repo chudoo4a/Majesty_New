@@ -183,6 +183,12 @@ P11 показал, что рост карты без масштабирован
 
 **Этап 5 — симуляции и автоматизация.** `sim_stats` переведён на мировые часы (`elapsed_source=world_clock`): smoke `mixed` 20 с, `--fixed-fps 60` — `seconds=20.0`, `seconds_active=20.0`, `seconds_world=20.0`, `enemy_think_deferred=330`. `campaign_player` в headless без флагов теперь `visuals_disabled=true` (data-only), с `--visuals=1` — HUD включён; оба smoke-прогона (seed 101, 20 с и 10 с) завершились `[PLAYER] timeout` без ошибок. Guard-ы `_request_redraw`/`_logs_enabled` добавлены в `goblin.gd`/`enemy.gd`/`villager.gd`/`expedition.gd`/`main.gd`; счётчик `enemy_think_deferred`; `tools/check(.ps1)`; `server.py` читает `GOBLIN_LIVE_RUNS_DIR` для резервных live-кадров. Итог: `run_tests.gd` 1875/0, `ui.gd` failures=0, `living_world.gd` failures=0, `campaign_maps.gd` failures=0, `living_series.gd` failures=0, `validate_bestiary.py` OK; `journey.gd` — те же 4 предсуществующих провала.
 
+## Контрольная серия этапов 3–5 и этап 6 (28.12.2026)
+
+**Контрольная серия после этапов 3–5 (30 сидов, balanced, `--living=on --sim-seconds=180 --delay=90 --no-visuals --refresh-world`, `--fixed-fps 60`):** 9 побед / 18 поражений / 3 таймаута, ошибок 0, сумма wall 1157 с. Все ключевые поля `[PLAYER]` (исход, секунды, прогресс, движение/простой, смерти, золото, набеги, `events_truncated`) совпали с серией после этапов 1–2 на всех 30/30 сидах — этапы 3–5 не изменили геймплей.
+
+**Этап 6 — A/B:** те же 30 сидов после фиксов A*-шторма/жителей/fallback/cache: 7 побед / 21 поражение / 2 таймаута, ошибок 0, средние секунды 118.1 (было 122.3), прогресс 61.8% (66.1), движение 70.3 (76.8), смерти 6.5 (6.07), сумма wall 969 с (1157, −16%). Изменились траектории всех 30 сидов, потому что удаление `randf() < 0.02` из перерасчёта пути меняет поток RNG врагов (ожидаемый эффект фикса); 2 обмена победами/поражениями в пределах шума 30 коротких вылазок. Тесты этапа 6: `run_tests.gd` 1888/0, `ui.gd`/`living_world.gd`/`campaign_maps.gd`/`living_series.gd` failures=0, `sim_stats` smoke mixed 20 с exit 0. `journey.gd` — те же 4 предсуществующих провала.
+
 ## Что проверять в следующих экспериментах
 
 - Серии из нескольких карт с переносом лидеров (рост силы отряда).

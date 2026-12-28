@@ -1050,10 +1050,19 @@ func _find_village_near_point(world_pos: Vector2, radius: float = 80.0) -> Node:
 
 func _update_villages(delta: float) -> void:
 	# Жители двигаются и анимируются каждый кадр (раньше было 10 Гц — выглядело как торможение).
+	# Чистим список на месте, без filter-аллокации на каждый кадр.
 	_village_accum = 0.0
-	for v: Variant in get_villages():
-		if is_instance_valid(v) and v.has_method("tick"):
-			v.tick(delta)
+	var w: int = 0
+	for i in range(villages.size()):
+		var v: Variant = villages[i]
+		if is_instance_valid(v) and not v.is_queued_for_deletion():
+			if w != i:
+				villages[w] = v
+			w += 1
+			if v.has_method("tick"):
+				v.tick(delta)
+	if w != villages.size():
+		villages.resize(w)
 
 func add_human_anger(amount: int, reason: String = "") -> void:
 	if amount == 0:
@@ -2365,10 +2374,18 @@ func _can_auto_spawn_enemy(allow_reserve: bool = false) -> bool:
 	return get_enemies().size() < cap
 
 func _update_lairs(delta: float) -> void:
-	lairs = lairs.filter(func(l): return is_instance_valid(l))
-	for l: Variant in lairs:
-		if l.has_method("tick"):
-			l.tick(delta)
+	# Уборка невалидных логов на месте (без filter-аллокации каждый кадр).
+	var w: int = 0
+	for i in range(lairs.size()):
+		var l: Variant = lairs[i]
+		if is_instance_valid(l):
+			if w != i:
+				lairs[w] = l
+			w += 1
+			if l.has_method("tick"):
+				l.tick(delta)
+	if w != lairs.size():
+		lairs.resize(w)
 
 
 func _update_world_automation(delta: float) -> void:
@@ -2613,6 +2630,7 @@ func _find_pressure_spawn_pos() -> Vector2:
 		if dt.length() > 8.0:
 			fwd = dt.normalized()
 	var best_fallback: Vector2 = Vector2.ZERO
+	var best_fallback_score: float = 1e9
 	for _i in 24:
 		var ang: float = randf() * TAU
 		if fwd != Vector2.ZERO and randf() < 0.65:
@@ -2627,6 +2645,12 @@ func _find_pressure_spawn_pos() -> Vector2:
 		var d_king: float = wp.distance_to(king_pos)
 		if d_king < 220.0:
 			continue
+		# Запасная точка: проходимая клетка рядом с желаемой дистанцией, даже если
+		# проверка пути не прошла (используется, только если ни одна точка не подошла).
+		var fb_score: float = absf(d_king - 320.0)
+		if fb_score < best_fallback_score:
+			best_fallback_score = fb_score
+			best_fallback = wp
 		var path: PackedVector2Array = map.get_path_world(wp, king_pos)
 		if path.is_empty():
 			continue

@@ -37,6 +37,12 @@ var world: Node = null:
 var path: PackedVector2Array = PackedVector2Array()
 var path_index: int = 0
 var _think_timer: float = 0.0
+var _repath_timer: float = 0.0
+var _path_fail_cd: float = 0.0
+var _path_fail_streak: int = 0
+const REPATH_INTERVAL := 0.75
+const PATH_FAIL_BASE_CD := 0.75
+const PATH_FAIL_MAX_CD := 6.0
 var _attack_cd: float = 0.0
 var _target: Node2D = null
 
@@ -111,6 +117,9 @@ func setup(_map: Node, _king: Node, _world: Node, home: Vector2 = Vector2.ZERO, 
 	life_substate = "idle_none"
 	_forage_target = null
 	_lod2_accum = 0.0
+	_repath_timer = 0.0
+	_path_fail_cd = 0.0
+	_path_fail_streak = 0
 	if not RunMetrics.data_only:
 		_sprite_tex = _load_sprite_texture()
 		if _sprite_tex != null:
@@ -822,6 +831,7 @@ func _process(delta: float) -> void:
 		_lod2_accum = 0.0
 	else:
 		_lod2_accum = 0.0
+	_tick_path_timers(delta)
 	_attack_cd = maxf(0.0, _attack_cd - delta)
 	idle_timer = maxf(0.0, idle_timer - delta)
 	search_timer = maxf(0.0, search_timer - delta)
@@ -871,7 +881,7 @@ func _enter_state(new_state: EnemyState) -> void:
 	path = PackedVector2Array()
 	path_index = 0
 	if neutral and new_state == EnemyState.CHASE:
-		provoked = true
+		_set_provoked(true)
 	if new_state == EnemyState.CHASE and role == "raider" and not _counted_engage:
 		_counted_engage = true
 		if world != null and world.has_method("inc_stat"):
@@ -1011,13 +1021,13 @@ func _act(delta: float) -> void:
 			if _arrived_path_end():
 				if state == EnemyState.RETURN_HOME:
 					if neutral:
-						provoked = false
+						_set_provoked(false)
 					_enter_state(_default_idle_state())
 				elif state == EnemyState.PATROL:
 					_enter_state(EnemyState.GUARD)
 				else:
 					if neutral:
-						provoked = false
+						_set_provoked(false)
 					if life_substate == "hoard" and lair != null and is_instance_valid(lair) and lair.alive and global_position.distance_to(lair.global_position) < 100.0:
 						# P0: клад логова растёт только за украденное золото (см. _consume_forage_target).
 						pass
@@ -1196,11 +1206,35 @@ func _chase_and_attack(delta: float) -> void:
 		else:
 			_try_attack()
 
+func _tick_path_timers(delta: float) -> void:
+	_repath_timer = maxf(0.0, _repath_timer - delta)
+	_path_fail_cd = maxf(0.0, _path_fail_cd - delta)
+
+
+## Запрос пути с backoff при неудаче: пустой путь не должен вызывать A* каждый кадр.
+func _request_path(pos: Vector2, keep_on_fail: bool = false) -> bool:
+	if map == null:
+		return false
+	_repath_timer = REPATH_INTERVAL
+	var p: PackedVector2Array = map.get_path_world(global_position, pos)
+	if p.is_empty():
+		_path_fail_streak = mini(_path_fail_streak + 1, 4)
+		_path_fail_cd = minf(PATH_FAIL_MAX_CD, PATH_FAIL_BASE_CD * pow(2.0, float(_path_fail_streak - 1)))
+		if not keep_on_fail:
+			path = PackedVector2Array()
+			path_index = 0
+		return false
+	_path_fail_streak = 0
+	path = p
+	path_index = NavigationScript.start_index(path, global_position, 4.0)
+	return true
+
+
 func _move_toward(pos: Vector2, delta: float) -> void:
-	if path.is_empty() or path_index >= path.size() or randf() < 0.02:
-		if map != null:
-			path = map.get_path_world(global_position, pos)
-			path_index = NavigationScript.start_index(path, global_position, 4.0)
+	var has_active_path: bool = not path.is_empty() and path_index < path.size()
+	if _repath_timer <= 0.0 or not has_active_path:
+		if _path_fail_cd <= 0.0:
+			_request_path(pos, has_active_path)
 	# Кабан: рывок при погоне
 	if enemy_type == EnemyType.WILD_BOAR and state == EnemyState.CHASE:
 		var old := move_speed
@@ -1218,10 +1252,9 @@ func _move_toward(pos: Vector2, delta: float) -> void:
 	_move_along_path(delta)
 
 func _go_to(pos: Vector2) -> void:
-	if map == null:
+	if map == null or _path_fail_cd > 0.0:
 		return
-	path = map.get_path_world(global_position, pos)
-	path_index = NavigationScript.start_index(path, global_position, 4.0)
+	_request_path(pos, false)
 
 func _move_along_path(delta: float) -> void:
 	if path_index >= path.size():
@@ -1255,11 +1288,21 @@ func _try_attack() -> void:
 	if _target.has_method("take_damage"):
 		_target.take_damage(attack_damage, self)
 
+func _set_provoked(value: bool) -> void:
+	if provoked == value:
+		return
+	provoked = value
+	# Нейтральные цели попадают/не попадают в общий hostile-cache: при провокации/успокоении
+	# кэш должен пересчитаться сразу, а не ждать периодического тика.
+	if world != null and world.has_method("_mark_hostile_cache_dirty"):
+		world._mark_hostile_cache_dirty()
+
+
 func take_damage(amount: int, attacker: Node = null) -> void:
 	if not alive:
 		return
 	if neutral:
-		provoked = true
+		_set_provoked(true)
 	var hp_before := hp
 	# P0: броня растёт на 5 и 9 уровнях (плоский бонус к броне из типа).
 	var eff_armor: int = armor + (1 if level >= 5 else 0) + (1 if level >= 9 else 0)

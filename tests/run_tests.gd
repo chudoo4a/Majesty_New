@@ -371,6 +371,7 @@ func _init() -> void:
 	_test_stage1_telemetry_fixes()
 	_test_inventory_module()
 	_test_stage5_simulation_resilience()
+	_test_stage6_fixes()
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
@@ -5833,6 +5834,38 @@ class StubCamp extends Node:
 	func shop_world_pos() -> Vector2: return shop_p
 	func forge_world_pos() -> Vector2: return forge_p
 
+class StubNoPathMapGen extends MapGenerator:
+	func get_path_world(_from_p: Vector2, _to_p: Vector2) -> PackedVector2Array:
+		return PackedVector2Array()
+
+class StubEnemyPathMap extends Node:
+	const tile_size: int = 32
+	var calls: int = 0
+	var reachable: bool = false
+	func get_path_world(from_p: Vector2, to_p: Vector2) -> PackedVector2Array:
+		calls += 1
+		if reachable:
+			return PackedVector2Array([from_p, to_p])
+		return PackedVector2Array()
+	func get_move_mult_at_world(_p: Vector2) -> float:
+		return 1.0
+
+class StubVillagerPathMap extends Node:
+	var calls: int = 0
+	var reachable: bool = false
+	func get_path_world(from_p: Vector2, to_p: Vector2) -> PackedVector2Array:
+		calls += 1
+		if reachable:
+			return PackedVector2Array([from_p, to_p])
+		return PackedVector2Array()
+
+class StubVillagerVillage extends Node2D:
+	var map: Node = null
+
+class StubPathKing extends Node2D:
+	var has_target: bool = false
+	var target_position: Vector2 = Vector2.ZERO
+
 class StubLootVillage extends Node2D:
 	var village_id: int = 7
 	var display_name_ru: String = "Тестовая деревня"
@@ -6053,6 +6086,92 @@ func _test_stage5_simulation_resilience() -> void:
 	_assert(m._logs_enabled(), "stage5: verbose logs re-enable main logs")
 	m.free()
 	RunMetrics.data_only = prev_data
+
+func _test_stage6_fixes() -> void:
+	var EnemyScript = load("res://scripts/enemy.gd")
+	var VillagerScript = load("res://scripts/villager.gd")
+	var MainScript = load("res://scripts/main.gd")
+	# 1) Враг при пустом пути не вызывает A* каждый кадр (backoff), не ест RNG и восстанавливается.
+	var em = StubEnemyPathMap.new()
+	var e = EnemyScript.new()
+	e.map = em
+	e.enemy_type = EnemyScript.EnemyType.RAT
+	e.state = EnemyScript.EnemyState.CHASE
+	e.alive = true
+	e.global_position = Vector2.ZERO
+	seed(4242)
+	var expected_rand := randi()
+	seed(4242)
+	e._move_toward(Vector2(500, 0), 0.2)
+	_assert(randi() == expected_rand, "stage6: enemy repath does not consume RNG")
+	_assert(em.calls == 1 and e.path.is_empty() and e._path_fail_cd > 0.0, "stage6: first failed enemy path enters backoff")
+	for _i in 3:
+		e._tick_path_timers(0.2)
+		e._move_toward(Vector2(500, 0), 0.2)
+	_assert(em.calls == 1, "stage6: enemy does not storm A* during path backoff")
+	e._tick_path_timers(0.2)
+	e._move_toward(Vector2(500, 0), 0.2)
+	_assert(em.calls == 2, "stage6: enemy retries path after backoff expires")
+	em.reachable = true
+	e._path_fail_cd = 0.0
+	e._repath_timer = 0.0
+	e._move_toward(Vector2(500, 0), 0.2)
+	_assert(em.calls == 3 and not e.path.is_empty() and e.path_index < e.path.size(), "stage6: enemy plans path again after recovery")
+	e.free(); em.free()
+	# 2) Житель при пустом пути не идёт к цели по прямой сквозь стены; после backoff перестраивает маршрут.
+	var vm = StubVillagerPathMap.new()
+	var vv = StubVillagerVillage.new()
+	vv.map = vm
+	var v = VillagerScript.new()
+	v.village = vv
+	v.alive = true
+	v.global_position = Vector2(0, 0)
+	v.move_speed = 60.0
+	v._go_target(Vector2(200, 0))
+	_assert(vm.calls == 1 and v._path.is_empty() and v._path_failed, "stage6: villager failed route flagged")
+	_assert(not v._follow_path(0.5, 8.0) and v.global_position == Vector2.ZERO, "stage6: villager waits instead of walking through walls")
+	vm.reachable = true
+	v._path_fail_cd = 0.0
+	v._follow_path(0.1, 8.0)
+	_assert(vm.calls == 2 and v.global_position.x > 0.0 and v.global_position.x <= 6.1, "stage6: villager retries route and moves along it")
+	v.free(); vv.free(); vm.free()
+	# 3) best_fallback в _find_pressure_spawn_pos возвращает запасную точку, если все пути не прошли.
+	var pm = StubNoPathMapGen.new()
+	pm.map_width = 24; pm.map_height = 18; pm.map_seed = 77; pm.tile_size = 32
+	pm.generate_data()
+	var m = MainScript.new()
+	m.map = pm
+	m.tile_size = 32
+	var king = KingStretcher.new()
+	king.global_position = pm.grid_to_world(pm.start_cell) + Vector2(pm.tile_size * 0.5, pm.tile_size * 0.5)
+	king.has_target = false
+	m.king = king
+	seed(77)
+	var fallback_pos: Vector2 = m._find_pressure_spawn_pos()
+	_assert(fallback_pos != Vector2.ZERO and fallback_pos.distance_to(king.global_position) >= 220.0, "stage6: pressure spawn fallback is used when no path is valid")
+	# 4) Провокация/успокоение нейтрального врага сразу помечает hostile-cache грязным.
+	m.map = null
+	var ne = EnemyScript.new()
+	ne.world = m
+	ne.neutral = true
+	ne.provoked = false
+	m.enemies = [ne]
+	m._hostile_cache_dirty = false
+	ne._set_provoked(true)
+	_assert(m._hostile_cache_dirty and ne.provoked, "stage6: provoking neutral enemy invalidates hostile cache")
+	m._hostile_cache_dirty = false
+	ne._set_provoked(false)
+	_assert(m._hostile_cache_dirty and not ne.provoked, "stage6: calming neutral enemy invalidates hostile cache")
+	# 5) Обновление логов и деревень чистит списки на месте (без потери живых записей).
+	var l1 = Node.new(); var l2 = Node.new()
+	m.lairs = [l1, l2]
+	m._update_lairs(0.0)
+	_assert(m.lairs.size() == 2 and m.lairs[0] == l1 and m.lairs[1] == l2, "stage6: in-place lair cleanup keeps live entries")
+	l2.queue_free(); l2.free()
+	m._update_lairs(0.0)
+	_assert(m.lairs.size() == 1 and m.lairs[0] == l1, "stage6: in-place lair cleanup removes freed entries")
+	l1.free()
+	ne.free(); king.free(); pm.free(); m.free()
 
 func _test_inventory_module() -> void:
 	var Inv = load("res://scripts/inventory.gd")
