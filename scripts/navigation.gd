@@ -47,14 +47,19 @@ static func arrived(path: PackedVector2Array, path_index: int, from: Vector2, ta
 ## Продвигает позицию вдоль пути на бюджет distance (пиксели за кадр).
 ## multi_waypoints=false повторяет поведение одного waypoint за вызов (гоблины, враги, король);
 ## multi_waypoints=true добирает остаток бюджета по следующим точкам (каратели).
-static func step_along_path(path: PackedVector2Array, path_index: int, pos: Vector2, distance: float, multi_waypoints: bool = false) -> Dictionary:
+## Вариант _into заполняет переданный словарь (без аллокации на каждый вызов в горячем цикле).
+static func step_along_path_into(path: PackedVector2Array, path_index: int, pos: Vector2, distance: float, multi_waypoints: bool, out: Dictionary) -> void:
 	var idx: int = path_index
 	var cur: Vector2 = pos
 	var budget: float = maxf(0.0, distance)
 	var moved: float = 0.0
 	var dir: Vector2 = Vector2.ZERO
 	if idx >= path.size():
-		return {"position": cur, "path_index": idx, "moved": 0.0, "dir": dir}
+		out["position"] = cur
+		out["path_index"] = idx
+		out["moved"] = 0.0
+		out["dir"] = dir
+		return
 	if not multi_waypoints:
 		var next: Vector2 = path[idx]
 		var to_next: Vector2 = next - cur
@@ -70,7 +75,11 @@ static func step_along_path(path: PackedVector2Array, path_index: int, pos: Vect
 				dir = to_next.normalized()
 				cur += dir * budget
 				moved = budget
-		return {"position": cur, "path_index": idx, "moved": moved, "dir": dir}
+		out["position"] = cur
+		out["path_index"] = idx
+		out["moved"] = moved
+		out["dir"] = dir
+		return
 	while budget > 0.0 and idx < path.size():
 		var next2: Vector2 = path[idx]
 		var to_next2: Vector2 = next2 - cur
@@ -89,4 +98,13 @@ static func step_along_path(path: PackedVector2Array, path_index: int, pos: Vect
 				moved += budget
 			budget = 0.0
 			break
-	return {"position": cur, "path_index": idx, "moved": moved, "dir": dir}
+	out["position"] = cur
+	out["path_index"] = idx
+	out["moved"] = moved
+	out["dir"] = dir
+
+
+static func step_along_path(path: PackedVector2Array, path_index: int, pos: Vector2, distance: float, multi_waypoints: bool = false) -> Dictionary:
+	var out: Dictionary = {"position": pos, "path_index": path_index, "moved": 0.0, "dir": Vector2.ZERO}
+	step_along_path_into(path, path_index, pos, distance, multi_waypoints, out)
+	return out

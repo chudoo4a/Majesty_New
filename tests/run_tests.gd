@@ -372,6 +372,7 @@ func _init() -> void:
 	_test_inventory_module()
 	_test_stage5_simulation_resilience()
 	_test_stage6_fixes()
+	_test_stage7a_optimizations()
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
@@ -5866,6 +5867,16 @@ class StubPathKing extends Node2D:
 	var has_target: bool = false
 	var target_position: Vector2 = Vector2.ZERO
 
+class StubTickingNode extends Node2D:
+	var ticks: int = 0
+	var total_delta: float = 0.0
+	func tick(d: float) -> void:
+		ticks += 1
+		total_delta += d
+
+class StubIndexNode extends Node2D:
+	var alive: bool = true
+
 class StubLootVillage extends Node2D:
 	var village_id: int = 7
 	var display_name_ru: String = "Тестовая деревня"
@@ -6172,6 +6183,64 @@ func _test_stage6_fixes() -> void:
 	_assert(m.lairs.size() == 1 and m.lairs[0] == l1, "stage6: in-place lair cleanup removes freed entries")
 	l1.free()
 	ne.free(); king.free(); pm.free(); m.free()
+
+func _test_stage7a_optimizations() -> void:
+	var MainScript = load("res://scripts/main.gd")
+	var Nav = load("res://scripts/navigation.gd")
+	var WorldIndexScript = load("res://scripts/world_index.gd")
+	# 1) Navigation: _into заполняет переданный словарь тем же результатом, что и старый API.
+	var path := PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(20, 0)])
+	for multi in [false, true]:
+		for budget in [4.0, 15.0, 40.0]:
+			var legacy: Dictionary = Nav.step_along_path(path, 0, Vector2.ZERO, budget, multi)
+			var out: Dictionary = {"position": Vector2(99, 99), "path_index": 7, "moved": -1.0, "dir": Vector2(9, 9)}
+			Nav.step_along_path_into(path, 0, Vector2.ZERO, budget, multi, out)
+			_assert(out == legacy, "stage7a: nav into matches legacy for multi=%s budget=%s" % [str(multi), str(budget)])
+	var empty_out: Dictionary = {"position": Vector2(1, 2), "path_index": 3, "moved": 8.0, "dir": Vector2(1, 0)}
+	Nav.step_along_path_into(PackedVector2Array(), 0, Vector2(1, 2), 5.0, false, empty_out)
+	_assert(empty_out["position"] == Vector2(1, 2) and int(empty_out["path_index"]) == 0 and float(empty_out["moved"]) == 0.0, "stage7a: nav into empty path")
+	# 2) WorldIndex: живые срезы без filter, пересборка только при изменении состава.
+	var wi = WorldIndexScript.new()
+	var g1 = StubIndexNode.new()
+	var e1 = StubIndexNode.new()
+	var e2 = StubIndexNode.new()
+	var raw_g: Array = []
+	var raw_e: Array = [e1, e2]
+	var raw_l: Array = []
+	var raw_v: Array = []
+	_assert(wi.goblins(raw_g, raw_e, raw_l, raw_v).is_empty(), "stage7a: world index empty goblins")
+	var first_enemies: Array = wi.enemies(raw_g, raw_e, raw_l, raw_v)
+	_assert(first_enemies.size() == 2 and wi.rebuild_count == 1, "stage7a: world index initial build")
+	var again: Array = wi.enemies(raw_g, raw_e, raw_l, raw_v)
+	_assert(again == first_enemies and wi.rebuild_count == 1, "stage7a: world index reuses cache without changes")
+	g1.alive = true
+	raw_g.append(g1)
+	_assert(wi.goblins(raw_g, raw_e, raw_l, raw_v).size() == 1 and wi.rebuild_count == 2, "stage7a: world index rebuilds after append")
+	_assert(first_enemies.size() == 2, "stage7a: previous cached snapshot stays valid after rebuild")
+	g1.alive = false
+	_assert(wi.goblins(raw_g, raw_e, raw_l, raw_v).size() == 1, "stage7a: in-place alive change needs explicit invalidate or size change")
+	wi.invalidate()
+	_assert(wi.goblins(raw_g, raw_e, raw_l, raw_v).is_empty(), "stage7a: invalidate refreshes alive filter")
+	var raw_e2: Array = [e1]
+	_assert(wi.enemies(raw_g, raw_e2, raw_l, raw_v).size() == 1, "stage7a: replaced raw array detected")
+	wi.invalidate()
+	g1.free(); e1.free(); e2.free()
+	# 3) Троттлинг: деревни 20 Гц накопленным шагом, логова 1 Гц.
+	var m = MainScript.new()
+	var tv = StubTickingNode.new()
+	m.villages = [tv]
+	m._update_villages(0.02)
+	_assert(tv.ticks == 0, "stage7a: village tick waits for 20Hz accumulator")
+	m._update_villages(0.02)
+	m._update_villages(0.02)
+	_assert(tv.ticks == 1 and tv.total_delta >= 0.05 - 0.0001, "stage7a: village ticks once with accumulated delta")
+	var tl = StubTickingNode.new()
+	m.lairs = [tl]
+	m._update_lairs(0.4)
+	_assert(tl.ticks == 0, "stage7a: lair tick waits for 1Hz accumulator")
+	m._update_lairs(0.7)
+	_assert(tl.ticks == 1 and tl.total_delta >= 1.0 - 0.0001, "stage7a: lair ticks once with accumulated delta")
+	tv.free(); tl.free(); m.free()
 
 func _test_inventory_module() -> void:
 	var Inv = load("res://scripts/inventory.gd")

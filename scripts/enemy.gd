@@ -36,6 +36,7 @@ var world: Node = null:
 
 var path: PackedVector2Array = PackedVector2Array()
 var path_index: int = 0
+var _nav_step: Dictionary = {"position": Vector2.ZERO, "path_index": 0, "moved": 0.0, "dir": Vector2.ZERO}
 var _think_timer: float = 0.0
 var _repath_timer: float = 0.0
 var _path_fail_cd: float = 0.0
@@ -1263,10 +1264,10 @@ func _move_along_path(delta: float) -> void:
 	if map != null and map.has_method("get_move_mult_at_world"):
 		biome_mult = map.get_move_mult_at_world(global_position)
 	var step: float = move_speed * biome_mult * delta
-	var res: Dictionary = NavigationScript.step_along_path(path, path_index, global_position, step, false)
-	global_position = res.position
-	path_index = int(res.path_index)
-	var move_dir: Vector2 = res.dir
+	NavigationScript.step_along_path_into(path, path_index, global_position, step, false, _nav_step)
+	global_position = _nav_step["position"]
+	path_index = int(_nav_step["path_index"])
+	var move_dir: Vector2 = _nav_step["dir"]
 	if move_dir.length_squared() > 0.0001:
 		_facing_vec = move_dir
 

@@ -36,6 +36,7 @@ var _scan_cd: float = 0.0
 var _repath_cd: float = 0.0
 var _path: PackedVector2Array = PackedVector2Array()
 var _path_idx: int = 0
+var _nav_step: Dictionary = {"position": Vector2.ZERO, "path_index": 0, "moved": 0.0, "dir": Vector2.ZERO}
 var _stuck_t: float = 0.0
 var _shot_flash: float = 0.0
 var _hit_flash: float = 0.0
@@ -219,9 +220,9 @@ func _follow_king(delta: float) -> void:
 		return
 	var step: float = MOVE_SPEED * delta
 	if not _path.is_empty() and _path_idx < _path.size():
-		var res: Dictionary = NavigationScript.step_along_path(_path, _path_idx, global_position, step, false)
-		global_position = res.position
-		_path_idx = int(res.path_index)
+		NavigationScript.step_along_path_into(_path, _path_idx, global_position, step, false, _nav_step)
+		global_position = _nav_step["position"]
+		_path_idx = int(_nav_step["path_index"])
 	else:
 		global_position = global_position.move_toward(anchor, step)
 	if global_position.distance_to(kpos) > LEASH:

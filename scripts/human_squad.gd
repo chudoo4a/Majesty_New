@@ -39,6 +39,7 @@ var goal_index: int = 0
 var current_goal: Vector2 = Vector2.ZERO
 var path: PackedVector2Array = PackedVector2Array()
 var path_i: int = 0
+var _nav_step: Dictionary = {"position": Vector2.ZERO, "path_index": 0, "moved": 0.0, "dir": Vector2.ZERO}
 var repath_timer: float = 0.0
 var arrived_logged: bool = false
 var _path_unreachable: bool = false
@@ -229,9 +230,9 @@ func _tick_move(delta: float) -> bool:
 			return false
 		return false
 	var step: float = SQUAD_SPEED * delta
-	var res: Dictionary = NavigationScript.step_along_path(path, path_i, global_position, step, true)
-	global_position = res.position
-	path_i = int(res.path_index)
+	NavigationScript.step_along_path_into(path, path_i, global_position, step, true, _nav_step)
+	global_position = _nav_step["position"]
+	path_i = int(_nav_step["path_index"])
 	return global_position.distance_to(current_goal) <= ARRIVE_DIST
 
 func _track_king_goal() -> void:

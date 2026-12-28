@@ -25,6 +25,7 @@ const GameHudScript = preload("res://scripts/game_hud.gd")
 const NullHudScript = preload("res://scripts/null_hud.gd")
 const GameInputScript = preload("res://scripts/game_input.gd")
 const MeatDropsScript = preload("res://scripts/meat_drops.gd")
+const WorldIndexScript = preload("res://scripts/world_index.gd")
 const Mission = preload("res://scripts/mission.gd")
 const Result = preload("res://scripts/mission_result.gd")
 const Expedition = preload("res://scripts/expedition.gd")
@@ -61,6 +62,9 @@ var policy_tree_enabled: bool = false # гибрид policy tree + Utility AI (�
 
 var goblins: Array = []
 var stimuli: Array = []
+var _world_index = WorldIndexScript.new()
+func _invalidate_world_index() -> void:
+	_world_index.invalidate()
 var _stimuli_by_type: Dictionary = {}
 var _indexed_stimuli := 0
 var enemies: Array = []
@@ -171,6 +175,8 @@ var _distance_progress: float = 0.0
 var _last_king_pos: Vector2 = Vector2.ZERO
 var _ui_refresh_timer: float = 0.0
 var _cleanup_timer: float = 0.0
+var _lair_tick_accum: float = 0.0
+var _village_tick_accum: float = 0.0
 var selected_goblin: Node = null
 var goblin_info_label: Label:
 	get: return hud.goblin_info_label if hud != null else null
@@ -852,6 +858,7 @@ func _spawn_goblin(type: Goblin.GoblinType, pos: Vector2) -> void:
 	# At start goblins are maximally motivated to carry
 	g.carry_motivation = 100.0
 	goblins.append(g)
+	_invalidate_world_index()
 	sim_stats["goblin_spawned"] = int(sim_stats.get("goblin_spawned",0)) + 1
 	if _logs_enabled():
 		_log("spawn_goblin name=%s type=%s pos=%s" % [g.goblin_name, str(type), str(pos)])
@@ -863,6 +870,7 @@ func _spawn_goblin_from_snapshot(snap: Dictionary, pos: Vector2) -> Goblin:
 	if not used_goblin_names.has(g.goblin_name):
 		used_goblin_names.append(g.goblin_name)
 	goblins.append(g)
+	_invalidate_world_index()
 	if _logs_enabled():
 		_log("restore_goblin name=%s type=%s lv=%d leader=%s pos=%s" % [g.goblin_name, str(g.goblin_type), g.level, str(g.is_leader), str(pos)])
 	return g
@@ -973,6 +981,7 @@ func _spawn_sites() -> void:
 		var farm = mission.local.villages.get(site.id) if mission != null else null
 		var v := RegionLoader.spawn_village(self, site, farm)
 		villages.append(v)
+		_invalidate_world_index()
 		inc_stat("villages_spawned")
 		record_world_event("village_spawned", {
 			"village_id":v.village_id, "name":v.display_name_ru, "type":site.type, "rich":site.rich,
@@ -1013,12 +1022,15 @@ func _clear_villages() -> void:
 		if is_instance_valid(v):
 			v.queue_free()
 	villages.clear()
+	_invalidate_world_index()
 	_village_accum = 0.0
 	human_anger = 0
 	_human_anger_decay_acc = 0.0
 
 func get_villages() -> Array:
-	return villages.filter(func(v): return is_instance_valid(v) and not v.is_queued_for_deletion())
+	if not is_inside_tree():
+		return villages.filter(func(v): return is_instance_valid(v) and not v.is_queued_for_deletion())
+	return _world_index.villages(goblins, enemies, lairs, villages)
 
 func get_human_combatants() -> Array:
 	var out: Array = []
@@ -1049,9 +1061,14 @@ func _find_village_near_point(world_pos: Vector2, radius: float = 80.0) -> Node:
 	return best
 
 func _update_villages(delta: float) -> void:
-	# Жители двигаются и анимируются каждый кадр (раньше было 10 Гц — выглядело как торможение).
-	# Чистим список на месте, без filter-аллокации на каждый кадр.
+	# Деревни и жители обновляются на 20 Гц с накоплением шага; список чистится на месте
+	# (без filter-аллокации на каждый кадр).
 	_village_accum = 0.0
+	_village_tick_accum += delta
+	var do_tick: bool = _village_tick_accum >= 0.05
+	var step: float = _village_tick_accum if do_tick else 0.0
+	if do_tick:
+		_village_tick_accum = 0.0
 	var w: int = 0
 	for i in range(villages.size()):
 		var v: Variant = villages[i]
@@ -1059,10 +1076,11 @@ func _update_villages(delta: float) -> void:
 			if w != i:
 				villages[w] = v
 			w += 1
-			if v.has_method("tick"):
-				v.tick(delta)
+			if do_tick and v.has_method("tick"):
+				v.tick(step)
 	if w != villages.size():
 		villages.resize(w)
+		_invalidate_world_index()
 
 func add_human_anger(amount: int, reason: String = "") -> void:
 	if amount == 0:
@@ -1599,6 +1617,7 @@ func _clear_goblins() -> void:
 				g.alive = false
 			g.queue_free()
 	goblins.clear()
+	_invalidate_world_index()
 	next_goblin_serial = 0
 
 func _clear_enemies() -> void:
@@ -1609,6 +1628,7 @@ func _clear_enemies() -> void:
 				e.alive = false
 			e.queue_free()
 	enemies.clear()
+	_invalidate_world_index()
 	_hostile_cache.clear()
 	_hostile_cache_timer = 0.0
 	_mark_hostile_cache_dirty()
@@ -2101,6 +2121,8 @@ func _regenerate() -> void:
 	_refresh_revive_ui()
 	_init_stim_cooldowns()
 	telemetry_log.reset()
+	_lair_tick_accum = 0.0
+	_village_tick_accum = 0.0
 	total_village_raids = 0
 	total_village_raid_income = 0
 	total_village_raid_markers = 0
@@ -2374,7 +2396,13 @@ func _can_auto_spawn_enemy(allow_reserve: bool = false) -> bool:
 	return get_enemies().size() < cap
 
 func _update_lairs(delta: float) -> void:
-	# Уборка невалидных логов на месте (без filter-аллокации каждый кадр).
+	# Логова тикают 1 раз в секунду накопленным шагом (таймеры/социалка/вылазки),
+	# уборка невалидных записей — на месте, без filter-аллокации каждый кадр.
+	_lair_tick_accum += delta
+	var do_tick: bool = _lair_tick_accum >= 1.0
+	var step: float = _lair_tick_accum if do_tick else 0.0
+	if do_tick:
+		_lair_tick_accum = 0.0
 	var w: int = 0
 	for i in range(lairs.size()):
 		var l: Variant = lairs[i]
@@ -2382,10 +2410,11 @@ func _update_lairs(delta: float) -> void:
 			if w != i:
 				lairs[w] = l
 			w += 1
-			if l.has_method("tick"):
-				l.tick(delta)
+			if do_tick and l.has_method("tick"):
+				l.tick(step)
 	if w != lairs.size():
 		lairs.resize(w)
+		_invalidate_world_index()
 
 
 func _update_world_automation(delta: float) -> void:
@@ -2678,6 +2707,7 @@ func _cleanup_arrays() -> void:
 	enemies = enemies.filter(func(e): return is_instance_valid(e))
 	lairs = lairs.filter(func(l): return is_instance_valid(l) and not l.is_queued_for_deletion())
 	villages = villages.filter(func(v): return is_instance_valid(v) and not v.is_queued_for_deletion())
+	_invalidate_world_index()
 
 func _check_win_lose(delta: float = 0.0) -> void:
 	if phase != GamePhase.PLAYING:
@@ -2800,10 +2830,14 @@ func get_stimuli(kind: String) -> Array:
 	return out
 
 func get_goblins() -> Array:
-	return goblins.filter(func(g): return is_instance_valid(g) and (not ("alive" in g) or g.alive))
+	if not is_inside_tree():
+		return goblins.filter(func(g): return is_instance_valid(g) and (not ("alive" in g) or g.alive))
+	return _world_index.goblins(goblins, enemies, lairs, villages)
 
 func get_enemies() -> Array:
-	return enemies.filter(func(e): return is_instance_valid(e) and (not ("alive" in e) or e.alive))
+	if not is_inside_tree():
+		return enemies.filter(func(e): return is_instance_valid(e) and (not ("alive" in e) or e.alive))
+	return _world_index.enemies(goblins, enemies, lairs, villages)
 
 
 func request_enemy_think() -> bool:
@@ -2934,6 +2968,7 @@ func on_goblin_died(g: Node, attacker: Node = null) -> void:
 		if skill_tree_open and hud != null:
 			hud.refresh_skill_tree_ui()
 	goblins.erase(g)
+	_invalidate_world_index()
 
 func on_enemy_died(e: Node, killer: Node = null) -> void:
 	sim_stats["enemy_died"] = int(sim_stats.get("enemy_died",0)) + 1
@@ -2948,6 +2983,7 @@ func on_enemy_died(e: Node, killer: Node = null) -> void:
 			death_type = int(e.enemy_type)
 			death_pos = e.global_position
 	enemies.erase(e)
+	_invalidate_world_index()
 	_remove_hostile(e)
 	if death_type >= 0:
 		_check_enemy_death_cascade(death_type, death_pos)
@@ -3728,6 +3764,7 @@ func _place_poi(poi_type: String, center: Vector2, site_id := -1, camp = null) -
 	lair.lair_id = site_id
 	add_child(lair)
 	lairs.append(lair)
+	_invalidate_world_index()
 	lair.setup(map, king, self, safe_center, site_id, map.map_seed + site_id * 97)
 	lair.bind_campaign(camp)
 	var cfg: Dictionary = Lair.get_config(poi_type)
@@ -3952,13 +3989,16 @@ func _find_lair_near_point(world_pos: Vector2, radius: float = 30.0) -> Node:
 	return best
 
 func get_lairs() -> Array:
-	return lairs.filter(func(l): return is_instance_valid(l))
+	if not is_inside_tree():
+		return lairs.filter(func(l): return is_instance_valid(l))
+	return _world_index.lairs(goblins, enemies, lairs, villages)
 
 func _clear_lairs() -> void:
 	for l: Variant in lairs:
 		if is_instance_valid(l):
 			l.queue_free()
 	lairs.clear()
+	_invalidate_world_index()
 	_lair_id_seq = 1
 
 func _update_camp(delta: float) -> void:
@@ -4037,6 +4077,7 @@ func spawn_camp_rat(camp_node: Node, pile_pos: Vector2) -> Node:
 	e._enter_state(Enemy.EnemyState.ROAM)
 	e._pick_roam_target()
 	enemies.append(e)
+	_invalidate_world_index()
 	_mark_hostile_cache_dirty()
 	inc_stat("camp_rat_spawned")
 	record_world_event("camp_rat_spawned", {"camp_id": e.camp_id, "enemy": e.name, "x": pos.x, "y": pos.y})

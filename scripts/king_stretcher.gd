@@ -29,6 +29,7 @@ var has_target: bool = false
 var target_position: Vector2 = Vector2.ZERO
 var path: PackedVector2Array = PackedVector2Array()
 var path_index: int = 0
+var _nav_step: Dictionary = {"position": Vector2.ZERO, "path_index": 0, "moved": 0.0, "dir": Vector2.ZERO}
 var _carry_progress_dist: float = 0.0
 var _carry_progress_last: Vector2 = Vector2.ZERO
 var map: Node = null # MapGenerator
@@ -338,9 +339,9 @@ func _process(delta: float) -> void:
 		biome_mult = map.get_carry_mult_at_world(global_position)
 	var move_dist := speed * maxf(carrier_ratio(), 0.2) * boost * biome_mult * delta
 	var before_pos := global_position
-	var res: Dictionary = NavigationScript.step_along_path(path, path_index, global_position, move_dist, false)
-	global_position = res.position
-	path_index = int(res.path_index)
+	NavigationScript.step_along_path_into(path, path_index, global_position, move_dist, false, _nav_step)
+	global_position = _nav_step["position"]
+	path_index = int(_nav_step["path_index"])
 	_carry_progress_dist += global_position.distance_to(before_pos)
 	if _carry_progress_dist >= 96.0:
 		_carry_progress_dist = 0.0

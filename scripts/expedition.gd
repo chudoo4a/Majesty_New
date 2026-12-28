@@ -40,6 +40,8 @@ var ritual_cooldown: float = 0.0
 var ritual_contested: float = 0.0
 var _rng := RandomNumberGenerator.new()
 var _redraw_acc: float = 0.0
+var _tick_accum: float = 0.0
+const TICK_INTERVAL: float = 0.05
 
 func setup(w: Node, m: String) -> void:
 	world = w
@@ -410,7 +412,16 @@ func _rescue_cage(i: int) -> void:
 func _process(delta: float) -> void:
 	if world == null or not world.has_method("is_sim_active") or not world.is_sim_active():
 		return
-	_update_guard_pack(delta)
+	_tick_accum += delta
+	if _tick_accum < TICK_INTERVAL:
+		_redraw_acc += delta
+		if _redraw_acc >= 0.1:
+			_redraw_acc = 0.0
+			_request_redraw()
+		return
+	var step: float = _tick_accum
+	_tick_accum = 0.0
+	_update_guard_pack(step)
 	# 1) Куски ключа: подбирает любой живой гоблин или король.
 	for i in range(key_points.size()):
 		if bool(key_points[i]["taken"]):
@@ -427,21 +438,21 @@ func _process(delta: float) -> void:
 		var rescuer: Node2D = _nearest_goblin(cp, 64.0)
 		if rescuer != null and _enemies_near(cp, 150.0) == 0:
 			cages[i]["by"] = rescuer
-			cages[i]["channel"] = float(cages[i]["channel"]) + delta
+			cages[i]["channel"] = float(cages[i]["channel"]) + step
 			if float(cages[i]["channel"]) >= 5.0:
 				_rescue_cage(i)
 		else:
 			cages[i]["by"] = null
-			cages[i]["channel"] = maxf(0.0, float(cages[i]["channel"]) - delta * 0.5)
+			cages[i]["channel"] = maxf(0.0, float(cages[i]["channel"]) - step * 0.5)
 	# 3) Обряд (только в режиме ritual/expedition).
 	if mode != "portal" and not ritual_done:
-		ritual_cooldown = maxf(0.0, ritual_cooldown - delta)
+		ritual_cooldown = maxf(0.0, ritual_cooldown - step)
 		var unlocked: bool = portal_active and rescued >= required_rescues
 		var king_in: bool = world.king != null and is_instance_valid(world.king) and world.king.global_position.distance_to(ritual_pos) <= 104.0
 		var contested: bool = _enemies_near(ritual_pos, 150.0) > 0
 		if unlocked and king_in:
 			if contested:
-				ritual_contested += delta
+				ritual_contested += step
 				if ritual_contested >= 6.0:
 					ritual_contested = 0.0
 					ritual_hold = 0.0
@@ -462,7 +473,7 @@ func _process(delta: float) -> void:
 					if world.has_method("record_world_event"):
 						world.record_world_event("ritual_started", {"required": ritual_required})
 				if ritual_active:
-					ritual_hold += delta
+					ritual_hold += step
 					if ritual_hold >= ritual_required:
 						ritual_hold = ritual_required
 						ritual_done = true
@@ -476,10 +487,10 @@ func _process(delta: float) -> void:
 		else:
 			ritual_contested = 0.0
 			if ritual_active:
-				ritual_hold = maxf(0.0, ritual_hold - delta * 2.0)
+				ritual_hold = maxf(0.0, ritual_hold - step * 2.0)
 				if ritual_hold <= 0.0:
 					ritual_active = false
-	_redraw_acc += delta
+	_redraw_acc += step
 	if _redraw_acc >= 0.1:
 		_redraw_acc = 0.0
 		_request_redraw()

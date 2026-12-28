@@ -39,6 +39,7 @@ var state: State = State.IDLE
 var target_pos: Vector2 = Vector2.ZERO
 var path: PackedVector2Array = PackedVector2Array()
 var path_index: int = 0
+var _nav_step: Dictionary = {"position": Vector2.ZERO, "path_index": 0, "moved": 0.0, "dir": Vector2.ZERO}
 var map: Node = null
 var king: Node = null
 var world: Node = null
@@ -4712,10 +4713,10 @@ func _move_along_path(delta: float) -> void:
 	if goblin_type == GoblinType.GATHERER and _current_choice in ["gold", "stone", "collect_flag", "explore"]:
 		gather_m = 1.0 + _gear_bonus_sum("gather_speed")
 	var step: float = move_speed * boost * biome_mult * slow_m * flee_m * escort_m * catchup_m * shout_m * banner_m * swift_m * gather_m * delta
-	var res: Dictionary = NavigationScript.step_along_path(path, path_index, global_position, step, false)
-	global_position = res.position
-	path_index = int(res.path_index)
-	var move_dir: Vector2 = res.dir
+	NavigationScript.step_along_path_into(path, path_index, global_position, step, false, _nav_step)
+	global_position = _nav_step["position"]
+	path_index = int(_nav_step["path_index"])
+	var move_dir: Vector2 = _nav_step["dir"]
 	if move_dir.length_squared() > 0.0001:
 		_facing_vec = move_dir
 	_stuck_check_t -= delta
