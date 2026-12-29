@@ -191,6 +191,7 @@ var selected_goblin: Node = null
 var goblin_info_label: Label:
 	get: return hud.goblin_info_label if hud != null else null
 var poi_spawn_mode: String = "" # "rat_nest", "brute_den", "bandit_camp" or ""
+var armed_action_type: int = -1 # выбранное в панели действие (ждёт клика по карте)
 var lair_mode_label: Label:
 	get: return hud.lair_mode_label if hud != null else null
 
@@ -1420,6 +1421,52 @@ func _place_flag_marker(pos: Vector2) -> void:
 	add_child(f)
 	stimuli.append(f)
 
+# --- Взведённое действие из нижней панели (курсор-иконка + клик по карте) ---
+func arm_action(type_id: int) -> void:
+	if not is_command_allowed():
+		return
+	armed_action_type = type_id
+	if hud != null and hud.has_method("set_armed_action_cursor"):
+		hud.set_armed_action_cursor(type_id)
+
+func disarm_action() -> void:
+	armed_action_type = -1
+	if hud != null and hud.has_method("set_armed_action_cursor"):
+		hud.set_armed_action_cursor(-1)
+
+func toggle_armed_action(type_id: int) -> void:
+	if not is_command_allowed():
+		return
+	if armed_action_type == type_id:
+		disarm_action()
+	else:
+		arm_action(type_id)
+
+func has_armed_action() -> bool:
+	return armed_action_type >= 0
+
+func place_armed_action_at(world_pos: Vector2) -> bool:
+	if armed_action_type < 0:
+		return false
+	var ok: bool = place_action_at(world_pos, armed_action_type)
+	if ok:
+		disarm_action()
+	return ok
+
+func place_action_at(world_pos: Vector2, type_id: int) -> bool:
+	if not is_command_allowed():
+		return false
+	if type_id in [int(Stimulus.StimulusType.FOOD), int(Stimulus.StimulusType.DRUM),
+			int(Stimulus.StimulusType.WHIP), int(Stimulus.StimulusType.GOLD)]:
+		return _place_stimulus_at(world_pos, type_id)
+	if type_id == int(Stimulus.StimulusType.BOUNTY):
+		return _place_attack_bounty_at(world_pos)
+	if type_id == int(Stimulus.StimulusType.EXPLORE):
+		return _place_explore_reward_at(world_pos)
+	if type_id == int(Stimulus.StimulusType.VILLAGE_RAID):
+		return command_village_raid_at(world_pos)
+	return false
+
 func _place_stimulus_at(world_pos: Vector2, type: Stimulus.StimulusType) -> bool:
 	if phase != GamePhase.PLAYING:
 		return false
@@ -1762,6 +1809,7 @@ func _regenerate() -> void:
 	selected_goblin = null
 	used_goblin_names.clear()
 	poi_spawn_mode = ""
+	disarm_action()
 	if lair_mode_label != null:
 		lair_mode_label.text = "Логова (кнопка + клик по карте):"
 	phase = GamePhase.PLAYING
@@ -2385,6 +2433,7 @@ func _check_win_lose(delta: float = 0.0) -> void:
 		if not won and king.hp > 0:
 			return
 		phase = GamePhase.WON if won else GamePhase.LOST
+		disarm_action()
 		last_win_reason = "mission" if won else ""
 		last_lose_reason = "" if won else "king_dead"
 		if expedition != null and won:
@@ -2405,6 +2454,7 @@ func _check_win_lose(delta: float = 0.0) -> void:
 			last_win_reason = "expedition_" + str(expedition.mode)
 			record_world_event("win_reason", {"reason": last_win_reason, "t": _world_time})
 			phase = GamePhase.WON
+			disarm_action()
 			if _logs_enabled():
 				_log("WIN " + last_win_reason)
 			_show_status("*** ПОБЕДА: поход завершён! ***\nR — новая карта")
@@ -2412,6 +2462,7 @@ func _check_win_lose(delta: float = 0.0) -> void:
 			return
 		if king.hp <= 0:
 			phase = GamePhase.LOST
+			disarm_action()
 			last_lose_reason = "king_dead"
 			record_world_event("lose_reason", {"reason": last_lose_reason, "t": _world_time})
 			if _logs_enabled():
@@ -2422,6 +2473,7 @@ func _check_win_lose(delta: float = 0.0) -> void:
 	var finish_world: Vector2 = map.grid_to_world(map.finish_cell) + Vector2(tile_size/2.0, tile_size/2.0)
 	if king.global_position.distance_to(finish_world) < tile_size * 1.2:
 		phase = GamePhase.WON
+		disarm_action()
 		last_win_reason = "finish"
 		record_world_event("win_reason", {"reason": last_win_reason, "t": _world_time})
 		if _logs_enabled():
@@ -2431,6 +2483,7 @@ func _check_win_lose(delta: float = 0.0) -> void:
 		return
 	if king.hp <= 0:
 		phase = GamePhase.LOST
+		disarm_action()
 		last_lose_reason = "king_dead"
 		record_world_event("lose_reason", {"reason": last_lose_reason, "t": _world_time})
 		if _logs_enabled():

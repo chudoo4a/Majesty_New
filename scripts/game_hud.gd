@@ -179,6 +179,8 @@ var _action_icons: Dictionary = {}
 var _action_buttons: Dictionary = {}
 var _action_cd_labels: Dictionary = {}
 var _last_map_mouse: Vector2 = Vector2.ZERO
+var _armed_action_type: int = -1
+var _cursor_textures: Dictionary = {}
 
 func setup(main_ref) -> void:
 	main = main_ref
@@ -1997,7 +1999,14 @@ func _action_target_pos() -> Vector2:
 func _on_action_button(type_id: int) -> void:
 	if main == null or not main.is_command_allowed():
 		return
+	if main.has_method("toggle_armed_action"):
+		# Клик по иконке взводит действие: курсор меняется на иконку, следующий клик по карте ставит действие.
+		main.toggle_armed_action(type_id)
+		return
 	var pos: Vector2 = _action_target_pos()
+	if main.has_method("place_action_at"):
+		main.place_action_at(pos, type_id)
+		return
 	match type_id:
 		Stimulus.StimulusType.FOOD:
 			main._place_stimulus_at(pos, Stimulus.StimulusType.FOOD)
@@ -2015,6 +2024,55 @@ func _on_action_button(type_id: int) -> void:
 				main._place_explore_reward_at(pos)
 		Stimulus.StimulusType.VILLAGE_RAID:
 			_trigger_village_raid_at(pos)
+
+## Курсор-иконка выбранного действия (источник — тот же ACTION_ICONS, что у кнопок).
+func set_armed_action_cursor(type_id: int) -> void:
+	_armed_action_type = type_id
+	_refresh_action_armed_visuals()
+	if type_id < 0:
+		if DisplayServer.get_name() != "headless":
+			Input.set_custom_mouse_cursor(null, Input.CURSOR_ARROW, Vector2.ZERO)
+		return
+	var tex: Texture2D = _ensure_action_cursor_texture(type_id)
+	if tex != null and DisplayServer.get_name() != "headless":
+		Input.set_custom_mouse_cursor(tex, Input.CURSOR_ARROW, tex.get_size() * 0.5)
+
+func _ensure_action_cursor_texture(type_id: int) -> Texture2D:
+	if _cursor_textures.has(type_id):
+		return _cursor_textures[type_id]
+	var defs: Array = _action_defs()
+	var idx: int = -1
+	for i in range(defs.size()):
+		if int(defs[i]["type"]) == type_id:
+			idx = i
+			break
+	if idx < 0:
+		return null
+	var cell: int = maxi(1, ACTION_ICONS.get_height())
+	var img: Image = ACTION_ICONS.get_image()
+	if img == null:
+		return null
+	if img.is_compressed():
+		img.decompress()
+	var region: Image = img.get_region(Rect2i(idx * cell, 0, cell, cell))
+	if region.is_compressed():
+		region.decompress()
+	if region.get_width() != 40 or region.get_height() != 40:
+		region.resize(40, 40, Image.INTERPOLATE_LANCZOS)
+	var tex: ImageTexture = ImageTexture.create_from_image(region)
+	_cursor_textures[type_id] = tex
+	return tex
+
+func _refresh_action_armed_visuals() -> void:
+	for type_id_v: Variant in _action_buttons:
+		var btn: Button = _action_buttons[type_id_v]
+		if btn != null and is_instance_valid(btn):
+			btn.modulate = Color(1.0, 0.95, 0.72) if int(type_id_v) == _armed_action_type else Color.WHITE
+
+func _exit_tree() -> void:
+	_armed_action_type = -1
+	if DisplayServer.get_name() != "headless":
+		Input.set_custom_mouse_cursor(null, Input.CURSOR_ARROW, Vector2.ZERO)
 
 func trigger_village_raid_at(pos: Vector2) -> void:
 	if main == null or not main.is_command_allowed():

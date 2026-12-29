@@ -183,10 +183,22 @@ func _run() -> void:
 	var gold_before_food: int = world.gold
 	var food_btn: Button = hud._action_buttons[Stimulus.StimulusType.FOOD]
 	food_btn.pressed.emit()
+	check(world.armed_action_type == int(Stimulus.StimulusType.FOOD), "HUD food button arms placement mode")
+	check(world.gold == gold_before_food and world._count_active_stimuli(Stimulus.StimulusType.FOOD) == food_before, "arming action does not charge or place")
+	check(hud._armed_action_type == int(Stimulus.StimulusType.FOOD) and hud._cursor_textures.has(Stimulus.StimulusType.FOOD), "armed action gets icon cursor texture")
+	var food_place_pos: Vector2 = world.king.global_position + Vector2(60, 0)
+	check(world.input_controller.handle_map_left_click(food_place_pos), "map click is handled by armed action")
 	var spent_food: int = int(world.stim_costs.get(Stimulus.StimulusType.FOOD, 0))
-	check(world.gold == gold_before_food - spent_food and world._count_active_stimuli(Stimulus.StimulusType.FOOD) == food_before + 1, "HUD food order charges once")
+	check(world.gold == gold_before_food - spent_food and world._count_active_stimuli(Stimulus.StimulusType.FOOD) == food_before + 1, "armed HUD food order charges once on map click")
+	check(world.armed_action_type == -1 and hud._armed_action_type == -1, "armed action clears after placement")
 	var gold_after_hud: int = world.gold
 	check(not world._place_stimulus_at(world.king.global_position, Stimulus.StimulusType.FOOD) and world.gold == gold_after_hud and world._count_active_stimuli(Stimulus.StimulusType.FOOD) == food_before + 1, "bot repeat of same order blocked without double charge")
+	# Клик по миникарте переносит камеру в выбранную точку карты.
+	var mm = hud._minimap
+	check(mm != null and mm.mouse_filter == Control.MOUSE_FILTER_STOP, "minimap accepts mouse clicks")
+	var cam_before: Vector2 = world.camera.global_position
+	check(mm.focus_camera_at(mm.size * Vector2(0.85, 0.5)), "minimap click focuses camera")
+	check(world.camera.global_position.distance_to(cam_before) > 1.0, "minimap click moves camera")
 	var hire_n: int = world.get_goblins().size()
 	world.gold = 50
 	var peon_cost: int = int(world.goblin_spawn_costs.get(Goblin.GoblinType.PEON, 0))

@@ -26,6 +26,14 @@ func center_on_king() -> void:
 		camera.global_position = main.king.global_position
 		_clamp_camera(true)
 
+## Перенос камеры в мировую точку (клик по миникарте) с теми же границами поля.
+func focus_camera_on_world(world_pos: Vector2) -> void:
+	if camera == null or main == null:
+		return
+	camera.global_position = world_pos
+	_clamp_camera()
+	camera.force_update_scroll()
+
 func mouse_world_snapped() -> Vector2:
 	if main == null or main.map == null:
 		return Vector2.ZERO
@@ -55,6 +63,16 @@ func set_fullscreen(enabled: bool) -> void:
 func exit_fullscreen() -> void:
 	if is_fullscreen():
 		set_fullscreen(false)
+
+## Клик по карте при взведённом действии (вынесено для тестов). Возвращает true, если клик был обработан как действие.
+func handle_map_left_click(world_pos: Vector2) -> bool:
+	if main == null:
+		return false
+	if main.has_method("has_armed_action") and main.has_armed_action():
+		if main.is_command_allowed():
+			main.place_armed_action_at(world_pos)
+		return true
+	return false
 
 func handle_camera_pan(delta: float) -> void:
 	if camera == null:
@@ -113,6 +131,12 @@ func handle_unhandled_input(event: InputEvent) -> void:
 		return
 	if main.hud != null and event is InputEventMouse and not accepts_map_point(event.position):
 		return
+	if event is InputEventMouseButton:
+		var mb_cancel := event as InputEventMouseButton
+		if mb_cancel.pressed and mb_cancel.button_index == MOUSE_BUTTON_RIGHT \
+				and main.has_method("has_armed_action") and main.has_armed_action():
+			main.disarm_action()
+			return
 	if event.is_action_pressed("set_target"):
 		if main.is_sim_active():
 			main._set_target_at(main.get_global_mouse_position())
@@ -126,6 +150,10 @@ func handle_unhandled_input(event: InputEvent) -> void:
 			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 				camera.zoom = (camera.zoom / 1.1).clamp(Vector2(0.4, 0.4), Vector2(3, 3))
 				_clamp_camera()
+			elif mb.button_index == MOUSE_BUTTON_LEFT and main.has_method("has_armed_action") and main.has_armed_action():
+				# Взведённое действие из панели: клик по карте ставит его в эту точку.
+				if main.is_command_allowed():
+					main.place_armed_action_at(main.get_global_mouse_position())
 			elif mb.button_index == MOUSE_BUTTON_LEFT and mb.double_click:
 				var world_pos: Vector2 = main.get_global_mouse_position()
 				if main.is_sim_active() and main.king != null and world_pos.distance_to(main.king.global_position) < 40.0:
@@ -207,6 +235,9 @@ func handle_unhandled_input(event: InputEvent) -> void:
 				main._toggle_selected_leader()
 			KEY_ESCAPE:
 				if main.has_method("_close_top_window") and main._close_top_window():
+					return
+				if main.has_method("has_armed_action") and main.has_armed_action():
+					main.disarm_action()
 					return
 				exit_fullscreen()
 			KEY_F11:

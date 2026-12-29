@@ -4040,6 +4040,17 @@ func _test_architecture_modules() -> void:
 	_assert(m_hud.hud._gold_label != null and m_hud.hud._anger_bar != null and m_hud.hud._insp_hp_bar != null, "hud B: top bar, anger bar and inspector bars built")
 	_assert(m_hud.hud._squad_count_labels.size() == 6 and m_hud.hud._action_cd_labels.size() == 7, "hud: six squad tiles and seven action buttons built")
 	_assert(m_hud.hud._action_buttons.size() == 7 and m_hud.hud._action_icons.size() == 7, "hud: all seven actions have vector icons")
+	var armed_food_type: int = int(m_hud.hud._action_defs()[0]["type"])
+	m_hud.arm_action(armed_food_type)
+	_assert(m_hud.armed_action_type == armed_food_type and m_hud.hud._armed_action_type == armed_food_type,
+		"hud: action click arms placement mode")
+	_assert(m_hud.hud._cursor_textures.has(armed_food_type), "hud: armed action builds icon cursor texture")
+	m_hud.toggle_armed_action(armed_food_type)
+	_assert(m_hud.armed_action_type == -1 and m_hud.hud._armed_action_type == -1,
+		"hud: repeated action click disarms placement mode")
+	_assert(m_hud.hud._minimap.mouse_filter == Control.MOUSE_FILTER_STOP, "hud: minimap accepts clicks")
+	_assert(m_hud.hud._minimap.world_pos_at_mini(Vector2.ZERO) == Vector2.ZERO,
+		"hud: minimap click maps to world origin")
 	_assert(m_hud.hud._event_labels.size() >= 8, "hud: event feed has dense lines")
 	_assert(m_hud.hud._ru_action("carry") == "Идёт к носилкам", "hud: Russian action labels")
 	_assert(m_hud.hud._ru_reason("villager_interrupt") == "жители помешали", "hud: Russian reason labels")

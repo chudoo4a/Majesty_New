@@ -22,8 +22,37 @@ const BIOME_COLORS := {
 }
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	clip_contents = true
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			focus_camera_at(mb.position)
+			accept_event()
+
+## Перевод локальной точки миникарты (0..size) в мировые координаты.
+func world_pos_at_mini(local_pos: Vector2) -> Vector2:
+	if main == null or main.map == null or not is_instance_valid(main.map):
+		return Vector2.ZERO
+	var m = main.map
+	var ww: float = float(maxi(1, int(m.map_width) * int(m.tile_size)))
+	var wh: float = float(maxi(1, int(m.map_height) * int(m.tile_size)))
+	var nx: float = clampf(local_pos.x / maxf(1.0, size.x), 0.0, 1.0)
+	var ny: float = clampf(local_pos.y / maxf(1.0, size.y), 0.0, 1.0)
+	return Vector2(nx * ww, ny * wh)
+
+## Клик по миникарте: перенести камеру в соответствующую точку карты.
+func focus_camera_at(local_pos: Vector2) -> bool:
+	if main == null or main.input_controller == null:
+		return false
+	if not main.input_controller.has_method("focus_camera_on_world"):
+		return false
+	main.input_controller.focus_camera_on_world(world_pos_at_mini(local_pos))
+	queue_redraw()
+	return true
 
 func refresh() -> void:
 	if main == null or main.map == null or not is_instance_valid(main.map):
