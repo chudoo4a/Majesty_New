@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Синхронизация репозитория с Windows-копиями (prod/dev/stage0).
+#   tools/sync prod|dev|stage0|all [--with-tools]
+# Копирует scripts/, tests/, data/bestiary/, docs/wiki/, AGENTS.md; tools/ — с --with-tools
+# (по умолчанию тоже, кроме __pycache__). Пути: /mnt/c/Goblin-king*.
+set -eu
+SCRIPT="$(readlink -f "$0")"
+ROOT="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
+TARGET="${1:-}"
+[ -n "$TARGET" ] || { echo "Использование: tools/sync prod|dev|stage0|all" >&2; exit 2; }
+case "$TARGET" in
+    prod)   dests=("/mnt/c/Goblin-king") ;;
+    dev)    dests=("/mnt/c/Goblin-king-dev") ;;
+    stage0) dests=("/mnt/c/Goblin-king-stage0") ;;
+    all)    dests=("/mnt/c/Goblin-king" "/mnt/c/Goblin-king-dev" "/mnt/c/Goblin-king-stage0") ;;
+    *) echo "Неизвестная цель: $TARGET" >&2; exit 2 ;;
+esac
+for d in "${dests[@]}"; do
+    [ -d "$d" ] || { echo "Нет каталога: $d" >&2; exit 1; }
+    rsync -a --delete "$ROOT/scripts/" "$d/scripts/"
+    rsync -a --delete "$ROOT/tests/" "$d/tests/"
+    rsync -a --delete --exclude '__pycache__' --exclude 'last_results.json' "$ROOT/tools/" "$d/tools/"
+    rsync -a --delete "$ROOT/data/bestiary/" "$d/data/bestiary/"
+    rsync -a --delete "$ROOT/docs/wiki/" "$d/docs/wiki/"
+    cp "$ROOT/AGENTS.md" "$d/AGENTS.md"
+    echo "synced $d"
+done

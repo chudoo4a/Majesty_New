@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Короткий запуск гейтов проекта: полный вывод -> /tmp/opencode/gate_*.log,
+# в stdout — одна строка на набор (экономия токенов в контексте агента).
+# Использование:
+#   tools/gate tests|ui|living|maps|series|sim|all
+#   tools/gate regression            # сравнение с baseline (без обновления)
+#   tools/gate regression-update     # явно обновить baseline
+#   tools/gate --project 'C:\Goblin-king-dev' tests
+set -u
+SCRIPT="$(readlink -f "$0")"
+ROOT="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
+GODOT="${GK_GODOT:-/mnt/c/Godot/Godot_v4.8-stable_win64_console.exe}"
+PROJECT="${GK_PROJECT:-C:\\Goblin-king}"
+LOG_DIR="${GK_LOG_DIR:-/tmp/opencode}"
+LOG_FILE=""
+CMD=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --project) PROJECT="$2"; shift 2;;
+        --godot) GODOT="$2"; shift 2;;
+        --log) LOG_FILE="$2"; shift 2;;
+        -*) echo "Неизвестный аргумент: $1" >&2; exit 2;;
+        *) if [ -z "$CMD" ]; then CMD="$1"; shift; else echo "Лишний аргумент: $1" >&2; exit 2; fi;;
+    esac
+done
+CMD="${CMD:-help}"
+mkdir -p "$LOG_DIR"
+
+run_suite() {
+    local name="$1" suite="$2"
+    local log="${LOG_FILE:-$LOG_DIR/gate_${name}.log}"
+    timeout 1200 "$GODOT" --headless --fixed-fps 60 --path "$PROJECT" -s "res://tests/$suite.gd" >"$log" 2>&1
+    local rc=$?
+    local summary errs
+    summary=$(grep -E "Done\. passed|failures=" "$log" | tail -1)
+    errs=$(grep -cE "SCRIPT ERROR|Parse Error" "$log" || true)
+    echo "${name}: rc=${rc} ${summary:-no-summary} errors=${errs} log=${log}"
+    return 0
+}
+
+run_sim() {
+    local log="${LOG_FILE:-$LOG_DIR/gate_sim.log}"
+    timeout 600 "$GODOT" --headless --fixed-fps 60 --path "$PROJECT" -s res://tests/sim_stats.gd -- \
+        --sim-seconds=20 --sim-seed=555 --sim-scenario=mixed --fixed-fps=60 >"$log" 2>&1
+    local rc=$?
+    python3 - "$log" "$rc" <<'PY'
+import json, re, sys
+log, rc = sys.argv[1], sys.argv[2]
+txt = open(log, encoding="utf-8", errors="replace").read()
+lines = [l for l in txt.splitlines() if l.startswith("[SIM_JSON]")]
+errs = len(re.findall(r"SCRIPT ERROR|Parse Error", txt))
+if not lines:
+    print(f"sim: rc={rc} SIM_JSON=missing errors={errs} log={log}")
+    sys.exit(0)
+try:
+    d = json.loads(lines[-1].split(" ", 1)[1])
+except Exception as e:
+    print(f"sim: rc={rc} SIM_JSON=parse_error({e}) errors={errs} log={log}")
+    sys.exit(0)
+c = d.get("counters", {})
+cf = d.get("config", {})
+print(f"sim: rc={rc} seconds={d.get('seconds')} seed={d.get('seed')} decisions={cf.get('decisions_total')} "
+      f"deferred={c.get('enemy_think_deferred')} spawned={c.get('enemy_spawned')} "
+      f"events={cf.get('world_events_total')} schema={cf.get('telemetry_schema')} errors={errs} log={log}")
+PY
+}
+
+run_regression() {
+    local update="$1"
+    local log="${LOG_FILE:-$LOG_DIR/regression.log}"
+    local args=()
+    [ "$update" = "1" ] && args+=(--update-baseline)
+    (cd "$ROOT" && timeout 1800 python3 tools/regression/run_regression.py "${args[@]}" >"$log" 2>&1)
+    local rc=$?
+    echo "regression: rc=${rc} log=${log}"
+    if [ "$update" = "1" ]; then
+        python3 - "$ROOT/tools/regression/baseline.json" <<'PY'
+import json, sys
+b = json.load(open(sys.argv[1], encoding="utf-8"))
+a = b.get("aggregates", {})
+o = a.get("outcomes", {})
+print(f"baseline: won={o.get('won')} lost={o.get('lost')} progress={a.get('mean_progress')} "
+      f"deaths={a.get('mean_deaths')} seconds={a.get('mean_seconds')} errors={a.get('errors')}")
+PY
+    else
+        grep -E "REGRESSION:|FAIL:|PASS:|итог|средн|исход" "$log" | tail -8 | cut -c1-200
+    fi
+    return 0
+}
+
+case "$CMD" in
+    tests)        run_suite run_tests run_tests ;;
+    ui)           run_suite ui ui ;;
+    living)       run_suite living_world living_world ;;
+    maps)         run_suite campaign_maps campaign_maps ;;
+    series)       run_suite living_series living_series ;;
+    sim)          run_sim ;;
+    all)
+        run_suite run_tests run_tests
+        run_suite ui ui
+        run_suite living_world living_world
+        run_suite campaign_maps campaign_maps
+        run_suite living_series living_series
+        run_sim
+        ;;
+    regression)        run_regression 0 ;;
+    regression-update) run_regression 1 ;;
+    *)
+        cat >&2 <<'EOF'
+Использование: tools/gate <команда> [--project 'C:\Goblin-king'] [--log file]
+  tests | ui | living | maps | series | sim | all
+  regression | regression-update
+  (алиас в PATH: gk-gate)
+EOF
+        exit 2
+        ;;
+esac

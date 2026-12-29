@@ -21,6 +21,7 @@
 
 ## Экономия токенов и оптимизация работы агентов
 
+- **ТЗ субагентов по ролям:** `docs/wiki/dev/agents/<role>.md`; субагент читает своё ТЗ первым действием, основной агент передаёт только задачу и ссылки (без пересказа правил). Короткие команды: `gk-gate ...`, `gk-report ...`, `gk-sync ...` (исходники — `tools/gate|report|sync`).
 - **Не перечитывать файлы целиком.** Сначала `grep -n`/`rg -n` по символу/строке, затем `read` с `offset/limit` или `sed -n 'a,bp'`; независимые чтения/поиски объединять в один shell-вызов.
 - **Субагентам — короткое ТЗ и формат ответа.** Указывать конкретные файлы/строки, вопрос и лимит отчёта (например, ≤30 строк); просить выводы со ссылками `файл:строка`, без пересказа кода и без полных логов.
 - **Большие логи — в файл, в контекст только выжимку.** Долгие тесты/регрессии/серии писать в `/tmp/opencode/<этап>_*.log`, в ответе — только итог: exit-коды, счётчики, метрики, путь к логу. Полные `[SIM_JSON]`/дампы не вставлять в чат.
@@ -163,6 +164,11 @@ python3 tools/bot/run_bot_suite.py --seeds 101-110 --modes balanced,stealth,aggr
 python3 tools/regression/run_regression.py
 python3 tools/regression/run_regression.py --update-baseline   # только при намеренных изменениях
 
+# Короткие алиасы (полные логи -> /tmp/opencode, в выводе одна строка)
+gk-gate tests|ui|living|maps|series|sim|all|regression|regression-update
+gk-report reg [old_baseline.json] | sim <log> | gate <logs...>
+gk-sync prod|dev|stage0|all
+
 # Бестиарий
 python3 tools/bestiary/validate_bestiary.py
 python3 tools/bestiary/generate_wiki.py
@@ -196,3 +202,4 @@ python3 tools/bestiary/generate_wiki.py
 - `docs/wiki/dev/Architecture.md` — модули и точки расширения.
 - `docs/wiki/dev/Testing.md` — наборы тестов и команды; `CampaignPlayer.md` — аргументы бота кампании; `Telemetry-and-Dashboard.md` — формат SIM_JSON/live, дашборд.
 - `docs/wiki/dev/Roadmap.md` — долгосрочный план; `docs/wiki/bestiary/Bestiary.md` — бестиарий.
+- `docs/wiki/dev/agents/README.md` — ТЗ субагентов по ролям и краткие команды.

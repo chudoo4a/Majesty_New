@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Компактные сводки вместо чтения больших логов/JSON в контекст.
+#   tools/report reg [old_baseline.json]   — агрегаты текущего baseline и дельта
+#   tools/report sim /tmp/opencode/gate_sim.log — ключевые метрики SIM_JSON
+#   tools/report gate /tmp/opencode/gate_*.log — ошибки/итоги гейт-логов
+set -u
+SCRIPT="$(readlink -f "$0")"
+ROOT="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
+CMD="${1:-reg}"
+shift || true
+
+case "$CMD" in
+    reg)
+        python3 - "$ROOT/tools/regression/baseline.json" "${1:-}" <<'PY'
+import json, sys
+cur_p, old_p = sys.argv[1], sys.argv[2]
+cur = json.load(open(cur_p, encoding="utf-8"))
+def agg(b):
+    return b.get("aggregates", {})
+a = agg(cur)
+o = a.get("outcomes", {})
+print(f"baseline sha={cur.get('git_sha')} won={o.get('won', 0)} lost={o.get('lost', 0)} "
+      f"progress={a.get('mean_progress')} deaths={a.get('mean_deaths')} "
+      f"seconds={a.get('mean_seconds')} errors={a.get('errors')}")
+if old_p:
+    old = json.load(open(old_p, encoding="utf-8"))
+    ao = old.get("aggregates", {})
+    oo = ao.get("outcomes", {})
+    print(f"old      sha={old.get('git_sha')} won={oo.get('won', 0)} lost={oo.get('lost', 0)} "
+          f"progress={ao.get('mean_progress')} deaths={ao.get('mean_deaths')} "
+          f"seconds={ao.get('mean_seconds')} errors={ao.get('errors')}")
+    rs, cs = old.get("runs", {}), cur.get("runs", {})
+    changed = [s for s in sorted(cs, key=lambda x: int(x)) if rs.get(s) != cs.get(s)]
+    if changed:
+        print("changed:", ", ".join(changed))
+    for s in sorted(cs, key=lambda x: int(x)):
+        r1, r2 = rs.get(s, {}), cs.get(s, {})
+        if r1 != r2:
+            print(f"  {s}: {r1.get('outcome')}/{r1.get('seconds')}s->{r2.get('outcome')}/{r2.get('seconds')}s")
+PY
+        ;;
+    sim)
+        log="${1:?нужен путь к логу}"
+        python3 - "$log" <<'PY'
+import json, sys
+lines = [l for l in open(sys.argv[1], encoding="utf-8", errors="replace") if l.startswith("[SIM_JSON]")]
+if not lines:
+    print("SIM_JSON: not found")
+    sys.exit(0)
+d = json.loads(lines[-1].split(" ", 1)[1])
+c, cf = d.get("counters", {}), d.get("config", {})
+print(f"seconds={d.get('seconds')} seed={d.get('seed')} decisions={cf.get('decisions_total')} "
+      f"deferred={c.get('enemy_think_deferred')} spawned={c.get('enemy_spawned')} "
+      f"events={cf.get('world_events_total')} schema={cf.get('telemetry_schema')}")
+keys = ["boss_poi_spawned", "pressure_wave_engaged", "lair_retreat", "stray_retreat",
+        "lair_heal", "enemy_think_deferred", "pool_fallback", "boss_poi_killed"]
+print(" ".join(f"{k}={c.get(k,0)}" for k in keys))
+PY
+        ;;
+    gate)
+        for f in "$@"; do
+            echo "== $f"
+            grep -E "Done\. passed|failures=|SCRIPT ERROR|Parse Error|^sim:|^regression:" "$f" | tail -8 | cut -c1-200
+        done
+        ;;
+    *)
+        echo "Использование: tools/report reg [old_baseline.json] | sim <log> | gate <logs...>" >&2
+        exit 2
+        ;;
+esac
