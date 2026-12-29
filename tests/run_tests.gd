@@ -379,6 +379,7 @@ func _init() -> void:
 	_test_stage8_map_320x240()
 	_test_stage9_world_facade()
 	_test_stage_b1_hooks()
+	_test_stage_b2_wave_pools()
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
@@ -6974,3 +6975,95 @@ func _test_stage_b1_hooks() -> void:
 	e.free(); e2.free(); e3.free(); e4.free(); e5.free()
 	tgt.free(); lair.free(); far_lair.free(); sm.free(); sw.free(); sw4.free(); sk.free()
 	print("[TEST] stage_b1_hooks done")
+
+func _test_stage_b2_wave_pools() -> void:
+	# Этап «Монстры B2»: загрузчик/валидатор tier-gated пулов волн давления.
+	var WP = load("res://scripts/wave_pools.gd")
+	var ECat = load("res://scripts/enemy_catalog.gd")
+	var loaded: Dictionary = WP.load_pools()
+	_assert(bool(loaded.get("ok", false)), "stageB2: pools.json загружается и валиден (%s)" % str(loaded.get("errors", [])))
+	var rules: Dictionary = loaded.get("rules", {})
+	_assert(int(rules.get("ranged_cap_total", -1)) == 3, "stageB2: ranged cap = 3")
+	_assert(int(rules.get("heavy_slot_max", -1)) == 1 and int(rules.get("controller_slot_max", -1)) == 1, "stageB2: heavy/controller slot max = 1")
+	var byb: Dictionary = loaded.get("by_biome", {})
+	for b: String in ["meadow", "dark_forest", "bog", "rocky_ridge", "old_road"]:
+		_assert(byb.has(b), "stageB2: biome %s есть в pools.json" % b)
+	_assert(not byb.has("rock_cliff"), "stageB2: фантомный rock_cliff удалён")
+	# --- окна по биому/давлению ---
+	var w0: Dictionary = WP.pick_window(loaded, "meadow", 0)
+	_assert(w0.get("types", []) == ["RAT", "FIELD_HARRIER"], "stageB2: meadow P0 — только T1 (без ROAD_RAIDER/ARCHER)")
+	var w8: Dictionary = WP.pick_window(loaded, "meadow", 8)
+	_assert((w8.get("types", []) as Array).has("ARCHER") and not (w8.get("types", []) as Array).has("ROAD_RAIDER"), "stageB2: meadow P8 — ARCHER без ROAD_RAIDER")
+	var wb: Dictionary = WP.pick_window(loaded, "bog", 12)
+	_assert((wb.get("types", []) as Array).has("MUSHROOM_SPROUT") and not (wb.get("types", []) as Array).has("ROAD_RAIDER"), "stageB2: bog — MUSHROOM_SPROUT вместо ROAD_RAIDER")
+	var wr: Dictionary = WP.pick_window(loaded, "rocky_ridge", 20)
+	_assert((wr.get("heavy", []) as Array).has("OGRE_FLAME"), "stageB2: rocky_ridge P20 — OGRE_FLAME в heavy")
+	var wr16: Dictionary = WP.pick_window(loaded, "rocky_ridge", 16)
+	_assert(not (wr16.get("types", []) as Array).has("OGRE_FLAME"), "stageB2: rocky_ridge P16 — без OGRE_FLAME")
+	var wo: Dictionary = WP.pick_window(loaded, "old_road", 0)
+	_assert((wo.get("types", []) as Array).has("RAT"), "stageB2: old_road P0 — раннее окно есть")
+	var wunknown: Dictionary = WP.pick_window(loaded, "no_such_biome", 5)
+	_assert(wunknown.get("types", []) == ["RAT", "FIELD_HARRIER"], "stageB2: неизвестный биом → meadow")
+	var wbelow: Dictionary = WP.pick_window(loaded, "meadow", -5)
+	_assert(not wbelow.is_empty(), "stageB2: давление ниже первого окна → самое слабое окно")
+	var wabove: Dictionary = WP.pick_window(loaded, "meadow", 9999)
+	_assert((wabove.get("heavy", []) as Array).has("MOSS_TROLL"), "stageB2: давление выше всех окон → последнее окно")
+	# --- слоты heavy/controller и ranged-кап ---
+	var slots: Dictionary = {"ranged": 0, "heavy": 0, "controller": 0}
+	var wr32: Dictionary = WP.pick_window(loaded, "rocky_ridge", 32)
+	seed(424242)
+	var slot_fail: bool = false
+	for _i in range(120):
+		WP.pick_type(wr32.get("types", []), wr32, rules, slots)
+		if int(slots.get("heavy", 0)) > 1 or int(slots.get("ranged", 0)) > 3 or int(slots.get("controller", 0)) > 1:
+			slot_fail = true
+	_assert(not slot_fail, "stageB2: heavy/ranged/controller слоты соблюдают капы в picks")
+	_assert(int(slots.get("heavy", 0)) == 1, "stageB2: heavy реально выбирается в rocky_ridge P32")
+	var slots2: Dictionary = {"ranged": 0, "heavy": 0, "controller": 0}
+	var wdf: Dictionary = WP.pick_window(loaded, "dark_forest", 16)
+	for _i in range(120):
+		WP.pick_type(wdf.get("types", []), wdf, rules, slots2)
+	_assert(int(slots2.get("controller", 0)) == 1, "stageB2: controller реально выбирается в dark_forest P16 и ≤1")
+	# never_in_waves никогда не выбирается
+	var rules_never: Dictionary = rules.duplicate(true)
+	rules_never["never_in_waves"] = ["RAT"]
+	var slots3: Dictionary = {"ranged": 0, "heavy": 0, "controller": 0}
+	var never_fail: bool = false
+	for _i in range(20):
+		if WP.pick_type(w0.get("types", []), w0, rules_never, slots3) == "RAT":
+			never_fail = true
+	_assert(not never_fail, "stageB2: never_in_waves не попадает в волну")
+	# --- fallback ---
+	var fwin: Dictionary = WP.fallback_window("rocky_ridge")
+	_assert((fwin.get("types", []) as Array).has("ROAD_RAIDER"), "stageB2: fallback-окно содержит прежний пул биома")
+	_assert(not WP.fallback_window("nope").is_empty(), "stageB2: fallback неизвестного биома не пуст")
+	var fslots: Dictionary = {"ranged": 0, "heavy": 0, "controller": 0}
+	var fpick: String = WP.pick_type(fwin.get("types", []), fwin, WP.DEFAULT_RULES, fslots)
+	_assert(ECat.enum_index(fpick) >= 0, "stageB2: pick_type по fallback возвращает тип")
+	# --- негативная валидация ---
+	var bad_status: Dictionary = loaded.duplicate(true)
+	bad_status["status"] = "proposal"
+	var v_status: Dictionary = WP.validate_pools(bad_status)
+	_assert(not bool(v_status.get("ok", true)) and (v_status.get("errors", []) as Array).has("status_not_active"), "stageB2: proposal отвергается")
+	var bad_boss: Dictionary = loaded.duplicate(true)
+	(bad_boss["by_biome"]["meadow"][0]["types"] as Array).append("FALLEN_KNIGHT")
+	var v_boss: Dictionary = WP.validate_pools(bad_boss)
+	_assert(not bool(v_boss.get("ok", true)) and str(v_boss.get("errors", [])).contains("type_boss_in_waves"), "stageB2: босс в пуле отвергается")
+	var bad_unknown: Dictionary = loaded.duplicate(true)
+	(bad_unknown["by_biome"]["meadow"][0]["types"] as Array).append("NO_SUCH_MONSTER")
+	var v_unknown: Dictionary = WP.validate_pools(bad_unknown)
+	_assert(not bool(v_unknown.get("ok", true)) and str(v_unknown.get("errors", [])).contains("type_unknown"), "stageB2: неизвестный тип отвергается")
+	var bad_gap: Dictionary = loaded.duplicate(true)
+	bad_gap["by_biome"]["meadow"][1]["pressure_min"] = 9
+	var v_gap: Dictionary = WP.validate_pools(bad_gap)
+	_assert(not bool(v_gap.get("ok", true)) and str(v_gap.get("errors", [])).contains("window_gap"), "stageB2: дыра в окнах отвергается")
+	var bad_heavy: Dictionary = loaded.duplicate(true)
+	bad_heavy["by_biome"]["rocky_ridge"][2]["heavy"] = ["MOSS_TROLL"]
+	var v_heavy: Dictionary = WP.validate_pools(bad_heavy)
+	_assert(not bool(v_heavy.get("ok", true)) and str(v_heavy.get("errors", [])).contains("heavy_not_in_types"), "stageB2: heavy не из types отвергается")
+	var bad_ranged: Dictionary = loaded.duplicate(true)
+	bad_ranged["rules"]["ranged_types"] = ["ARCHER"]
+	var v_ranged: Dictionary = WP.validate_pools(bad_ranged)
+	_assert(not bool(v_ranged.get("ok", true)) and str(v_ranged.get("errors", [])).contains("type_ranged_not_listed"), "stageB2: ranged-тип вне ranged_types отвергается")
+	_assert(WP.DEFAULT_RULES.has("ranged_cap_total"), "stageB2: DEFAULT_RULES для fallback заданы")
+	print("[TEST] stage_b2_wave_pools done")

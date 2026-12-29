@@ -35,6 +35,7 @@ const EnemySpawner = preload("res://scripts/tactical/enemy_spawner.gd")
 const RegionLoader = preload("res://scripts/tactical/region_loader.gd")
 const TalentTreesScript = preload("res://scripts/talent_trees.gd")
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
+const WavePools = preload("res://scripts/wave_pools.gd")
 const MissionGoal = preload("res://scripts/campaign_definition.gd").Goal
 var mission: Mission
 var expedition = null
@@ -129,6 +130,11 @@ var _pack_raid_cooldown: float = 0.0
 var _king_pressure_cd: float = 0.0
 var _recent_enemy_deaths: Array = []
 var _cascade_cd: float = 0.0
+# B2: кэш tier-gated пулов волн (scripts/wave_pools.gd) и правила слотов.
+var _wave_pools_checked: bool = false
+var _wave_pools_ok: bool = false
+var _wave_pools_data: Dictionary = {}
+var _wave_pools_rules: Dictionary = {}
 var _home_sample_timer: float = 0.0
 const START_GOLD: int = 30
 const KING_BASE_HP: int = 100
@@ -2605,22 +2611,30 @@ func _spawn_pressure_wave() -> void:
 		record_world_event("pressure_wave_spawned", {"level": world_pressure_level, "count": 0, "reason": "no_spawn_pos"})
 		return
 	var biome: String = map.get_biome_at_world(anchor) if map != null and map.has_method("get_biome_at_world") else "meadow"
-	var pools: Dictionary = {
-		"dark_forest": [Enemy.EnemyType.FOREST_SPIDER, Enemy.EnemyType.ARCHER, Enemy.EnemyType.ROAD_RAIDER],
-		"rocky_ridge": [Enemy.EnemyType.ROAD_RAIDER, Enemy.EnemyType.ARCHER, Enemy.EnemyType.FOREST_SPIDER],
-		"old_road": [Enemy.EnemyType.ROAD_RAIDER, Enemy.EnemyType.ARCHER, Enemy.EnemyType.FOREST_SPIDER],
-		"bog": [Enemy.EnemyType.FOREST_SPIDER, Enemy.EnemyType.ROAD_RAIDER, Enemy.EnemyType.RAT],
-		"meadow": [Enemy.EnemyType.ROAD_RAIDER, Enemy.EnemyType.ARCHER, Enemy.EnemyType.RAT],
-	}
-	var pool: Array = pools.get(biome, pools["meadow"])
+	# B2: tier-gated пулы из data/bestiary/pools.json (валидация + fallback).
+	if not _wave_pools_checked:
+		_wave_pools_checked = true
+		var loaded: Dictionary = WavePools.load_pools()
+		_wave_pools_ok = bool(loaded.get("ok", false))
+		if _wave_pools_ok:
+			_wave_pools_data = loaded
+			_wave_pools_rules = loaded.get("rules", {})
+		else:
+			_wave_pools_data = {}
+			_wave_pools_rules = WavePools.DEFAULT_RULES.duplicate(true)
+			inc_stat("pool_fallback")
+			record_world_event("pool_fallback", {"reason": "validation_failed", "errors": loaded.get("errors", [])})
+	var win: Dictionary = WavePools.pick_window(_wave_pools_data, biome, int(world_pressure_level)) if _wave_pools_ok else {}
+	if win.is_empty():
+		win = WavePools.fallback_window(biome)
+	var pool_names: Array = win.get("types", [])
+	var pool_slots: Dictionary = {"ranged": 0, "heavy": 0, "controller": 0}
 	var non_rat_needed: int = int(ceil(float(n) * 0.5))
 	var hunter_cap: int = clampi(int(ceil(float(n) * 1.0)), 1, 14)
-	var ranged_cap: int = 3
 	var start_lv: int = clampi(1 + int(world_pressure_level / 2), 1, 12)
 	var spawned_meta: Array = []
 	var biome_counts: Dictionary = {}
 	var hunters_assigned: int = 0
-	var ranged_assigned: int = 0
 	for i in n:
 		if not _can_auto_spawn_enemy(true):
 			inc_stat("global_cap_blocked")
@@ -2628,24 +2642,15 @@ func _spawn_pressure_wave() -> void:
 			break
 		var want_hunter: bool = hunters_assigned < hunter_cap
 		var t: Enemy.EnemyType = Enemy.EnemyType.RAT
-		if want_hunter and ranged_assigned < ranged_cap:
-			t = Enemy.EnemyType.ARCHER
-		elif i < non_rat_needed:
-			t = pool[randi() % pool.size()]
-		else:
-			t = pool[randi() % pool.size()] if randf() < 0.55 else Enemy.EnemyType.RAT
-		if i == 0 and world_pressure_level >= 2 and randf() < 0.30:
-			t = Enemy.EnemyType.BRUTE
-		# H7: ranged-слоты считаются по всем дальним типам (is_ranged_type), а не только
-		# по ARCHER; при исчерпании капа ranged-кандидат заменяется на нерангед из пула.
-		if EnemyCatalog.is_ranged_type(int(t)) and ranged_assigned >= ranged_cap:
-			t = Enemy.EnemyType.RAT
-			for cand_t: Enemy.EnemyType in pool:
-				if not EnemyCatalog.is_ranged_type(int(cand_t)):
-					t = cand_t
-					break
-		if EnemyCatalog.is_ranged_type(int(t)):
-			ranged_assigned += 1
+		# B2: состав волны — только из окна пула биома/давления. Хвост волны
+		# (i >= non_rat_needed) в 55% случаев берёт тип из пула, иначе RAT.
+		# BRUTE-пок P>=2 убран: BRUTE доступен только как heavy в rocky_ridge P>=32.
+		# Слоты heavy/controller <=1 и ranged-кап соблюдает WavePools.pick_type.
+		if i < non_rat_needed or randf() < 0.55:
+			var pick_name: String = WavePools.pick_type(pool_names, win, _wave_pools_rules, pool_slots)
+			var pick_idx: int = EnemyCatalog.enum_index(pick_name) if pick_name != "" else -1
+			if pick_idx >= 0:
+				t = Enemy.EnemyType.values()[pick_idx]
 		var is_hunter: bool = want_hunter and t != Enemy.EnemyType.BRUTE
 		var p: Vector2 = anchor
 		for _try in range(6):
@@ -2678,7 +2683,7 @@ func _spawn_pressure_wave() -> void:
 		inc_stat("pressure_wave_enemies")
 		biome_counts[biome] = int(biome_counts.get(biome, 0)) + 1
 		spawned_meta.append({"type": str(Enemy.EnemyType.keys()[int(t)]), "biome": biome, "x": p.x, "y": p.y, "level": start_lv, "actual_level": int(e.level), "hunter": is_hunter})
-	record_world_event("pressure_wave_spawned", {"level": world_pressure_level, "count": spawned_meta.size(), "biomes": biome_counts, "spawned": spawned_meta, "anchor_x": anchor.x, "anchor_y": anchor.y, "hunters": hunters_assigned, "ranged": ranged_assigned, "level_cap": int(EnemySpawner.wave_level_cap(int(world_pressure_level))), "wave_size_requested": n})
+	record_world_event("pressure_wave_spawned", {"level": world_pressure_level, "count": spawned_meta.size(), "biomes": biome_counts, "spawned": spawned_meta, "anchor_x": anchor.x, "anchor_y": anchor.y, "hunters": hunters_assigned, "ranged": int(pool_slots.get("ranged", 0)), "level_cap": int(EnemySpawner.wave_level_cap(int(world_pressure_level))), "wave_size_requested": n})
 
 func _find_pressure_spawn_pos() -> Vector2:
 	if king == null or not is_instance_valid(king) or map == null:

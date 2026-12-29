@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "status": "proposal",
-  "note": "Предложение tier-gated пулов волн давления. В текущей сборке P10 в коде используются 6 якорей; включать после реализации хуков H1–H4/H7 и прогонов.",
+  "status": "active",
+  "note": "Активные tier-gated пулы волн давления (этап «Монстры B2»). Загружаются scripts/wave_pools.gd; при ошибке валидации main откатывается на прежний хардкод (событие pool_fallback).",
   "rules": {
     "ranged_cap_total": 3,
     "ranged_types": [
@@ -44,8 +44,7 @@
         "types": [
           "RAT",
           "FIELD_HARRIER",
-          "ARCHER",
-          "ROAD_RAIDER"
+          "ARCHER"
         ]
       },
       {
@@ -157,7 +156,7 @@
           "RAT",
           "FOREST_SPIDER",
           "DROWNED_ONE",
-          "ROAD_RAIDER",
+          "MUSHROOM_SPROUT",
           "ARCHER"
         ],
         "controller": [
@@ -171,7 +170,7 @@
           "RAT",
           "FOREST_SPIDER",
           "DROWNED_ONE",
-          "ROAD_RAIDER",
+          "MUSHROOM_SPROUT",
           "ARCHER"
         ],
         "controller": [
@@ -185,7 +184,7 @@
           "RAT",
           "FOREST_SPIDER",
           "DROWNED_ONE",
-          "ROAD_RAIDER",
+          "MUSHROOM_SPROUT",
           "ARCHER"
         ],
         "controller": [
@@ -195,12 +194,31 @@
     ],
     "rocky_ridge": [
       {
+        "pressure_min": 0,
+        "pressure_max": 16,
+        "types": [
+          "RAT",
+          "FOREST_SPIDER"
+        ]
+      },
+      {
         "pressure_min": 16,
+        "pressure_max": 20,
+        "types": [
+          "RAT",
+          "FOREST_SPIDER",
+          "ROAD_RAIDER",
+          "ARCHER"
+        ]
+      },
+      {
+        "pressure_min": 20,
         "pressure_max": 32,
         "types": [
+          "RAT",
+          "FOREST_SPIDER",
           "ROAD_RAIDER",
           "ARCHER",
-          "FOREST_SPIDER",
           "OGRE_FLAME"
         ],
         "heavy": [
@@ -211,9 +229,10 @@
         "pressure_min": 32,
         "pressure_max": null,
         "types": [
+          "RAT",
+          "FOREST_SPIDER",
           "ROAD_RAIDER",
           "ARCHER",
-          "FOREST_SPIDER",
           "OGRE_FLAME",
           "BRUTE"
         ],
@@ -225,6 +244,14 @@
     ],
     "old_road": [
       {
+        "pressure_min": 0,
+        "pressure_max": 16,
+        "types": [
+          "RAT",
+          "FIELD_HARRIER"
+        ]
+      },
+      {
         "pressure_min": 16,
         "pressure_max": 32,
         "types": [
@@ -242,36 +269,6 @@
           "ARCHER",
           "FOREST_SPIDER",
           "SICKLE_BANDIT"
-        ]
-      }
-    ],
-    "rock_cliff": [
-      {
-        "pressure_min": 16,
-        "pressure_max": 32,
-        "types": [
-          "ROAD_RAIDER",
-          "ARCHER",
-          "FOREST_SPIDER",
-          "OGRE_FLAME"
-        ],
-        "heavy": [
-          "OGRE_FLAME"
-        ]
-      },
-      {
-        "pressure_min": 32,
-        "pressure_max": null,
-        "types": [
-          "ROAD_RAIDER",
-          "ARCHER",
-          "FOREST_SPIDER",
-          "OGRE_FLAME",
-          "BRUTE"
-        ],
-        "heavy": [
-          "OGRE_FLAME",
-          "BRUTE"
         ]
       }
     ]
