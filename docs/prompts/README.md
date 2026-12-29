@@ -13,7 +13,7 @@
 ## Оглавление
 
 ### Интерфейс
-- [Главное меню](ui/main_menu.md) — 16:9, логотип «КОРОЛЬ ГОБЛИНОВ», русские пункты меню, 4 компоновки. **Ассеты:** [menu_variant_a](../../art/concepts/ui_menu/menu_variant_a.png) · [b](../../art/concepts/ui_menu/menu_variant_b.png) · [c](../../art/concepts/ui_menu/menu_variant_c.png) · [d](../../art/concepts/ui_menu/menu_variant_d.png)
+- [Стартовая страница / Главное меню](ui/main_menu.md) — **актуальный промпт v2**: фон 16:9 в чиби-стиле игры, король на носилках с четырьмя носильщиками, левая треть свободна под панель «Выбор похода», без текста и UI. **Архив v1:** [menu_variant_a](../../art/concepts/ui_menu/menu_variant_a.png) · [b](../../art/concepts/ui_menu/menu_variant_b.png) · [c](../../art/concepts/ui_menu/menu_variant_c.png) · [d](../../art/concepts/ui_menu/menu_variant_d.png)
 - [Игровой HUD](ui/game_hud.md) — HUD в процессе игры, 4 компоновки. **Ассеты:** [ingame_variant_a](../../art/concepts/ui_menu/ingame_variant_a.png) · [b](../../art/concepts/ui_menu/ingame_variant_b.png) · [c](../../art/concepts/ui_menu/ingame_variant_c.png) · [d](../../art/concepts/ui_menu/ingame_variant_d.png)
 - [Иконки HUD и спрайты из концептов](ui/icons.md) — что вырезано из концептов, промпты новых иконок и таблица UI-анимаций. **Ассеты:** [preview](../../assets/ui/preview.png) · [ui_manifest.json](../../assets/ui/ui_manifest.json)
 
