@@ -134,6 +134,8 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 		main_node.inc_stat("king_hit_count")
 		if blocked > 0:
 			main_node.inc_stat("iron_frame_blocked", blocked)
+	if main_node != null and main_node.has_method("on_king_attacked"):
+		main_node.on_king_attacked(_attacker)
 	if main_node != null and main_node.has_method("spawn_damage_number"):
 		main_node.spawn_damage_number(global_position + Vector2(0, -40), eff_amount, Color(1.0,0.3,0.3))
 	queue_redraw()

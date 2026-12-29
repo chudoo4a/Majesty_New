@@ -116,6 +116,14 @@ static func get_hostile_targets_cached(world):
 	return world.get_hostile_targets_cached()
 
 
+static func find_threat(world, pos: Vector2, radius: float = 320.0, hostile_only: bool = true):
+	return world.find_threat(pos, radius, hostile_only)
+
+
+static func find_threats(world, pos: Vector2, radius: float = 320.0, hostile_only: bool = true):
+	return world.find_threats(pos, radius, hostile_only)
+
+
 static func get_human_combatants(world):
 	return world.get_human_combatants()
 

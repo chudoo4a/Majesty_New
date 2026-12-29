@@ -12,6 +12,8 @@ const GoblinActionsScript = preload("res://scripts/goblin_actions.gd")
 const GWApi = preload("res://scripts/goblin_world_api.gd")
 const MeatDropsScript = preload("res://scripts/meat_drops.gd")
 const TalentTreesScript = preload("res://scripts/talent_trees.gd")
+const GoblinCurvesScript = preload("res://scripts/goblin_curves.gd")
+const GoblinProfileScript = preload("res://scripts/goblin_profile.gd")
 const CampShopScript = preload("res://scripts/camp_shop.gd")
 const InventoryScript = preload("res://scripts/inventory.gd")
 const DecisionContextScript = preload("res://scripts/decision_context.gd")
@@ -424,6 +426,9 @@ var _last_logged_score: float = 0.0
 var _last_logged_target: String = ""
 var _last_candidates_summary: String = ""
 var _last_candidates_debug: Array = []
+# П.2: событие «увидел угрозу» — краткий буст страха и мгновенный пересмотр намерения.
+var _fear_event_boost: float = 0.0
+var _threat_event_cd: Dictionary = {}
 var _no_attack_log_cd: float = 0.0
 var _stuck_check_t: float = 0.0
 var _stuck_last_pos: Vector2 = Vector2.ZERO
@@ -1790,26 +1795,22 @@ func _update_drives(delta: float) -> void:
 	var ne: Node2D = _find_nearest_enemy()
 	if ne != null and is_instance_valid(ne):
 		enemy_d = global_position.distance_to(ne.global_position)
-	var danger_prox: float = clampf(1.0 - enemy_d / 300.0, 0.0, 1.0)
+	var danger_prox: float = GoblinCurvesScript.inverse(enemy_d / 300.0)
 	var king_d: float = 9999.0
 	if king != null and is_instance_valid(king):
 		king_d = global_position.distance_to(king.global_position)
 	var king_threat: float = 1.0 if _king_in_danger() else 0.0
-	var base_greed: float = 0.3
-	if personality == "greedy":
-		base_greed = 0.7
-	elif personality == "brave":
-		base_greed = 0.2
+	var prof: Dictionary = GoblinProfileScript.for_personality(personality)
+	var base_greed: float = float(prof.get("greed_base", 0.3))
 	var loyalty: float = 0.4 + king_threat * 0.4 + (1.0 - clampf(king_d / 500.0, 0.0, 1.0)) * 0.2
-	if personality == "coward":
-		loyalty *= 0.8
+	loyalty *= float(prof.get("loyalty_mult", 1.0))
 	var brav: float = _bravado_effective()
 	if state == State.HEALING:
 		_time_since_rest = 0.0
 	else:
 		_time_since_rest = clampf(_time_since_rest + delta, 0.0, 240.0)
-	drives["hunger"] = clampf(1.0 - motiv_norm, 0.0, 1.0)
-	drives["safety"] = clampf((1.0 - hp_ratio) * 0.5 + danger_prox * 0.3 + (1.0 - _morale) * 0.2, 0.0, 1.0)
+	drives["hunger"] = GoblinCurvesScript.inverse(motiv_norm)
+	drives["safety"] = GoblinCurvesScript.clamp01((1.0 - hp_ratio) * 0.5 + danger_prox * 0.3 + (1.0 - _morale) * 0.2)
 	drives["greed"] = clampf(base_greed + float(personal_gold) / 100.0 * 0.2, 0.0, 1.0)
 	king_loyalty_boost_timer = maxf(0.0, king_loyalty_boost_timer - delta)
 	var loyalty_bonus: float = 0.2 if king_loyalty_boost_timer > 0.0 else 0.0
@@ -1817,7 +1818,7 @@ func _update_drives(delta: float) -> void:
 	drives["pack"] = clampf(float(_count_allies_in_radius(PACK_FORM_RADIUS, 4)) / 4.0, 0.0, 1.0)
 	drives["bravado"] = clampf(brav, 0.0, 1.0)
 	drives["fatigue"] = clampf(_time_since_rest / 120.0, 0.0, 1.0)
-	drives["fear"] = clampf((1.0 - _morale) * 0.5 + clampf(_burst_damage / float(maxi(1, max_hp)), 0.0, 1.0) * 0.3 + danger_prox * 0.2 + (0.25 if villager_shout_timer > 0.0 else 0.0), 0.0, 1.0)
+	drives["fear"] = GoblinCurvesScript.clamp01((1.0 - _morale) * 0.5 + GoblinCurvesScript.clamp01(_burst_damage / float(maxi(1, max_hp))) * 0.3 + danger_prox * 0.2 + (0.25 if villager_shout_timer > 0.0 else 0.0) + _fear_event_boost)
 
 func _pick_assigned_warrior() -> void:
 	_assigned_warrior = null
@@ -4359,7 +4360,7 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 		else:
 			queue_free()
 		return
-	_on_damage_taken(reduced)
+	_on_damage_taken(reduced, _attacker)
 
 func _detach_from_king(wander_away: bool = true) -> void:
 	var was_carrying := (_carry_slot != -1 or state == State.CARRYING)
@@ -4981,6 +4982,18 @@ func _tick_combat_timers(delta: float) -> void:
 		if _burst_timer <= 0.0:
 			_burst_timer = 0.0
 			_burst_damage = 0.0
+	if _fear_event_boost > 0.0:
+		_fear_event_boost = maxf(0.0, _fear_event_boost - delta * 0.12)
+	if not _threat_event_cd.is_empty():
+		var expired_cd: Array = []
+		for k: Variant in _threat_event_cd.keys():
+			var left: float = float(_threat_event_cd[k]) - delta
+			if left <= 0.0:
+				expired_cd.append(k)
+			else:
+				_threat_event_cd[k] = left
+		for k2: Variant in expired_cd:
+			_threat_event_cd.erase(k2)
 
 func _update_morale(delta: float) -> void:
 	if _morale == 1.0:
@@ -4998,7 +5011,35 @@ func _update_morale(delta: float) -> void:
 	else:
 		_morale = clampf(_morale, 0.0, 1.0)
 
-func _on_damage_taken(amount: int) -> void:
+func _register_threat_event(attacker: Node, strength: float) -> bool:
+	# Краткий буст fear + сброс таймера размышления; одинаковый источник охлаждается 4 с.
+	var tid: int = -1
+	if attacker != null and is_instance_valid(attacker):
+		tid = int(attacker.get_instance_id())
+	if tid >= 0 and float(_threat_event_cd.get(tid, 0.0)) > 0.0:
+		return false
+	if tid >= 0:
+		_threat_event_cd[tid] = 4.0
+	_fear_event_boost = clampf(_fear_event_boost + maxf(0.0, strength), 0.0, 1.0)
+	if attacker != null and is_instance_valid(attacker) and attacker is Node2D:
+		if not ("alive" in attacker) or bool(attacker.alive):
+			_last_attacker = attacker
+			_last_attacker_timer = maxf(_last_attacker_timer, 3.0)
+	if state != State.FLEEING:
+		_think_timer = 0.0
+	return true
+
+func notify_threat_seen(attacker: Node = null, _threat_pos: Vector2 = Vector2.ZERO, strength: float = 0.6) -> bool:
+	# Внешнее событие «увидел угрозу / король под атакой / рядом появилась волна».
+	# Немедленно поднимает fear (в drives) и переоценивает намерение, не дожидаясь think-таймера.
+	var accepted: bool = _register_threat_event(attacker, strength)
+	if not accepted:
+		return false
+	if state != State.FLEEING and _should_flee():
+		_start_flee()
+	return true
+
+func _on_damage_taken(amount: int, attacker: Node = null) -> void:
 	_burst_damage += float(amount)
 	_burst_timer = FLEE_BURST_WINDOW
 	_morale = clampf(_morale - MORALE_HIT_LOSS, 0.0, 1.0)
@@ -5008,6 +5049,8 @@ func _on_damage_taken(amount: int) -> void:
 		if _flee_replan_cd <= 0.0:
 			_flee_replan_needed = true
 		return
+	if attacker != null and is_instance_valid(attacker):
+		_register_threat_event(attacker, 0.45)
 	if _should_flee():
 		_start_flee()
 
@@ -5015,17 +5058,12 @@ func _should_flee() -> bool:
 	if hp <= 0:
 		return false
 	var hp_ratio: float = float(hp) / float(maxi(1, max_hp))
-	var flee_hp := FLEE_HP_RATIO
-	var morale_flee := MORALE_FLEE
+	var prof: Dictionary = GoblinProfileScript.for_personality(personality)
+	var flee_hp: float = FLEE_HP_RATIO + float(prof.get("flee_hp_delta", 0.0))
+	var morale_flee: float = MORALE_FLEE + float(prof.get("flee_morale_delta", 0.0))
 	# Воины держат строй дольше: порог бегства ниже на 0.08
 	if goblin_type == GoblinType.WARRIOR:
 		flee_hp -= 0.08
-	if personality == "brave":
-		flee_hp -= 0.08
-		morale_flee -= 0.08
-	elif personality == "coward":
-		flee_hp += 0.05
-		morale_flee += 0.10
 	if tree_fx("siege_no_flee") > 0.0 and hp_ratio > 0.20 and state == State.ATTACKING and _attack_target != null and is_instance_valid(_attack_target) and not ("enemy_type" in _attack_target) and not _is_villager_target(_attack_target):
 		return false
 	if state == State.CARRYING and tree_has("carrier_unyielding") and hp_ratio > 0.15:

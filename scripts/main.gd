@@ -296,6 +296,7 @@ var guardian: Node2D = null
 var sim_stats := {
 	"goblin_spawned": 0,
 	"enemy_spawned": 0,
+	"threat_notified": 0,
 	"goblin_died": 0,
 	"enemy_died": 0,
 	"attack_started": 0,
@@ -2731,6 +2732,8 @@ func _spawn_pressure_wave() -> void:
 		biome_counts[biome] = int(biome_counts.get(biome, 0)) + 1
 		spawned_meta.append({"type": str(Enemy.EnemyType.keys()[int(t)]), "biome": biome, "x": p.x, "y": p.y, "level": start_lv, "actual_level": int(e.level), "hunter": is_hunter})
 	record_world_event("pressure_wave_spawned", {"level": world_pressure_level, "count": spawned_meta.size(), "biomes": biome_counts, "spawned": spawned_meta, "anchor_x": anchor.x, "anchor_y": anchor.y, "hunters": hunters_assigned, "ranged": int(pool_slots.get("ranged", 0)), "level_cap": int(EnemySpawner.wave_level_cap(int(world_pressure_level))), "wave_size_requested": n})
+	if not spawned_meta.is_empty():
+		notify_threat_near(anchor, 520.0, null, 0.3)
 
 func _find_pressure_spawn_pos() -> Vector2:
 	if king == null or not is_instance_valid(king) or map == null:
@@ -3012,6 +3015,65 @@ func _update_enemy_grid_cache() -> void:
 			_enemy_grid_cache[cell] = []
 		_enemy_grid_cache[cell].append(e)
 
+
+func find_threats(pos: Vector2, radius: float = 320.0, hostile_only: bool = true) -> Array:
+	# Единый слой «кто угрожает рядом»: враги из сетки + люди-комбатанты.
+	var out: Array = []
+	for e: Variant in get_enemies_near(pos, radius):
+		if not is_instance_valid(e):
+			continue
+		if (("alive" in e) and not bool(e.alive)):
+			continue
+		if hostile_only and ("neutral" in e) and bool(e.neutral) and not (("provoked" in e) and bool(e.provoked)):
+			continue
+		out.append(e)
+	for h: Variant in get_human_combatants():
+		if not is_instance_valid(h) or (("alive" in h) and not bool(h.alive)):
+			continue
+		if h is Node2D and pos.distance_to((h as Node2D).global_position) <= radius:
+			out.append(h)
+	return out
+
+func find_threat(pos: Vector2, radius: float = 320.0, hostile_only: bool = true) -> Dictionary:
+	var best: Node2D = null
+	var best_d: float = 1e12
+	var count: int = 0
+	for e: Variant in find_threats(pos, radius, hostile_only):
+		if not (e is Node2D):
+			continue
+		count += 1
+		var d: float = pos.distance_to((e as Node2D).global_position)
+		if d < best_d:
+			best_d = d
+			best = e as Node2D
+	return {"target": best, "distance": best_d if best != null else -1.0, "count": count}
+
+func notify_threat_near(center: Vector2, radius: float = 520.0, attacker: Node = null, strength: float = 0.6) -> int:
+	# Событие «увидел угрозу»: будит ближайших гоблинов (fear + немедленный пересмотр намерения).
+	var notified: int = 0
+	for g: Variant in get_goblins():
+		if not is_instance_valid(g) or not (g is Node2D):
+			continue
+		if (("alive" in g) and not bool(g.alive)):
+			continue
+		if center.distance_to((g as Node2D).global_position) > radius:
+			continue
+		if g.has_method("notify_threat_seen") and bool(g.notify_threat_seen(attacker, center, strength)):
+			notified += 1
+	if notified > 0:
+		inc_stat("threat_notified", notified)
+	return notified
+
+var _last_king_threat_notify_t: float = -999.0
+
+func on_king_attacked(attacker: Node = null) -> int:
+	# Вызывается из KingStretcher.take_damage: троттлим 0.35 с, чтобы не спамить каждый удар.
+	if king == null or not is_instance_valid(king):
+		return 0
+	if _world_time - _last_king_threat_notify_t < 0.35:
+		return 0
+	_last_king_threat_notify_t = _world_time
+	return notify_threat_near(king.global_position, 560.0, attacker, 0.6)
 
 func get_enemies_near(pos: Vector2, radius: float = 220.0) -> Array:
 	if map == null:

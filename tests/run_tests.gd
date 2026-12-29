@@ -426,6 +426,9 @@ func _init() -> void:
 	_test_ui_assets_layout()
 	_test_kartinochki_assets()
 	_test_ai_debug_snapshot()
+	_test_ai_threat_events()
+	_test_ai_curves()
+	_test_ai_profiles()
 	print("[TEST] Done. passed=%d failed=%d" % [_passed, _failed])
 	if _failed > 0:
 		quit(1)
@@ -7596,3 +7599,141 @@ func _test_ai_debug_snapshot() -> void:
 	_assert(g.hp > 0 and int(snap.get("level", 0)) == int(g.level), "AI debug: snapshot is side-effect free")
 	g.free(); sw.free(); sk.free(); sm.free()
 	print("[TEST] ai_debug_snapshot done")
+
+func _test_ai_threat_events() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var E = load("res://scripts/enemy.gd")
+	var MainScript = load("res://scripts/main.gd")
+	var GWApi = load("res://scripts/goblin_world_api.gd")
+	var sw = StubWorld.new()
+	var sk = StubKing.new()
+	var sm = StubSquadMap.new()
+	sk.global_position = Vector2.ZERO
+	sk.has_target = false
+	sw.king = sk
+	var g = G.new()
+	g.goblin_type = G.GoblinType.WARRIOR
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	g.world = sw
+	g.king = sk
+	g.map = sm
+	g.global_position = Vector2.ZERO
+	sw.goblins_list = [g]
+	g._update_drives(0.1)
+	var fear_before: float = float(g.drives["fear"])
+	var enemy = E.new()
+	enemy.enemy_type = E.EnemyType.RAT
+	enemy.global_position = Vector2(120, 0)
+	enemy.alive = true
+	sw.enemies_list = [enemy]
+	g._think_timer = 0.5
+	var accepted: bool = g.notify_threat_seen(enemy, g.global_position, 0.6)
+	_assert(accepted and g._fear_event_boost > 0.55 and g._think_timer == 0.0,
+		"AI threat: notify raises fear boost and resets think timer immediately")
+	g._update_drives(0.1)
+	_assert(float(g.drives["fear"]) >= fear_before + 0.35, "AI threat: event boost enters drives.fear")
+	_assert(not g.notify_threat_seen(enemy, g.global_position, 0.6), "AI threat: same attacker cooldown prevents jitter")
+	_assert(g._last_attacker == enemy and g._last_attacker_timer >= 3.0, "AI threat: remembers attacker for defense")
+	g._tick_combat_timers(5.0)
+	_assert(g._threat_event_cd.is_empty() and g._fear_event_boost <= 0.01, "AI threat: cooldown and fear boost decay")
+	# Единый слой угроз мира: find_threats/find_threat и фасад goblin_world_api.
+	var MapGen = load("res://scripts/map_generator.gd")
+	var pmap = MapGen.new()
+	pmap.map_width = 24; pmap.map_height = 18; pmap.map_seed = 77
+	pmap.generate()
+	var center: Vector2 = pmap.grid_to_world(pmap.start_cell) + Vector2(pmap.tile_size * 0.5, pmap.tile_size * 0.5)
+	sk.global_position = center
+	g.global_position = center
+	enemy.global_position = center + Vector2(40, 0)
+	var m = MainScript.new()
+	var kk = load("res://scripts/king_stretcher.gd").new()
+	kk.global_position = center
+	m.map = pmap
+	m.tile_size = pmap.tile_size
+	m.king = kk
+	m.enemies = [enemy]
+	m.goblins = [g]
+	var found: Array = m.find_threats(center, 200.0)
+	_assert(found.size() == 1 and found[0] == enemy, "AI threat: world.find_threats returns hostile enemy in radius")
+	var th: Dictionary = m.find_threat(center, 200.0)
+	_assert(th.get("target") == enemy and absf(float(th.get("distance", 0.0)) - 40.0) < 0.1 and int(th.get("count", 0)) == 1,
+		"AI threat: world.find_threat returns nearest target/distance/count")
+	enemy.neutral = true
+	enemy.provoked = false
+	_assert(m.find_threats(center, 200.0).is_empty(), "AI threat: neutral unprovoked enemy is not a threat")
+	_assert(m.find_threats(center, 200.0, false).size() == 1, "AI threat: hostile_only=false includes neutral")
+	enemy.neutral = false
+	_assert(GWApi.find_threat(m, center, 200.0).get("target") == enemy, "AI threat: facade find_threat delegates to world")
+	# Событие «король под атакой» будит гоблинов рядом и учитывается счётчиком.
+	g._threat_event_cd.clear()
+	g._think_timer = 0.5
+	m._last_king_threat_notify_t = -999.0
+	var notified: int = m.on_king_attacked(enemy)
+	_assert(notified >= 1 and int(m.sim_stats.get("threat_notified", 0)) >= 1 and g._think_timer == 0.0,
+		"AI threat: king attack notifies nearby goblins immediately")
+	m.free(); kk.free(); enemy.free(); g.free(); sw.free(); sk.free(); sm.free(); pmap.free()
+	print("[TEST] ai_threat_events done")
+
+func _test_ai_curves() -> void:
+	var C = load("res://scripts/goblin_curves.gd")
+	_assert(absf(C.linear(-1.0) - 0.0) < 0.001 and absf(C.linear(0.5) - 0.5) < 0.001 and absf(C.linear(2.0) - 1.0) < 0.001,
+		"AI curves: linear clamps and maps 0..1")
+	_assert(absf(C.quadratic(0.5, 2.0) - 0.25) < 0.001 and absf(C.quadratic(1.0) - 1.0) < 0.001 and C.quadratic(0.2) < C.quadratic(0.4),
+		"AI curves: quadratic slow start and monotonic")
+	_assert(absf(C.inverse(0.0) - 1.0) < 0.001 and absf(C.inverse(1.0) - 0.0) < 0.001 and absf(C.inverse(0.25) - 0.75) < 0.001,
+		"AI curves: inverse mirrors x")
+	_assert(absf(C.exp_decay(0.0, 5.0) - 1.0) < 0.001 and C.exp_decay(0.5, 5.0) < 0.2 and C.exp_decay(1.0) < C.exp_decay(0.5),
+		"AI curves: exp_decay starts at 1 and fades fast")
+	_assert(absf(C.bell(0.5, 0.5, 0.2) - 1.0) < 0.001 and C.bell(0.0, 0.5, 0.2) < 0.01 and C.bell(0.4, 0.5, 0.2) > 0.7,
+		"AI curves: bell peaks at midpoint and decays by width")
+	_assert(C.threshold(0.2, 0.5, 0.05) < 0.001 and C.threshold(0.8, 0.5, 0.05) > 0.999 and C.threshold(0.5, 0.5, 0.05) > 0.45 and C.threshold(0.5, 0.5, 0.05) < 0.55,
+		"AI curves: threshold smoothstep around t")
+	_assert(C.threshold(0.49, 0.5, 0.0) == 0.0 and C.threshold(0.5, 0.5, 0.0) == 1.0, "AI curves: hard threshold when softness=0")
+	for v: float in [-1.0, 0.0, 0.33, 0.5, 1.0, 2.0]:
+		for fn: float in [C.linear(v), C.quadratic(v), C.inverse(v), C.exp_decay(v), C.bell(v), C.threshold(v)]:
+			_assert(fn >= 0.0 and fn <= 1.0, "AI curves: output stays in 0..1 for x=%s" % str(v))
+	print("[TEST] ai_curves done")
+
+func _test_ai_profiles() -> void:
+	var P = load("res://scripts/goblin_profile.gd")
+	var G = load("res://scripts/goblin.gd")
+	for name: String in ["normal", "brave", "greedy", "coward"]:
+		var prof: Dictionary = P.for_personality(name)
+		_assert(P.PRESETS.has(name) and prof.has("curves") and (prof["curves"] as Dictionary).has("fear")
+			and prof.has("greed_base") and prof.has("loyalty_mult") and prof.has("flee_hp_delta")
+			and prof.has("flee_morale_delta") and prof.has("carry_weight") and prof.has("raid_weight")
+			and prof.has("loot_weight"), "AI profile: %s preset has weights and curves" % name)
+	_assert(absf(float(P.get_value("brave", "flee_hp_delta")) + 0.08) < 0.001
+		and absf(float(P.get_value("coward", "flee_morale_delta")) - 0.10) < 0.001
+		and absf(float(P.get_value("greedy", "greed_base")) - 0.7) < 0.001
+		and absf(float(P.get_value("coward", "loyalty_mult")) - 0.8) < 0.001,
+		"AI profile: presets preserve current personality thresholds")
+	_assert(P.normalize("unknown") == "normal" and P.for_personality("unknown") == P.PRESETS["normal"],
+		"AI profile: unknown personality falls back to normal")
+	# Интеграция: _update_drives использует greed_base/loyalty_mult пресета, _should_flee — пороги.
+	var sw = StubWorld.new()
+	var sk = StubKing.new()
+	var sm = StubSquadMap.new()
+	sk.global_position = Vector2.ZERO
+	sw.king = sk
+	var g = G.new()
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	g.world = sw; g.king = sk; g.map = sm
+	sw.goblins_list = [g]
+	g.personality = "greedy"
+	g._update_drives(0.1)
+	_assert(absf(float(g.drives["greed"]) - 0.7) < 0.001, "AI profile: greedy goblin gets greedy_base 0.7 in drives")
+	g.personality = "normal"
+	g._update_drives(0.1)
+	_assert(absf(float(g.drives["greed"]) - 0.3) < 0.001, "AI profile: normal goblin keeps greedy_base 0.3")
+	# Порог бегства: coward при HP 0.28 должен бежать, brave — нет (без врагов/бёрста).
+	g.max_hp = 100; g.hp = 28
+	g.personality = "coward"
+	_assert(g._should_flee(), "AI profile: coward flees at 28% HP (flee_hp_delta +0.05)")
+	g.personality = "brave"
+	_assert(not g._should_flee(), "AI profile: brave holds at 28% HP (flee_hp_delta -0.08)")
+	g.free(); sw.free(); sk.free(); sm.free()
+	print("[TEST] ai_profiles done")
