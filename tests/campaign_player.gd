@@ -178,4 +178,21 @@ func _play_map() -> Dictionary:
 		"loot":m.result.looted_buildings,"raids":m.result.raided_villages.size(),"markers":markers,
 		"village_gold":income,"thefts":thefts,"thefts_truncated":thefts_truncated,"events_truncated":main.total_world_events_recorded > main.world_event_log.size(),
 		"turn":state.turn if state != null else 0,"built":built,"stocks":stocks,"trace":trace,
-		"targets":_bot_counters.bot_target_changes,"food":_bot_counters.bot_food,"hires":_bot_counters.bot_hire}
+		"targets":_bot_counters.bot_target_changes,"food":_bot_counters.bot_food,"hires":_bot_counters.bot_hire,
+		# Аддитивные метрики экономики/лагеря для сводных таблиц серий.
+		"camp_formed":int(main.sim_stats.get("camp_formed",0)),
+		"camp_shop_opened":int(main.sim_stats.get("camp_shop_opened",0)),
+		"camp_forge_opened":int(main.sim_stats.get("camp_forge_opened",0)),
+		"potion_bought":int(main.sim_stats.get("potion_bought",0)),
+		"potion_used":int(main.sim_stats.get("potion_used",0)),
+		"gear_bought":int(main.sim_stats.get("gear_bought",0)),
+		"gear_upgraded":int(main.sim_stats.get("gear_upgraded",0)),
+		"personal_gold_spent_shop":int(main.sim_stats.get("personal_gold_spent_shop",0)),
+		"personal_gold_spent_forge":int(main.sim_stats.get("personal_gold_spent_forge",0)),
+		"shop_tax_gold":int(main.sim_stats.get("shop_tax_gold",0)),
+		"shop_tax_count":int(main.sim_stats.get("shop_tax_count",0)),
+		"talent_tree_learned":int(main.sim_stats.get("talent_tree_learned",0)),
+		"skill_points_spent":int(main.sim_stats.get("skill_points_spent",0)),
+		"revive_gold_spent":int(main.sim_stats.get("revive_gold_spent",0)),
+		"goblin_revived":int(main.sim_stats.get("goblin_revived",0)),
+		"lair_destroyed":int(main.sim_stats.get("lair_destroyed",0))}

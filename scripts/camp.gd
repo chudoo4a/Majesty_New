@@ -26,8 +26,8 @@ const CONFIG := {
 	"max_rats_per_pile": 2,
 	"max_rats_total": 6,
 	"rat_level_cap": 2,
-	"shop_open_delay": 10.0,
-	"forge_open_delay": 25.0,
+	"shop_open_delay": 5.0,
+	"forge_open_delay": 15.0,
 	"shop_interact_radius": 70.0,
 }
 

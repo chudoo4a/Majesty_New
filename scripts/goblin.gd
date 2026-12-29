@@ -1185,6 +1185,13 @@ func _tree_think(delta: float) -> void:
 	if _tree_think_timer > 0.0:
 		return
 	_tree_think_timer = 1.0
+	var kit_reserve: int = _kit_gear_reserve()
+	if kit_reserve > 0:
+		var next_id: String = best_tree_node_available()
+		if next_id != "" and not tree_has(next_id):
+			var next_cost: int = TalentTreesScript.gold_cost(next_id)
+			if personal_gold - next_cost < kit_reserve:
+				return
 	_maybe_learn_tree_talent()
 
 func tree_learned_count() -> int:
@@ -3052,7 +3059,35 @@ func _maybe_use_potions() -> void:
 			_use_potion("swift")
 
 
+func _has_class_gear() -> bool:
+	var default_id: String = CampShopScript.item_for_class_default(int(goblin_type))
+	if default_id == "" or not CampShopScript.item_allowed(int(goblin_type), default_id):
+		return true
+	var right: Dictionary = gear_item("right")
+	var left: Dictionary = gear_item("left")
+	return str(right.get("id", "")) == default_id or str(left.get("id", "")) == default_id
+
+
+func _base_kit_complete() -> bool:
+	return _has_class_gear() and not gear_item("armor").is_empty()
+
+
+func _kit_gear_reserve() -> int:
+	# Сколько личного золота придерживать на базовый комплект (классовый предмет T1 + броня T1).
+	if _base_kit_complete():
+		return 0
+	var mult: float = float(GWApi.goblin_shop_price_mult(world)) if world != null and GWApi.world_has_method(world, "goblin_shop_price_mult") else 1.0
+	if not _has_class_gear():
+		var default_id: String = CampShopScript.item_for_class_default(int(goblin_type))
+		return CampShopScript.item_price(default_id, 1, mult)
+	return CampShopScript.item_price("armor", 1, mult)
+
+
 func _shop_reserve() -> int:
+	# После базового комплекта резервируем цену следующего узла дерева; до комплекта не резервируем —
+	# деньги идут на снаряжение, а _tree_think не тратит неприкосновенный остаток на комплект.
+	if not _base_kit_complete():
+		return 0
 	var best: String = best_tree_node_available()
 	if best == "" or tree_has(best):
 		return 0
@@ -3060,6 +3095,31 @@ func _shop_reserve() -> int:
 	if skill_wants_gold() or can_learn_tree_talent(best):
 		return cost
 	return 0
+
+
+func _potion_stock_target(max_slots: int) -> int:
+	var target: int = 2
+	if max_slots >= 3:
+		target += 1
+	if world != null and GWApi.has_prop(world, "world_pressure_level") and int(GWApi.world_pressure_level(world)) >= 10:
+		target += 1
+	return target
+
+
+func _shop_tax_for(paid: int) -> int:
+	return maxi(0, int(round(float(maxi(0, paid)) * CampShopScript.SHOP_TAX_RATE)))
+
+
+func _credit_shop_tax(tax: int) -> void:
+	if tax <= 0:
+		return
+	if world != null and GWApi.world_has_method(world, "add_shop_tax"):
+		GWApi.add_shop_tax(world, tax)
+		return
+	_stat("shop_tax_gold", tax)
+	_stat("shop_tax_count")
+	if world != null and GWApi.world_has_method(world, "add_gold"):
+		GWApi.add_gold(world, tax)
 
 
 func _potion_preference() -> Array:
@@ -3073,7 +3133,8 @@ func _potion_preference() -> Array:
 
 
 func _shop_pick_potion(camp: Node) -> Dictionary:
-	# Возвращает кандидата на покупку зелья: стак того же вида (count<10) или свободный слот зелья.
+	# Возвращает кандидата на покупку зелья: пока запас ниже цели, сначала заполняем
+	# второй слот/виды с наименьшим стаком; затем докладываем предпочтительный вид.
 	if camp == null or not is_instance_valid(camp) or not bool(camp.shop_open):
 		return {}
 	var budget: int = personal_gold - _shop_reserve()
@@ -3089,7 +3150,18 @@ func _shop_pick_potion(camp: Node) -> Dictionary:
 	for k: String in CampShopScript.POTION_ORDER:
 		if not all_kinds.has(k):
 			all_kinds.append(k)
-	for kind_v: Variant in all_kinds:
+	var target_total: int = _potion_stock_target(max_slots)
+	var total_now: int = potion_stack_total()
+	var ordered: Array = all_kinds.duplicate()
+	if total_now < target_total:
+		ordered.sort_custom(func(a: Variant, b: Variant) -> bool:
+			var ca: int = InventoryScript.potion_count(potion_slots, str(a))
+			var cb: int = InventoryScript.potion_count(potion_slots, str(b))
+			if ca != cb:
+				return ca < cb
+			return all_kinds.find(a) < all_kinds.find(b)
+		)
+	for kind_v: Variant in ordered:
 		var kind: String = str(kind_v)
 		var idx: int = InventoryScript.potion_index(potion_slots, kind)
 		if idx >= 0:
@@ -3187,8 +3259,18 @@ func _shop_pick_gear(camp: Node) -> Dictionary:
 func _shop_trip_candidate(camp: Node) -> Dictionary:
 	var p: Dictionary = _shop_pick_potion(camp)
 	var g: Dictionary = _shop_pick_gear(camp)
-	# Приоритет визита: 1–2 минимальных зелья → предмет в кузне → докладка стаков зелий.
-	if potion_stack_total() < 2 and not p.is_empty():
+	var max_slots: int = int(GWApi.max_potion_slots(world))
+	var target: int = _potion_stock_target(max_slots)
+	var total: int = potion_stack_total()
+	# 1) зелий нет — сначала зелье; 2) пустой слот снаряжения — в кузню;
+	# 3) добираем зелья до целевого запаса; 4) апгрейды снаряжения; 5) остаток зелий.
+	if total == 0 and not p.is_empty():
+		p["trip"] = "shop"
+		return p
+	if not g.is_empty() and bool(g.get("missing", false)):
+		g["trip"] = "forge"
+		return g
+	if total < target and not p.is_empty():
 		p["trip"] = "shop"
 		return p
 	if not g.is_empty():
@@ -3220,12 +3302,18 @@ func _maybe_start_shop_trip() -> void:
 		return
 	var trip_kind: String = str(cand.get("trip", "shop"))
 	var pos: Vector2 = camp.shop_world_pos() if trip_kind == "shop" else camp.forge_world_pos()
+	if global_position.distance_to(pos) > 650.0:
+		return
+	# До 3 одновременных покупателей у одной точки (блок 70px снят).
 	if GWApi.world_has_method(world, "get_goblins"):
+		var buyers: int = 0
 		for o: Variant in GWApi.get_goblins(world):
 			if o == self or not is_instance_valid(o):
 				continue
-			if ("_shop_trip_kind" in o) and str(o._shop_trip_kind) != "" and (o as Node2D).global_position.distance_to(pos) < 70.0:
-				return
+			if ("_shop_trip_kind" in o) and str(o._shop_trip_kind) == trip_kind:
+				buyers += 1
+		if buyers >= 3:
+			return
 	_shop_trip_kind = trip_kind
 	_shop_trip_pos = pos
 	_shop_service_t = 0.0
@@ -3314,10 +3402,12 @@ func _shop_complete_purchase(trip_kind: String) -> bool:
 		var after_count: int = int(pres.get("count", 0))
 		_stat("potion_bought")
 		_stat("personal_gold_spent_shop", cost)
+		var p_tax: int = _shop_tax_for(cost)
+		_credit_shop_tax(p_tax)
 		if world != null:
 			if GWApi.world_has_method(world, "record_world_event"):
-				GWApi.record_world_event(world, "shop_purchase", {"goblin": goblin_name, "item": pid, "tier": ptier, "cost": cost, "count": after_count, "personal_gold_after": personal_gold, "camp_id": int(camp.camp_id)})
-		_record_decision("buy_potion", "camp_shop", float(cost), camp, {"item": pid, "tier": ptier, "count": after_count, "personal_gold_after": personal_gold})
+				GWApi.record_world_event(world, "shop_purchase", {"goblin": goblin_name, "item": pid, "tier": ptier, "cost": cost, "tax": p_tax, "count": after_count, "personal_gold_after": personal_gold, "camp_id": int(camp.camp_id)})
+		_record_decision("buy_potion", "camp_shop", float(cost), camp, {"item": pid, "tier": ptier, "count": after_count, "tax": p_tax, "personal_gold_after": personal_gold})
 		return true
 	var gear: Dictionary = _shop_pick_gear(camp)
 	if gear.is_empty():
@@ -3341,10 +3431,12 @@ func _shop_complete_purchase(trip_kind: String) -> bool:
 		hp = min(max_hp, hp + maxi(0, max_hp - old_max))
 	_stat("gear_upgraded" if bool(gres.get("upgraded", false)) else "gear_bought")
 	_stat("personal_gold_spent_forge", maxi(0, g_cost - refund))
+	var g_tax: int = _shop_tax_for(g_cost)
+	_credit_shop_tax(g_tax)
 	if world != null:
 		if GWApi.world_has_method(world, "record_world_event"):
-			GWApi.record_world_event(world, "gear_equipped", {"goblin": goblin_name, "item": gid, "slot": str(gres.get("slot", ggear_slot_for_event(gid))), "tier": g_tier, "cost": g_cost, "refund": refund, "personal_gold_after": personal_gold, "camp_id": int(camp.camp_id)})
-	_record_decision("buy_gear", "camp_shop", float(g_cost), camp, {"item": gid, "tier": g_tier, "slot": str(gres.get("slot", gslots[0] if not gslots.is_empty() else "")), "personal_gold_after": personal_gold})
+			GWApi.record_world_event(world, "gear_equipped", {"goblin": goblin_name, "item": gid, "slot": str(gres.get("slot", ggear_slot_for_event(gid))), "tier": g_tier, "cost": g_cost, "tax": g_tax, "refund": refund, "personal_gold_after": personal_gold, "camp_id": int(camp.camp_id)})
+	_record_decision("buy_gear", "camp_shop", float(g_cost), camp, {"item": gid, "tier": g_tier, "slot": str(gres.get("slot", gslots[0] if not gslots.is_empty() else "")), "tax": g_tax, "personal_gold_after": personal_gold})
 	if GWApi.world_has_method(world, "_show_note"):
 		GWApi._show_note(world, "%s: %s (−%dg)" % [goblin_name, CampShopScript.item_name(gid, g_tier), g_cost - refund])
 	return true

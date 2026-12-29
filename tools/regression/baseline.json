@@ -1,6 +1,6 @@
 {
- "created": "2026-12-29T13:06:12+00:00",
- "git_sha": "a2b6cba",
+ "created": "2026-12-29T15:00:10+00:00",
+ "git_sha": "d25752c",
  "params": {
   "seeds": [
    101,
@@ -31,86 +31,85 @@
  "runs": {
   "101": {
    "outcome": "won",
-   "seconds": 269.2,
+   "seconds": 278.9,
    "progress": 100,
-   "deaths": 0
+   "deaths": 5
   },
   "102": {
    "outcome": "won",
-   "seconds": 231.0,
+   "seconds": 244.4,
    "progress": 100,
-   "deaths": 0
+   "deaths": 7
   },
   "103": {
    "outcome": "won",
-   "seconds": 253.0,
+   "seconds": 309.2,
    "progress": 100,
-   "deaths": 1
+   "deaths": 3
   },
   "104": {
    "outcome": "won",
-   "seconds": 311.1,
+   "seconds": 312.7,
    "progress": 100,
    "deaths": 5
   },
   "105": {
    "outcome": "won",
-   "seconds": 260.7,
+   "seconds": 252.1,
    "progress": 100,
    "deaths": 1
   },
   "106": {
    "outcome": "won",
-   "seconds": 249.9,
+   "seconds": 251.0,
    "progress": 100,
-   "deaths": 1
+   "deaths": 7
   },
   "107": {
    "outcome": "won",
-   "seconds": 291.9,
+   "seconds": 319.3,
    "progress": 100,
-   "deaths": 1
+   "deaths": 8
   },
   "108": {
-   "outcome": "lost",
-   "seconds": 131.5,
-   "progress": 17,
-   "deaths": 10
+   "outcome": "won",
+   "seconds": 364.1,
+   "progress": 100,
+   "deaths": 11
   },
   "109": {
    "outcome": "won",
-   "seconds": 291.7,
+   "seconds": 296.4,
    "progress": 100,
    "deaths": 6
   },
   "110": {
    "outcome": "won",
-   "seconds": 279.0,
+   "seconds": 351.6,
    "progress": 100,
-   "deaths": 1
+   "deaths": 9
   },
   "111": {
-   "outcome": "lost",
-   "seconds": 121.2,
-   "progress": 36,
-   "deaths": 7
+   "outcome": "won",
+   "seconds": 325.9,
+   "progress": 100,
+   "deaths": 2
   },
   "112": {
    "outcome": "won",
-   "seconds": 260.5,
+   "seconds": 243.7,
    "progress": 100,
-   "deaths": 17
+   "deaths": 14
   }
  },
  "aggregates": {
   "runs": 12,
   "errors": 0,
   "outcomes": {
-   "won": 10,
-   "lost": 2
+   "won": 12
   },
-  "mean_seconds": 245.89,
-  "mean_progress": 87.75,
-  "mean_deaths": 4.17
+  "mean_seconds": 295.78,
+  "mean_progress": 100.0,
+  "mean_deaths": 6.5
  }
 }

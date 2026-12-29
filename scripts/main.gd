@@ -30,6 +30,7 @@ const LiveRunWriterScript = preload("res://scripts/live_run_writer.gd")
 const MainLiveRunScript = preload("res://scripts/main_live_run.gd")
 const MainPunitiveScript = preload("res://scripts/main_punitive.gd")
 const MainLairsScript = preload("res://scripts/main_lairs.gd")
+const CampShopScript = preload("res://scripts/camp_shop.gd")
 const Mission = preload("res://scripts/mission.gd")
 const Result = preload("res://scripts/mission_result.gd")
 const Expedition = preload("res://scripts/expedition.gd")
@@ -361,6 +362,8 @@ var sim_stats := {
 	"gear_upgraded": 0,
 	"personal_gold_spent_shop": 0,
 	"personal_gold_spent_forge": 0,
+	"shop_tax_gold": 0,
+	"shop_tax_count": 0,
 	"patent_bought": 0,
 	"goblin_rescued": 0,
 	"king_damage_taken": 0,
@@ -577,6 +580,7 @@ func get_ai_config() -> Dictionary:
 		},
 		"villages": Village.get_config_all(),
 		"meat": MeatDropsScript.get_config(),
+		"shop_tax_rate": CampShopScript.SHOP_TAX_RATE,
 		"human_anger": {"max": HUMAN_ANGER_MAX, "decay_interval": HUMAN_ANGER_DECAY_INTERVAL, "raid_marker_cost": VILLAGE_RAID_MARKER_COST},
 		"punitive": {"anger_threshold": PUNITIVE_ANGER_THRESHOLD, "warning_time": PUNITIVE_WARNING_TIME, "cooldown": PUNITIVE_COOLDOWN, "reward_gold": PUNITIVE_REWARD_GOLD, "xp_reward": PUNITIVE_XP_REWARD},
 		"pressure_interval_base": _pressure_interval,
@@ -1286,8 +1290,11 @@ func _punitive_status_text() -> String:
 func pressure_hp_mult(level: int) -> float:
 	if level <= 0:
 		return 1.0
-	# P0: до P40 — прежний рост 1.8%/уровень; после P40 — мягкий хвост 1.2%/уровень (до 2.44).
-	return 1.0 + minf(0.018 * float(level), 0.72) + minf(0.012 * maxf(float(level - 40), 0.0), 0.72)
+	# P0: до P5 — прежние 1.8%/уровень (ранняя игра не меняется); с P6 — 2.4%/уровень;
+	# после P40 — мягкий хвост 1.2%/уровень (до 2.44).
+	var early: float = 0.018 * float(mini(level, 5))
+	var late: float = 0.024 * float(maxi(level - 5, 0))
+	return 1.0 + minf(early + late, 0.96) + minf(0.012 * maxf(float(level - 40), 0.0), 0.72)
 
 
 func _spawn_enemy(type: Enemy.EnemyType, pos: Vector2) -> Enemy:
@@ -2639,6 +2646,15 @@ func _spawn_pressure_wave() -> void:
 	if win.is_empty():
 		win = WavePools.fallback_window(biome)
 	var pool_names: Array = win.get("types", [])
+	if pressure_lvl >= 14 and pool_names.size() > 1:
+		# С P>=14 убираем T1–T2 из старших окон пулов (если остаются старшие типы).
+		var filtered_pool: Array = []
+		for nm_v: Variant in pool_names:
+			var fi: int = EnemyCatalog.enum_index(str(nm_v))
+			if fi >= 0 and int(EnemyCatalog.def_for(fi).get("tier", 1)) > 2:
+				filtered_pool.append(nm_v)
+		if not filtered_pool.is_empty():
+			pool_names = filtered_pool
 	var pool_slots: Dictionary = {"ranged": 0, "heavy": 0, "controller": 0}
 	var non_rat_needed: int = int(ceil(float(n) * 0.5))
 	var hunter_cap: int = clampi(int(ceil(float(n) * 1.0)), 1, 14)
@@ -3020,6 +3036,16 @@ func add_gold(amount: int) -> void:
 	if has_king_upgrade("royal_coin_purse"):
 		final_amount = int(ceil(float(amount) * 1.2))
 	economy.earn(final_amount)
+
+
+func add_shop_tax(amount: int) -> int:
+	# Налог с покупок гоблинов в казну: без множителя «Королевского кошеля».
+	var gain: int = maxi(0, amount)
+	if gain > 0:
+		economy.earn(gain)
+		inc_stat("shop_tax_gold", gain)
+		inc_stat("shop_tax_count")
+	return gain
 
 func on_goblin_died(g: Node, attacker: Node = null) -> void:
 	sim_stats["goblin_died"] = int(sim_stats.get("goblin_died",0)) + 1

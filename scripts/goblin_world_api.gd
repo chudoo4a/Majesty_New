@@ -62,6 +62,10 @@ static func inc_stat(world, name: String, v: int = 1) -> void:
 	world.inc_stat(name, v)
 
 
+static func add_shop_tax(world, amount: int) -> int:
+	return world.add_shop_tax(amount)
+
+
 static func record_world_event(world, event: String, meta: Dictionary = {}) -> void:
 	world.record_world_event(event, meta)
 

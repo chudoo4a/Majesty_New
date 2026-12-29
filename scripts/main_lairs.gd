@@ -316,7 +316,7 @@ static func update_camp(host, delta: float) -> void:
 		host._camp_distance_ref = 0.0
 	if host.camp != null and is_instance_valid(host.camp):
 		# Король двинулся достаточно далеко — стоянка разбирается.
-		if moved > CampScript.radius_cfg(host, "break_dist") or host.king.has_target:
+		if moved > CampScript.radius_cfg(host, "break_dist"):
 			break_camp(host, "king_moved")
 		else:
 			host.camp.tick(delta)

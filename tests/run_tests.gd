@@ -2665,7 +2665,7 @@ func _test_p1_world_automation() -> void:
 	c.free()
 	# 5) Основной мир: смягчённый рост HP и барабанный зов
 	var m = load("res://scripts/main.gd").new()
-	_assert(absf(m.pressure_hp_mult(20) - 1.36) < 0.001, "P0: pressure HP mult 0.018/level до P40")
+	_assert(absf(m.pressure_hp_mult(20) - 1.45) < 0.001, "P3: pressure HP mult 0.018/level до P5 и 0.024/level с P6")
 	_assert(m.has_method("spawn_drum_call"), "P1: main exposes spawn_drum_call")
 	m.free()
 	# 6) Авто-выдергивание застрявшего гоблина к союзнику
@@ -5114,15 +5114,26 @@ func _test_p0_p1_world_sync() -> void:
 	_assert(e3.level_cap == 6, "P0 wave level_cap: P12 allows level 6")
 	m.world_pressure_level = 20
 	Spawner.configure(m, e3, 20)
-	_assert(e3.level_cap == 6, "P0 wave level_cap: P20 allows level 6")
+	_assert(e3.level_cap == 9, "P3 wave level_cap: P20 allows level 9")
 	m.world_pressure_level = 40
 	Spawner.configure(m, e3, 20)
-	_assert(e3.level_cap == 8, "P0 wave level_cap: P40 allows level 8")
+	_assert(e3.level_cap == 12, "P3 wave level_cap: P40 capped at 12")
 	m.world_pressure_level = 60
 	Spawner.configure(m, e3, 20)
-	_assert(e3.level_cap == 10, "P0 wave level_cap: P60 allows level 10")
-	_assert(absf(m.pressure_hp_mult(5) - 1.09) < 0.001 and absf(m.pressure_hp_mult(20) - 1.36) < 0.001, "P0 pressure multipliers: P20=1.36")
-	_assert(absf(m.pressure_hp_mult(60) - 1.96) < 0.001, "P0 pressure multipliers: P60=1.96")
+	_assert(e3.level_cap == 12, "P3 wave level_cap: P60 capped at 12")
+	_assert(Spawner.wave_level_cap(5) == 2 and Spawner.wave_level_cap(15) == 7 and Spawner.wave_level_cap(17) == 8 and Spawner.wave_level_cap(24) == 10 and Spawner.wave_level_cap(30) == 12, "P3 wave cap curve: P5=2 P15=7 P17=8 P24=10 P30=12")
+	_assert(absf(m.pressure_hp_mult(5) - 1.09) < 0.001 and absf(m.pressure_hp_mult(20) - 1.45) < 0.001, "P3 pressure multipliers: P20=1.45")
+	_assert(absf(m.pressure_hp_mult(60) - 2.20) < 0.001, "P3 pressure multipliers: P60=2.20")
+	_assert(absf(m.pressure_hp_mult(3) - 1.054) < 0.001 and absf(Spawner._pressure_dmg_mult(4) - 1.048) < 0.001, "P3 early game P<6 unchanged")
+	_assert(absf(Spawner._pressure_dmg_mult(15) - 1.24) < 0.001 and absf(Spawner._pressure_dmg_mult(30) - 1.51) < 0.001, "P3 pressure dmg 1.8%/level с P6")
+	var tm_early: Dictionary = Spawner.tier_pressure_mult(3, 6)
+	var tm_mid: Dictionary = Spawner.tier_pressure_mult(3, 9)
+	var tm_full: Dictionary = Spawner.tier_pressure_mult(3, 12)
+	var tm_boss: Dictionary = Spawner.tier_pressure_mult(9, 20)
+	_assert(absf(float(tm_early.get("hp", 0.0)) - 1.0) < 0.001 and absf(float(tm_early.get("dmg", 0.0)) - 1.0) < 0.001, "P3 tier mult: weight 0 at P6")
+	_assert(absf(float(tm_mid.get("hp", 0.0)) - 1.175) < 0.001 and absf(float(tm_mid.get("dmg", 0.0)) - 1.075) < 0.001, "P3 tier mult: T3 half-weight at P9")
+	_assert(absf(float(tm_full.get("hp", 0.0)) - 1.35) < 0.001 and absf(float(tm_full.get("dmg", 0.0)) - 1.15) < 0.001, "P3 tier mult: T3 full at P12")
+	_assert(absf(float(tm_boss.get("hp", 0.0)) - 1.0) < 0.001 and absf(float(tm_boss.get("dmg", 0.0)) - 1.0) < 0.001, "P3 tier mult: bosses T7+ untouched")
 	_assert(Exp.GUARD_MAX_LEVEL == 7, "P0 guards: max level 7")
 	e3.level = 1
 	e3.exp_points = 0
@@ -6103,10 +6114,10 @@ func _test_camp_shop() -> void:
 	camp.map = null
 	camp.setup(sw2, null, Vector2(100, 100), 1)
 	_assert(not camp.shop_open and not camp.forge_open, "shop: closed right after camp forms without charter")
-	camp.tick(10.1)
-	_assert(camp.shop_open and not camp.forge_open, "shop: opens after 10s")
-	camp.tick(15.0)
-	_assert(camp.forge_open, "shop: forge opens after 25s")
+	camp.tick(5.1)
+	_assert(camp.shop_open and not camp.forge_open, "shop: opens after 5s")
+	camp.tick(10.0)
+	_assert(camp.forge_open, "shop: forge opens after 15s")
 	camp.free()
 	# 2) Патенты открывают тиры и слоты.
 	var m = MainScript.new()
@@ -6117,6 +6128,12 @@ func _test_camp_shop() -> void:
 	_assert(m.max_potion_slots() == 3 and m.potion_tier_unlocked(2) and m.gear_tier_unlocked(2) and not m.potion_tier_unlocked(3), "shop: charter/apothecary/forge patents")
 	m.owned_king_upgrades["royal_warrant"] = true
 	_assert(m.potion_tier_unlocked(3) and m.gear_tier_unlocked(3) and absf(m.goblin_shop_price_mult() - 0.85) < 0.001, "shop: royal warrant unlocks tier 3 and 15% discount")
+	_assert(absf(float(m.get_ai_config().get("shop_tax_rate", 0.0)) - 0.30) < 0.001, "shop: shop_tax_rate 0.30 exposed in ai config")
+	m.owned_king_upgrades["royal_coin_purse"] = true
+	var g_before: int = m.economy.gold
+	_assert(m.add_shop_tax(14) == 14 and m.economy.gold == g_before + 14 and int(m.sim_stats.get("shop_tax_gold", 0)) == 14 and int(m.sim_stats.get("shop_tax_count", 0)) == 1, "shop: add_shop_tax credits treasury without coin-purse multiplier")
+	m.add_gold(10)
+	_assert(m.economy.gold == g_before + 14 + 12, "shop: regular add_gold keeps coin-purse multiplier")
 	m.free()
 	_assert(CampShop.potion_price("rage", 1) == 18 and CampShop.item_price("sword", 1) == 45 and CampShop.item_price("bow", 1) == 55 and CampShop.item_price("shield", 1) == 35 and CampShop.item_price("armor", 3) == 150, "shop: price tables")
 	# 3) Покупка зелья (стак до 10 в слоте) и снаряжения (слоты рук/брони) за личные деньги.
@@ -6139,9 +6156,17 @@ func _test_camp_shop() -> void:
 	_assert(g._shop_complete_purchase("shop") == true and g.potion_slots.size() == 1 and int(g.potion_slots[0].get("count", 0)) == 1 and g.personal_gold < 300, "shop: potion bought into a stack slot")
 	_assert(int(sw3.stats.get("potion_bought", 0)) == 1, "shop: potion_bought counter")
 	_assert(int(sw3.stats.get("personal_gold_spent_shop", 0)) == gold_before_potion - g.personal_gold, "shop: potion spend counter equals gold spent once")
-	# Повторная покупка того же вида увеличивает стак в том же слоте, а не занимает новый.
+	var item1_cost: int = 300 - g.personal_gold
+	_assert(absf(CampShop.SHOP_TAX_RATE - 0.30) < 0.001 and g._shop_tax_for(item1_cost) == 5, "shop: tax helper rounds 30% of paid price")
+	_assert(int(sw3.stats.get("shop_tax_gold", 0)) == 5 and int(sw3.stats.get("shop_tax_count", 0)) == 1 and int(sw3.gold) == 5, "shop: potion purchase pays 30% tax to treasury")
+	var last_ev: Dictionary = sw3.world_events[sw3.world_events.size() - 1]
+	_assert(str(last_ev.get("event", "")) == "shop_purchase" and int((last_ev.get("meta", {}) as Dictionary).get("tax", -1)) == 5, "shop: shop_purchase event carries tax")
+	# Пока запас ниже цели, второй слот реально заполняется другим видом зелья.
 	var kind0: String = str(g.potion_slots[0].get("kind", ""))
-	_assert(g._shop_complete_purchase("shop") == true and g.potion_slots.size() == 1 and str(g.potion_slots[0].get("kind", "")) == kind0 and int(g.potion_slots[0].get("count", 0)) == 2, "shop: same potion stacks in one slot")
+	_assert(g._shop_complete_purchase("shop") == true and g.potion_slots.size() == 2 and str(g.potion_slots[1].get("kind", "")) != kind0 and int(g.potion_slots[1].get("count", 0)) == 1, "shop: second potion slot filled with another kind while below target")
+	# При достигнутой цели запас докладывается в предпочтительный стак.
+	_assert(g._shop_complete_purchase("shop") == true and g.potion_slots.size() == 2 and str(g.potion_slots[0].get("kind", "")) == kind0 and int(g.potion_slots[0].get("count", 0)) == 2, "shop: same potion stacks in one slot after target reached")
+	_assert(int(sw3.stats.get("shop_tax_gold", 0)) == 15 and int(sw3.stats.get("shop_tax_count", 0)) == 3 and int(sw3.gold) == 15, "shop: tax counted on every potion purchase")
 	g.potion_slots[0]["count"] = 10
 	g.personal_gold = 500
 	for i in range(8):
@@ -6156,7 +6181,7 @@ func _test_camp_shop() -> void:
 	g.potion_slots[0]["count"] = 1
 	g.potion_cds.clear()
 	g.potion_global_cd = 0.0
-	_assert(g._use_potion(sk_kind) and g.potion_slots.is_empty(), "shop: empty stack frees slot")
+	_assert(g._use_potion(sk_kind) and g.potion_slots.size() == 1 and str(g.potion_slots[0].get("kind", "")) != sk_kind, "shop: empty stack frees its slot")
 	# Снаряжение: классовый предмет → слот правой руки; броня → слот брони.
 	g.personal_gold = 300
 	_assert(not g._shop_pick_gear(fake_camp).is_empty(), "shop: gear candidate available with gold")
@@ -6164,6 +6189,40 @@ func _test_camp_shop() -> void:
 	_assert(g._shop_complete_purchase("forge") == true and str(g.gear_item("right").get("id", "")) == "sword" and int(g.gear_item("right").get("tier", 0)) == 1 and g.personal_gold < 300, "shop: sword T1 bought into right hand")
 	_assert(int(sw3.stats.get("gear_bought", 0)) == 1 and int(sw3.stats.get("gear_upgraded", 0)) == 0, "shop: gear_bought counter increments once")
 	_assert(int(sw3.stats.get("personal_gold_spent_forge", 0)) == gold_before_gear - g.personal_gold, "shop: forge spend counter equals gold spent once")
+	_assert(int(sw3.stats.get("shop_tax_gold", 0)) == 29 and int(sw3.stats.get("shop_tax_count", 0)) == 4 and int(sw3.gold) == 29, "shop: gear purchase pays 30% tax on paid price")
+	var last_gear_ev: Dictionary = sw3.world_events[sw3.world_events.size() - 1]
+	_assert(str(last_gear_ev.get("event", "")) == "gear_equipped" and int((last_gear_ev.get("meta", {}) as Dictionary).get("tax", -1)) == 14, "shop: gear_equipped event carries tax")
+	# Базовая экипировка важнее талантов: резерв не копится под талант до комплекта.
+	var g_kit = G.new()
+	g_kit.goblin_type = G.GoblinType.WARRIOR
+	g_kit._apply_type_base_stats()
+	g_kit._recalc_stats()
+	g_kit.world = sw3
+	_assert(g_kit._kit_gear_reserve() == 45 and g_kit._base_kit_complete() == false, "shop: kit reserve starts with class T1 cost")
+	g_kit.gear_slots = {"right": {"id": "sword", "tier": 1}}
+	_assert(g_kit._kit_gear_reserve() == 40, "shop: kit reserve after class item is armor T1 cost")
+	g_kit.gear_slots = {"right": {"id": "sword", "tier": 1}, "armor": {"id": "armor", "tier": 1}}
+	_assert(g_kit._base_kit_complete() == true and g_kit._kit_gear_reserve() == 0, "shop: kit reserve cleared after base kit complete")
+	g_kit.free()
+	# Приоритет похода: первый зелье → пустой слот снаряжения → добор зелий → апгрейды.
+	var g_prio = G.new()
+	g_prio.goblin_type = G.GoblinType.WARRIOR
+	g_prio._apply_type_base_stats()
+	g_prio._recalc_stats()
+	g_prio.world = sw3
+	g_prio.personal_gold = 200
+	var c0: Dictionary = g_prio._shop_trip_candidate(fake_camp)
+	_assert(str(c0.get("trip", "")) == "shop", "shop: empty potion stock goes shopping first")
+	g_prio.potion_slots.clear()
+	g_prio.potion_slots.append({"kind": "stoneskin", "tier": 1, "count": 1})
+	var c1: Dictionary = g_prio._shop_trip_candidate(fake_camp)
+	_assert(str(c1.get("trip", "")) == "forge" and str(c1.get("id", "")) == "sword" and bool(c1.get("missing", false)), "shop: missing class gear outranks second potion")
+	g_prio.gear_slots = {"right": {"id": "sword", "tier": 1}, "armor": {"id": "armor", "tier": 1}, "left": {"id": "shield", "tier": 1}}
+	for i in range(10):
+		g_prio._shop_complete_purchase("shop")
+	var c2: Dictionary = g_prio._shop_trip_candidate(fake_camp)
+	_assert(not c2.is_empty(), "shop: stocked goblin still finds next need (upgrade)")
+	g_prio.free()
 	_assert(g.attack_damage > base_dmg, "shop: warrior sword T1 raises attack damage")
 	_assert(int(g.gear_item("left").get("tier", 0)) == 0 and str(g.gear_item("armor").get("id", "")) == "", "shop: only right hand filled after first gear purchase")
 	g.personal_gold = 300
