@@ -1703,6 +1703,7 @@ func _process(delta: float) -> void:
 	if world != null and world.has_method("is_sim_active") and not world.is_sim_active():
 		return
 	_bob_t += delta
+	_update_lod(delta)
 	if _tree_kill_timer > 0.0:
 		_tree_kill_timer -= delta
 		if _tree_kill_timer <= 0.0:
@@ -3538,9 +3539,89 @@ func _logs_enabled() -> bool:
 	return world != null and ("verbose_logs" in world) and bool(world.verbose_logs)
 
 
+# Полосы перерисовки гоблина: внутри экрана рисуем каждый кадр,
+# под экраном — реже, дальше от экрана — чаще или вообще не требуется.
+# Числовая/ИИ не меняются — это только поверхностный слой.
+const REDRAW_BAND_1 := 512.0
+const REDRAW_BAND_2 := 2048.0
+var _redraw_last_frame: int = -1000000
+# 4-полосный LOD гоблина (по расстоянию до короля, как у врагов):
+# 0 — рядом, полный ритм; 1 — умеренно, рисуем каждый 2-й кадр; 2 — далеко,
+# каждый 4-й; 3 — очень далеко, каждый 12-й. Числа/ИИ/таймеры не меняются.
+const LOD_RECALC_INTERVAL := 0.5
+const LOD_BAND_1 := 640.0
+const LOD_BAND_2 := 1400.0
+const LOD_REDRAW_STEP := [1, 2, 4, 12]
+var _lod_level: int = 0
+var _lod_recalc_acc: float = 0.0
+
+func _redraw_band() -> int:
+	if world == null or not ("camera" in world):
+		return 0
+	var cam: Variant = world.camera
+	if cam == null or not is_instance_valid(cam) or not (cam is Camera2D):
+		return 0
+	var vp := get_viewport()
+	if vp == null:
+		return 0
+	var vp_size: Vector2 = vp.get_visible_rect().size
+	if vp_size.x <= 0.0 or vp_size.y <= 0.0:
+		return 0
+	var zoom: Vector2 = (cam as Camera2D).zoom
+	var z: float = maxf(0.001, maxf(absf(zoom.x), absf(zoom.y)))
+	# Полудиагональ экрана + запас: всё видимое попадает в полосу 0.
+	var visible_r: float = 0.5 * sqrt(vp_size.x * vp_size.x + vp_size.y * vp_size.y) / z + 32.0
+	var d: float = global_position.distance_to((cam as Camera2D).get_screen_center_position())
+	if d <= visible_r:
+		return 0
+	if d <= visible_r + REDRAW_BAND_1:
+		return 1
+	if d <= visible_r + REDRAW_BAND_2:
+		return 2
+	return 3
+
+func _update_lod(delta: float) -> void:
+	# LOD пересчитываем 2 раза в секунду, а не каждый кадр: расстояние меняется плавно.
+	_lod_recalc_acc += delta
+	if _lod_recalc_acc < LOD_RECALC_INTERVAL:
+		return
+	_lod_recalc_acc = 0.0
+	# Якорь — король (как у врагов): иначе гоблины уехавшего от камеры короля «слепнут».
+	var anchor: Variant = null
+	if is_instance_valid(king):
+		anchor = king
+	elif world != null and "camera" in world and is_instance_valid(world.camera):
+		anchor = world.camera
+	if anchor == null or not (anchor is Node2D):
+		_lod_level = 0
+		return
+	var d: float = global_position.distance_to((anchor as Node2D).global_position)
+	_lod_level = 3 if d > LOD_BAND_2 else (2 if d > LOD_BAND_1 else (1 if d > REDRAW_BAND_1 else 0))
+
+
+## Разрешена ли перерисовка в этом кадре (data-only и LOD-полосы 1+).
+func _redraw_allowed() -> bool:
+	if RunMetrics.data_only:
+		return false
+	# LOD-полоса 1+: перерисовка реже (по расстоянию до короля); полоса 0 — каждый кадр.
+	if _lod_level > 0 and Engine.get_process_frames() % LOD_REDRAW_STEP[_lod_level] != 0:
+		return false
+	return true
+
+
 func _request_redraw() -> void:
-	if not RunMetrics.data_only:
-		queue_redraw()
+	if not _redraw_allowed():
+		return
+	var band: int = _redraw_band()
+	if band > 0:
+		# Интервал в кадрах при 60 к/с: полоса 1 — каждый 3-#9 кадр (~20 Гц),
+		# полоса 2 — каждый 12-й (~5 Гц), полоса 3 — не требует перерисовки.
+		var step: int = 3 if band == 1 else 12
+		var frame: int = Engine.get_process_frames()
+		if frame - _redraw_last_frame < step:
+			return
+		_redraw_last_frame = frame
+	queue_redraw()
 
 
 func _log(msg: String) -> void:

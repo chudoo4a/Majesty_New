@@ -373,6 +373,7 @@ func _init() -> void:
 	_test_stage5_simulation_resilience()
 	_test_stage6_fixes()
 	_test_stage7a_optimizations()
+	_test_stage7c_optimizations()
 	_test_stage7b_optimizations()
 	_test_local_life_leash()
 	_test_goblin_development()
@@ -6568,3 +6569,126 @@ func _test_raid_filtering() -> void:
 	g.free()
 	king.free()
 	world.free()
+
+func _test_stage7c_optimizations() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var MainScript = load("res://scripts/main.gd")
+	var LWR = preload("res://scripts/live_run_writer.gd")
+	# 1) gzip-сжатие: поток читается стандартным распаковщиком (Python gzip), пустой вход — пустой выход.
+	var sample: String = ""
+	for i in range(500):
+		sample += "{\"action\":\"attack\",\"reason\":\"too_risky_ratio\",\"score\":1.2345}\n"
+	var raw: PackedByteArray = sample.to_utf8_buffer()
+	var gz: PackedByteArray = LWR.gzip(raw)
+	_assert(gz.size() > 0 and gz.size() < raw.size(), "stage7c: gzip shrinks telemetry payload")
+	_assert(gz.slice(0, 2).hex_encode() == "1f8b", "stage7c: gzip stream has gzip magic header")
+	var gz0: PackedByteArray = LWR.gzip(PackedByteArray())
+	_assert(gz0.size() > 0 and gz0.size() < 32 and gz0.slice(0, 2).hex_encode() == "1f8b", "stage7c: empty input yields valid tiny gzip")
+	# Распаковка тем же StreamPeerGZIP (обратная операция) даёт исходный текст.
+	var up := StreamPeerGZIP.new()
+	_assert(up.start_decompression() == OK, "stage7c: gzip decompressor starts")
+	_assert(up.put_data(gz) == OK, "stage7c: gzip decompressor accepts stream")
+	# finish() — только для компрессии; декомпрессор читает данные по мере поступления.
+	var avail: int = up.get_available_bytes()
+	_assert(avail == raw.size(), "stage7c: gzip roundtrip restores exact byte count")
+	if avail > 0:
+		var res: Array = up.get_data(avail)
+		_assert(int(res[0]) == OK and (res[1] as PackedByteArray) == raw, "stage7c: gzip roundtrip restores exact bytes")
+	# 2) Асинхронный писатель live-run: запись в фоне публикует файл, завершение дожидается.
+	var tmp_dir: String = "user://test-live-7c-%d" % OS.get_process_id()
+	DirAccess.make_dir_recursive_absolute(tmp_dir)
+	var writer = LWR.new()
+	var payload: Dictionary = {"session_id": "stage7c-test", "telemetry_schema": 2, "decisions": [{"action": "idle", "score": 0.5}]}
+	var out_path: String = tmp_dir + "/stage7c.json.gz"
+	_assert(writer.write_async(payload, out_path) == true, "stage7c: async live write accepted")
+	_assert(writer.is_busy(), "stage7c: async live write runs in background")
+	writer.wait_idle()
+	_assert(FileAccess.file_exists(out_path) and not FileAccess.file_exists(out_path + ".tmp"), "stage7c: async live write publishes .json.gz atomically")
+	# Синхронная запись (финализация) всегда доступна и перезаписывает файл.
+	_assert(writer.write_sync(payload, out_path) == true, "stage7c: sync live write accepted")
+	_assert(FileAccess.file_exists(out_path), "stage7c: sync live write publishes file")
+	DirAccess.remove_absolute(out_path)
+	DirAccess.remove_absolute(tmp_dir)
+	# 3) LOD гоблина: полосы по расстоянию до короля + ограничение частоты перерисовки.
+	var g = G.new()
+	g.alive = true
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	var sw = StubWorld.new()
+	var king = StubKing.new()
+	g.world = sw
+	g.king = king
+	king.global_position = Vector2.ZERO
+	g.global_position = Vector2.ZERO
+	g._lod_recalc_acc = 0.0
+	g._update_lod(0.6)
+	_assert(g._lod_level == 0, "stage7c: goblin near king stays in LOD 0")
+	g.global_position = Vector2(900, 0)
+	g._lod_recalc_acc = 0.0
+	g._update_lod(0.6)
+	_assert(g._lod_level == 2, "stage7c: goblin 900px from king drops to LOD 2")
+	g.global_position = Vector2(2000, 0)
+	g._lod_recalc_acc = 0.0
+	g._update_lod(0.6)
+	_assert(g._lod_level == 3, "stage7c: goblin 2000px from king drops to LOD 3")
+	g.global_position = Vector2(600, 0)
+	g._lod_recalc_acc = 0.0
+	g._update_lod(0.6)
+	_assert(g._lod_level == 1, "stage7c: goblin 600px from king drops to LOD 1")
+	g._lod_level = 0
+	var prev_data: bool = RunMetrics.data_only
+	RunMetrics.data_only = false
+	var frame_now: int = Engine.get_process_frames()
+	_assert(g._redraw_allowed(), "stage7c: LOD 0 allows redraw every frame")
+	g._lod_level = 1
+	_assert(g._redraw_allowed() == (frame_now % 2 == 0), "stage7c: LOD 1 allows redraw every 2nd frame")
+	g._lod_level = 2
+	_assert(g._redraw_allowed() == (frame_now % 4 == 0), "stage7c: LOD 2 allows redraw every 4th frame")
+	g._lod_level = 3
+	_assert(g._redraw_allowed() == (frame_now % 12 == 0), "stage7c: LOD 3 allows redraw every 12th frame")
+	_assert(G.LOD_REDRAW_STEP[0] < G.LOD_REDRAW_STEP[1] and G.LOD_REDRAW_STEP[1] < G.LOD_REDRAW_STEP[2] and G.LOD_REDRAW_STEP[2] < G.LOD_REDRAW_STEP[3], "stage7c: redraw steps grow with distance")
+	RunMetrics.data_only = true
+	g._lod_level = 0
+	_assert(not g._redraw_allowed(), "stage7c: data-only disables redraw")
+	RunMetrics.data_only = prev_data
+	g.free(); king.free(); sw.free()
+	# 3b) Враги: полосы LOD остаются как в 7B (0/1/2). Четвёртая полоса (>1400 px,
+	# тик 0.2 с) отклонена на A/B: даже с накопленной дельтой сдвиг фазы тика менял
+	# исходы на 12/30 сидов — поведение/RNG этапа 7C не должны меняться.
+	var E = load("res://scripts/enemy.gd")
+	var e = E.new()
+	var sw_e = StubWorld.new()
+	var king_e = StubKing.new()
+	e.world = sw_e
+	e.king = king_e
+	king_e.global_position = Vector2.ZERO
+	e.global_position = Vector2(100, 0)
+	e._update_lod()
+	_assert(e._lod_level == 0, "stage7c: enemy near king stays in LOD 0")
+	e.global_position = Vector2(900, 0)
+	e._update_lod()
+	_assert(e._lod_level == 2, "stage7c: enemy 900px from king drops to LOD 2")
+	e.global_position = Vector2(1500, 0)
+	e._update_lod()
+	_assert(e._lod_level == 2, "stage7c: enemy keeps 3 LOD bands (1500px stays LOD 2)")
+	e.state = E.EnemyState.CHASE
+	e._update_lod()
+	_assert(e._lod_level == 0, "stage7c: chasing enemy ignores distance (LOD 0)")
+	e.free(); king_e.free(); sw_e.free()
+	# 4) Пул всплывающих текстов: без Label.new() на каждый удар + данные не трогаются.
+	var main = MainScript.new()
+	main.headless_data_only = false
+	RunMetrics.data_only = false
+	var labels_before: int = main._float_labels.size()
+	main.spawn_float_text(Vector2(10, 10), "-5", Color(1, 0, 0))
+	_assert(main._float_labels.size() > labels_before, "stage7c: float text pool allocates labels lazily")
+	_assert(main._float_labels.size() <= main.FLOAT_TEXT_MAX, "stage7c: float text pool capped")
+	# После спавна слот 0 занят (время жизни >= 0), а после тика до конца срока — свободен.
+	var slot0: Label = main._float_labels[0]
+	_assert(main._float_t[0] == 0.0 and slot0 != null and slot0.text == "-5", "stage7c: float text slot armed with content")
+	main._tick_float_texts(main.FLOAT_TEXT_LIFETIME + 0.01)
+	_assert(main._float_t[0] < 0.0 and not slot0.visible, "stage7c: expired float text returns to pool")
+	RunMetrics.data_only = prev_data
+	main.free()
+	print("[TEST] stage7c done")

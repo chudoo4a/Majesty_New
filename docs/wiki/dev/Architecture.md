@@ -138,6 +138,9 @@ flowchart TD
 | `DecisionContext` (`scripts/decision_context.gd`) | Кэш одного решения гоблина: враждебные цели, списки мира, стимулы по `kind`, планы атаки/логова; `goblin._decide()` — обёртка `begin()/end()` вокруг `_decide_impl()` | Внедрено (этап 7B) |
 | `GoblinCombatPlanner.*` с `ctx` | Необязательный контекст в `best_attack_plan`/`best_lair_attack_plan`/`has_lair_bounty`/`bounty_bonus_for_target`; без `ctx` — прежнее прямое обращение к миру | Внедрено (этап 7B) |
 | `map_generator` LRU-кэш путей | `get_path_world` по паре клеток, `PATH_CACHE_MAX=512`, сброс в `_build_astar()`; счётчики `path_cache_hits/misses` | Внедрено (этап 7B) |
+| LOD-полосы гоблина | `goblin._update_lod`/`_redraw_allowed` (4 полосы по расстоянию до короля, шаг перерисовки `[1,2,4,12]`, пересчёт 0.5 с) — только слой отрисовки, числа/ИИ не тронуты; LOD3 у врага отклонён по A/B (см. Decisions 7C) | Внедрено (этап 7C) |
+| `LiveRunWriter` (`scripts/live_run_writer.gd`) | gzip (`StreamPeerGZIP`) + атомарная запись `.json.gz` (`.tmp` → rename), `write_async` (Thread) для чекпоинтов, `write_sync`/`wait_idle` для финализации; `main` — `LIVE_RUN_SUFFIX=".json.gz"` и кэш метаданных на сессию | Внедрено (этап 7C) |
+| Пул float-текстов `main` | Кольцевой буфер из 96 `Label` (`FLOAT_TEXT_MAX`), `_tick_float_texts(delta)` в `_process`; без `Label.new()`/`Tween` на каждый удар | Внедрено (этап 7C) |
 
 Правило для каждого шага: сначала тест на ошибочный сценарий/инвариант, затем перенос кода, затем сверка `tests/run_tests.gd` (751+), `mixed` 60 с, `village_raid` 120 с и `punitive_expedition` 300 с на фиксированных сидах.
 

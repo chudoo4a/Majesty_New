@@ -26,6 +26,7 @@ const NullHudScript = preload("res://scripts/null_hud.gd")
 const GameInputScript = preload("res://scripts/game_input.gd")
 const MeatDropsScript = preload("res://scripts/meat_drops.gd")
 const WorldIndexScript = preload("res://scripts/world_index.gd")
+const LiveRunWriterScript = preload("res://scripts/live_run_writer.gd")
 const Mission = preload("res://scripts/mission.gd")
 const Result = preload("res://scripts/mission_result.gd")
 const Expedition = preload("res://scripts/expedition.gd")
@@ -459,6 +460,8 @@ const LIVE_RUNS_DIR := "res://tools/sim_dashboard/data/live_runs"
 const LIVE_CHECKPOINT_INTERVAL := 15.0
 const LIVE_SAMPLE_INTERVAL := 1.0
 const LIVE_MIN_SECONDS := 2.0
+# Файлы живых прогонов пишутся сжатыми (gzip, читается стандартным gzip) и в фоне.
+const LIVE_RUN_SUFFIX := ".json.gz"
 var run_source: String = "manual" # "manual" — живая игра, "sim" — headless-симуляции/тесты
 # Headless data-only режим (симуляторы, бот): пропускает HUD, текстуры, float-тексты и [GK]-логи.
 # Включается явно из tests/{sim_stats,bot_autoplay,blind_batch}.gd до add_child(main).
@@ -477,6 +480,10 @@ var _live_state_counts: Dictionary = {"goblin": {}, "enemy": {}}
 var _live_timeline: Array = []
 var _live_finalized: bool = false
 var _live_reason: String = ""
+var _live_writer = LiveRunWriterScript.new()
+# Метаданные живого прогона считаем один раз на сессию, а не на каждый чекпоинт.
+var _live_git_sha: String = ""
+var _live_godot_version: String = ""
 
 func record_world_event(event: String, meta: Dictionary = {}) -> void:
 	telemetry_log.add_world_event(event, meta, _world_time)
@@ -489,6 +496,8 @@ func _init_live_session() -> void:
 	_live_timeline.clear()
 	_live_finalized = false
 	_live_reason = ""
+	_live_git_sha = ""
+	_live_godot_version = ""
 	_live_started_at = Time.get_datetime_string_from_system(true)
 	var stamp: String = _live_started_at.replace(":", "").replace("-", "").replace("T", "_").replace(" ", "_")
 	var map_ok: bool = map != null and is_instance_valid(map)
@@ -565,14 +574,18 @@ func _build_live_payload(is_final: bool, reason: String) -> Dictionary:
 		})
 	var map_ok: bool = map != null and is_instance_valid(map)
 	var seed_val: int = int(map.map_seed) if map_ok else int(start_seed)
+	if _live_git_sha == "":
+		_live_git_sha = RunMetrics.read_git_short_sha()
+	if _live_godot_version == "":
+		_live_godot_version = RunMetrics.godot_version_string()
 	var osc_metrics: Dictionary = RunMetrics.compute_osc_metrics(decision_log)
 	var config: Dictionary = {
 		"sim_seconds": snappedf(_live_elapsed, 0.1),
 		"scenario": "live_play",
 		"seed": seed_val,
 		"engine": "godot4",
-		"godot_version": RunMetrics.godot_version_string(),
-		"git_sha": RunMetrics.read_git_short_sha(),
+		"godot_version": _live_godot_version,
+		"git_sha": _live_git_sha,
 		"telemetry_schema": RunMetrics.TELEMETRY_SCHEMA_VERSION,
 		"build": "live_gameplay",
 		"run_source": "manual",
@@ -627,23 +640,17 @@ func _write_live_run(is_final: bool, reason: String) -> bool:
 		return false
 	var dir_abs: String = _resolve_live_runs_dir()
 	var prefix: String = "" if is_final else "_partial_"
-	var path: String = "%s/%s%s.json" % [dir_abs, prefix, _live_session_id]
-	var tmp_path: String = path + ".tmp"
+	var path: String = "%s/%s%s%s" % [dir_abs, prefix, _live_session_id, LIVE_RUN_SUFFIX]
 	var payload: Dictionary = _build_live_payload(is_final, reason)
-	var f: FileAccess = FileAccess.open(tmp_path, FileAccess.WRITE)
-	if f == null:
-		push_warning("LIVE run save failed: %s (dir %s)" % [tmp_path, dir_abs])
-		return false
-	f.store_string(JSON.stringify(payload))
-	f.close()
-	if FileAccess.file_exists(path):
-		DirAccess.remove_absolute(path)
-	var rename_err: int = DirAccess.rename_absolute(tmp_path, path)
-	if rename_err != OK:
-		push_warning("LIVE run rename failed: %s -> %s (err %d)" % [tmp_path, path, rename_err])
+	# Финализация обязана дождаться записи до выхода; чекпоинт уходит в фон,
+	# чтобы JSON+gzip+диск не давали кадровый хик каждые 15 с.
+	var ok: bool = _live_writer.write_sync(payload, path) if is_final else _live_writer.write_async(payload, path)
+	if not ok:
+		if is_final:
+			push_warning("LIVE run save failed: %s (dir %s)" % [path, dir_abs])
 		return false
 	if is_final:
-		var partial_path: String = "%s/_partial_%s.json" % [dir_abs, _live_session_id]
+		var partial_path: String = "%s/_partial_%s%s" % [dir_abs, _live_session_id, LIVE_RUN_SUFFIX]
 		if FileAccess.file_exists(partial_path):
 			DirAccess.remove_absolute(partial_path)
 		print("[LIVE] saved manual run %s (%s, %.1fs, seed %d) -> %s" % [_live_session_id, reason, _live_elapsed, int(map.map_seed) if (map != null and is_instance_valid(map)) else int(start_seed), path])
@@ -652,18 +659,22 @@ func _write_live_run(is_final: bool, reason: String) -> bool:
 
 func _finalize_live_run(reason: String) -> void:
 	if run_source != "manual" or _live_finalized:
+		# Даже без финальной записи нужно дождаться уже поставленного чекпоинта.
+		_live_writer.wait_idle()
 		return
 	var keep: bool = _live_elapsed >= LIVE_MIN_SECONDS or reason in ["win", "loss"]
 	if keep:
 		if not _write_live_run(true, reason):
+			_live_writer.wait_idle()
 			return
 	else:
 		var dir_abs: String = _resolve_live_runs_dir()
-		var partial_path: String = "%s/_partial_%s.json" % [dir_abs, _live_session_id]
+		var partial_path: String = "%s/_partial_%s%s" % [dir_abs, _live_session_id, LIVE_RUN_SUFFIX]
 		if FileAccess.file_exists(partial_path):
 			DirAccess.remove_absolute(partial_path)
 	_live_finalized = true
 	_live_reason = reason
+	_live_writer.wait_idle()
 
 func _exit_tree() -> void:
 	if run_source == "manual":
@@ -2193,8 +2204,10 @@ func _process(delta: float) -> void:
 			if _live_elapsed >= LIVE_MIN_SECONDS:
 				_live_checkpoint_acc += delta
 				if _live_checkpoint_acc >= LIVE_CHECKPOINT_INTERVAL:
-					_live_checkpoint_acc = 0.0
-					_write_live_run(false, "checkpoint")
+					# Если предыдущая фоновая запись ещё идёт — не сбрасываем накопитель
+					# и повторяем попытку на следующем кадре.
+					if _write_live_run(false, "checkpoint"):
+						_live_checkpoint_acc = 0.0
 		_update_king_carriers_needed()
 		_update_world_pressure(delta)
 		_update_lairs(delta)
@@ -2213,6 +2226,7 @@ func _process(delta: float) -> void:
 	# а не каждый кадр: постоянный queue_redraw всех юнитов был главным источником лагов.
 	# HUD/инспектор обновляем 5 раз в секунду, а не каждый кадр (важно для часа+).
 	_tick_ui(delta)
+	_tick_float_texts(delta)
 
 func _tick_ui(delta: float) -> void:
 	if headless_data_only:
@@ -3709,22 +3723,69 @@ func log_event(msg: String) -> void:
 func inc_stat(name: String, v: int = 1) -> void:
 	sim_stats[name] = int(sim_stats.get(name, 0)) + v
 
+# Всплывающие тексты батчимся одной проходкой по кольцу из пула Label:
+# без Label.new()/Tween на каждый удар в бою (до 96 одновременных).
+# Перепись линейная, как и был твин: y = y0 + (y1-y0)*k, a = a0*(1-k).
+const FLOAT_TEXT_MAX := 96
+const FLOAT_TEXT_LIFETIME := 0.8
+const FLOAT_TEXT_RISE := 28.0
+var _float_labels: Array = []
+var _float_t: PackedFloat32Array = PackedFloat32Array()
+var _float_y0: PackedFloat32Array = PackedFloat32Array()
+var _float_y1: PackedFloat32Array = PackedFloat32Array()
+var _float_a0: PackedFloat32Array = PackedFloat32Array()
+var _float_head: int = 0
+
 func spawn_float_text(pos: Vector2, text: String, color: Color = Color(1,1,1)) -> void:
 	if headless_data_only:
 		return
-	var label := Label.new()
+	if _float_labels.size() != FLOAT_TEXT_MAX:
+		_float_labels.resize(FLOAT_TEXT_MAX)
+		_float_t.resize(FLOAT_TEXT_MAX)
+		_float_y0.resize(FLOAT_TEXT_MAX)
+		_float_y1.resize(FLOAT_TEXT_MAX)
+		_float_a0.resize(FLOAT_TEXT_MAX)
+		for i in range(FLOAT_TEXT_MAX):
+			_float_t[i] = -1.0
+	# Кольцевой буфер: при переполнении перезаписываем самый старый текст.
+	var idx: int = _float_head
+	_float_head = (_float_head + 1) % FLOAT_TEXT_MAX
+	var label: Label = _float_labels[idx]
+	if label == null:
+		label = Label.new()
+		label.z_index = 50
+		label.scale = Vector2(0.8, 0.8)
+		add_child(label)
+		_float_labels[idx] = label
 	label.text = text
 	label.position = pos
 	label.modulate = color
-	label.z_index = 50
-	label.scale = Vector2(0.8, 0.8)
-	add_child(label)
-	var tw := create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(label, "position:y", label.position.y - 28, 0.8)
-	tw.tween_property(label, "modulate:a", 0.0, 0.8)
-	tw.set_parallel(false)
-	tw.tween_callback(label.queue_free)
+	label.visible = true
+	_float_t[idx] = 0.0
+	_float_y0[idx] = pos.y
+	_float_y1[idx] = pos.y - FLOAT_TEXT_RISE
+	_float_a0[idx] = color.a
+
+func _tick_float_texts(delta: float) -> void:
+	if headless_data_only or _float_t.is_empty():
+		return
+	for i in range(FLOAT_TEXT_MAX):
+		var t: float = _float_t[i]
+		if t < 0.0:
+			continue
+		t += delta
+		var lb: Label = _float_labels[i]
+		if t >= FLOAT_TEXT_LIFETIME:
+			_float_t[i] = -1.0
+			if lb != null:
+				lb.visible = false
+			continue
+		_float_t[i] = t
+		if lb == null:
+			continue
+		var k: float = t / FLOAT_TEXT_LIFETIME
+		lb.position.y = lerpf(_float_y0[i], _float_y1[i], k)
+		lb.modulate.a = _float_a0[i] * (1.0 - k)
 
 
 func _set_poi_spawn_mode(mode: String) -> void:

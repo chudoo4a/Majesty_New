@@ -13,6 +13,7 @@
   Бесплатные модели не расходуют платные allowances (`gist.github.com`); взаимозаменяемые бесплатные варианты из `opencode models`: `opencode/big-pickle`, `opencode/deepseek-v4.1-flash-free`, `opencode/hy4-flash-free`, `opencode/iceman-free`, `opencode/mimo-v2.6-flash-free`, `opencode/flint-v1.1-free`, `opencode/muse-ember-1.1-free`, `opencode/nemotron-3.5-lightning-free`, `opencode/nemotron-3.5-super-vl-free` (GLM-5.3-Flash Free — если доступна в текущем списке моделей).
 - **Платный пул `opencode-go/*` беречь для задач, где нужна сила:** сложная архитектура, баланс/ИИ (только втроём по правилу ниже), трудные баги, длинные итерации кода и всё, что требует глубокого контекста. Вся лёгкая рутина — на бесплатных агентах.
 - Субагенты `explore`, `docs-ru` и `reviewer` также переведены на бесплатный слой; при недоступности модели можно переключить их на другой бесплатный вариант из списка выше.
+- **Окно MiMo (только будни):** в рабочие дни с 08:50 до 13:00 МСК вместо DeepSeek V4.1 Flash используем MiMo V2.6 Flash — бесплатный слой → `opencode/mimo-v2.6-flash-free`, платный → `opencode-go/mimo-v2.6-flash`; при запуске субагента в окне модель передаётся явно. **По выходным (суббота, воскресенье) ограничений на DeepSeek V4.1 Flash нет** — окно не действует. День и время: `TZ=Europe/Moscow date '+%A %H:%M'`. Полный текст: `~/.config/opencode/GLOBAL_RULES.md`.
 
 ## Долгие прогоны и прогресс
 
@@ -88,7 +89,7 @@ scripts/
   run_metrics.gd        schema=2, data_only, osc-метрики, git sha
   map_generator.gd      процедурная карта, AStarGrid2D, биомы, чанки/текстуры
 tests/
-  run_tests.gd          основной набор (сейчас ~1900 проверок); _test_all_scripts_load
+  run_tests.gd          основной набор (сейчас ~1950 проверок); _test_all_scripts_load
   living_world.gd, living_series.gd, campaign_maps.gd, journey.gd
   ui.gd                 интерфейс/ввод/раскладка/окна/Esc/команды
   campaign_player.gd, bot_autoplay.gd  бот кампании и сценарии
@@ -147,7 +148,7 @@ python3 tools/bestiary/validate_bestiary.py
 python3 tools/bestiary/generate_wiki.py
 ```
 
-- Ожидаемые результаты: `tests/run_tests.gd` — `[TEST] Done. passed=... failed=0` (сейчас 1916/0); `tests/ui.gd` — `[UI] failures=0`; `living_world.gd` — `[LIVING] failures=0`; `campaign_maps.gd` — `[MAPS] failures=0`. В `tests/journey.gd` есть 4 известных предсуществующих провала (`wrong revive`, `stale revive binding` ×2) — не путать с новыми регрессиями.
+- Ожидаемые результаты: `tests/run_tests.gd` — `[TEST] Done. passed=... failed=0` (сейчас 1946/0); `tests/ui.gd` — `[UI] failures=0`; `living_world.gd` — `[LIVING] failures=0`; `campaign_maps.gd` — `[MAPS] failures=0`. В `tests/journey.gd` есть 4 известных предсуществующих провала (`wrong revive`, `stale revive binding` ×2) — не путать с новыми регрессиями.
 - В WSL Windows-Godot запускается напрямую; путь к проекту передаётся как Windows-путь (`C:\...`), а не `/mnt/c/...`.
 - После изменения `project.godot`/ассетов нужен `--import` (или `tools/check`).
 
@@ -170,8 +171,8 @@ python3 tools/bestiary/generate_wiki.py
 
 ### Полезные документы
 
-- `docs/wiki/dev/Decisions.md` — принятые решения, экономика, слоты, этапы 1–7B.
-- `docs/wiki/dev/Experiments.md` — результаты A/B, P13–P15, этапов 0–7B, gate 7A (P15/long), известные отклонения.
+- `docs/wiki/dev/Decisions.md` — принятые решения, экономика, слоты, этапы 1–7C.
+- `docs/wiki/dev/Experiments.md` — результаты A/B, P13–P15, этапов 0–7C, gate 7A (P15/long), известные отклонения.
 - `docs/wiki/dev/Architecture.md` — модули и точки расширения.
 - `docs/wiki/dev/Testing.md` — наборы тестов и команды; `CampaignPlayer.md` — аргументы бота кампании; `Telemetry-and-Dashboard.md` — формат SIM_JSON/live, дашборд.
 - `docs/wiki/dev/Roadmap.md` — долгосрочный план; `docs/wiki/bestiary/Bestiary.md` — бестиарий.

@@ -2,6 +2,7 @@
 import datetime
 import json
 import math
+import gzip
 import os
 import sqlite3
 import time
@@ -227,6 +228,7 @@ def ingest_live_runs():
     files starting with '_' are in-progress checkpoints and are skipped.
     Fallback paths (e.g. Godot user://live_runs when res:// is read-only) can be
     passed via GOBLIN_LIVE_RUNS_DIR. Deduplication is by session_id.
+    Payloads may be plain .json or gzip .json.gz (Godot writes the latter from 7C).
     """
     dirs = live_dirs()
     if not any(d.exists() for d in dirs):
@@ -238,7 +240,7 @@ def ingest_live_runs():
     seen_paths = set()
     for d in dirs:
         if d.exists():
-            for path in sorted(d.glob('*.json')):
+            for path in sorted(list(d.glob('*.json')) + list(d.glob('*.json.gz'))):
                 key = str(path.resolve())
                 if key not in seen_paths:
                     seen_paths.add(key)
@@ -247,13 +249,22 @@ def ingest_live_runs():
         if path.name.startswith('_'):
             continue
         try:
-            payload = json.loads(path.read_text(encoding='utf-8'))
+            if path.suffix == '.gz':
+                with gzip.open(path, 'rt', encoding='utf-8') as fh:
+                    payload = json.load(fh)
+            else:
+                payload = json.loads(path.read_text(encoding='utf-8'))
         except Exception as e:
             print(f'[dashboard] skip live file {path.name}: {e}')
             continue
         if not isinstance(payload, dict):
             continue
-        sid = str(payload.get('session_id') or path.stem)
+        stem = path.name
+        if stem.endswith('.json.gz'):
+            stem = stem[:-len('.json.gz')]
+        elif stem.endswith('.json'):
+            stem = stem[:-len('.json')]
+        sid = str(payload.get('session_id') or stem)
         already = conn.execute('SELECT run_id FROM live_sessions WHERE session_id=?', (sid,)).fetchone()
         if already:
             continue
