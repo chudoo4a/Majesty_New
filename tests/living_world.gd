@@ -223,7 +223,9 @@ func _raid(world) -> void:
 		var anger: float = world.human_anger
 		mission.update_living_world(world,0)
 		check(v.settlement.grain == stock,"remote theft on loaded map")
-		for step in range(1800):
+		# Этап 8: на 320×240 путь стан→хутор до 2000 px (~36 с при 55 px/s) —
+		# лимит ожидания удваивается вместе с радиусом налёта.
+		for step in range(3600):
 			e._act(1.0/60.0)
 			mission.update_living_world(world,0)
 			if mission.patrols.raids.is_empty():

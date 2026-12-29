@@ -197,7 +197,7 @@ def main() -> int:
     ap.add_argument("--mode", default="balanced")
     ap.add_argument("--living", default="on")
     ap.add_argument("--delay", type=int, default=90)
-    ap.add_argument("--seconds", type=int, default=600)
+    ap.add_argument("--seconds", type=int, default=1200)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--run-timeout", type=int, default=900)
     ap.add_argument("--baseline", default=str(DEFAULT_BASELINE))

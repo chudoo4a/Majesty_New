@@ -8,8 +8,8 @@ const RunMetrics = preload("res://scripts/run_metrics.gd")
 
 signal map_generated
 
-@export var map_width: int = 160
-@export var map_height: int = 120
+@export var map_width: int = 320
+@export var map_height: int = 240
 @export var tile_size: int = 32
 @export var wall_chance: float = 0.42
 @export var smooth_steps: int = 4
@@ -28,7 +28,7 @@ var _path_cache_order: Array = []
 var path_cache_hits: int = 0
 var path_cache_misses: int = 0
 var start_cell: Vector2i = Vector2i(2, 2)
-var finish_cell: Vector2i = Vector2i(157, 117)
+var finish_cell: Vector2i = Vector2i(317, 237)
 var debug_draw: bool = false
 # --- «Тракт 2.0»: сплайн-маршрут, зоны и резервы площадок ---
 var route_cells: Array[Vector2i] = []
@@ -232,6 +232,9 @@ func generate() -> void:
 
 # Генерация атласа не требует текстур, сигналов или доступа к дереву сцены.
 func generate_data() -> void:
+	# Этап 8: на 320×240 (area>30000) чанков становится 300 (20×15) — старый
+	# кэш 128 дал бы LRU-тряску при отдалённой камере; малые карты без изменений.
+	chunk_cache_limit = 256 if map_width * map_height > 30000 else 128
 	if map_seed == 0:
 		map_seed = randi()
 	crossing = Vector2i(-1,-1)
@@ -343,6 +346,11 @@ func _build_biome_regions(rng: RandomNumberGenerator) -> void:
 	var count: int = clampi(7 + int(round(float(area) / 30000.0)), 8, 10)
 	if area > 15000:
 		count = clampi(8 + int(round(float(area) / 20000.0)), 10, 12)
+	# Этап 8 (320×240, area 76800): целевая плотность ~4800 клеток на регион → 16.
+	# Кап 12 старой ветки достигается только на больших картах; все размеры
+	# ≤160×120 идут по прежним веткам и генерируются без изменений.
+	if area > 30000:
+		count = clampi(int(round(float(area) / 4800.0)), 14, 18)
 	regions.clear()
 	region_grid.clear()
 	region_edges.clear()
@@ -351,7 +359,7 @@ func _build_biome_regions(rng: RandomNumberGenerator) -> void:
 	var min_dist: float = sqrt(float(area) / float(maxi(1, count))) * 0.62
 	var seeds: Array[Vector2i] = []
 	var attempts: int = 0
-	while seeds.size() < count and attempts < count * 120:
+	while seeds.size() < count and attempts < count * 160:
 		attempts += 1
 		var c := Vector2i(rng.randi_range(min_margin, map_width - min_margin - 1), rng.randi_range(min_margin, map_height - min_margin - 1))
 		var ok: bool = true
@@ -677,8 +685,11 @@ func _generate_river(rng: RandomNumberGenerator) -> void:
 		return
 	var wa: Vector2 = grid_to_world(edge_a_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
 	var wb: Vector2 = grid_to_world(edge_b_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
-	var mid1: Vector2 = wa.lerp(river_center, 0.5) + tangent * rng.randf_range(-110.0, 110.0)
-	var mid2: Vector2 = river_center.lerp(wb, 0.5) + tangent * rng.randf_range(-110.0, 110.0)
+	# Изгиб русла пропорционален ширине карты (этап 8): на 160×120 и меньше —
+	# прежние ±110 px, на 320×240 — ±220 px, чтобы длинный луч не был прямым.
+	var bend: float = 110.0 if map_width <= 160 else 110.0 * float(map_width) / 160.0
+	var mid1: Vector2 = wa.lerp(river_center, 0.5) + tangent * rng.randf_range(-bend, bend)
+	var mid2: Vector2 = river_center.lerp(wb, 0.5) + tangent * rng.randf_range(-bend, bend)
 	var mid1_c: Vector2i = _clamp_map_cell(world_to_grid(mid1), 4)
 	var mid2_c: Vector2i = _clamp_map_cell(world_to_grid(mid2), 4)
 	var pts: Array[Vector2] = [Vector2(edge_a_cell), Vector2(mid1_c), Vector2(world_to_grid(river_center)), Vector2(mid2_c), Vector2(edge_b_cell)]

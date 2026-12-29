@@ -5,7 +5,9 @@ static func _integer(value: Variant, low: int, high: int) -> bool:
 	return value is int and value >= low and value <= high
 
 static func _valid_village(v: Variant, key: Variant) -> bool:
-	if not v is Dictionary or not _integer(key,1,5) or not _integer(v.get("id"),key,key):
+	# Этап 8: границы ослаблены обратно-совместимо под320×240 (6–7 деревень,
+	# 16–18 логов); старые сейвы 160×120 проходят валидацию по-прежнему.
+	if not v is Dictionary or not _integer(key,1,7) or not _integer(v.get("id"),key,key):
 		return false
 	if not v.get("pos") is Vector2 or not v.pos.is_finite() or not v.get("name") is String:
 		return false
@@ -37,7 +39,7 @@ static func valid(state: Variant, nodes: Array) -> bool:
 		var r: Variant = state.regions.get(id)
 		if not r is Dictionary or not r.get("villages") is Dictionary or not r.get("lairs") is Dictionary:
 			return false
-		if not r.get("news") is Array or r.news.size() > 6 or r.lairs.size() > 14:
+		if not r.get("news") is Array or r.news.size() > 6 or r.lairs.size() > 24:
 			return false
 		for item in r.news:
 			if not item is String:
@@ -51,7 +53,7 @@ static func valid(state: Variant, nodes: Array) -> bool:
 			if not pos is Vector2 or not pos.is_finite() or not camp is Dictionary or not camp.get("alive") is bool:
 				return false
 			var number: Variant = camp.get("id",ids.size()+1)
-			if not _integer(number,1,14) or ids.has(number):
+			if not _integer(number,1,24) or ids.has(number):
 				return false
 			ids[number] = true
 			if not _integer(camp.get("training",0),0,3):
@@ -70,7 +72,7 @@ static func valid(state: Variant, nodes: Array) -> bool:
 		if t.b not in nodes[t.a].next and t.a not in nodes[t.b].next:
 			return false
 		var road := Vector2i(mini(t.a,t.b),maxi(t.a,t.b))
-		if used.has(road) or not _integer(t.get("from"),1,5) or not _integer(t.get("to"),1,5):
+		if used.has(road) or not _integer(t.get("from"),1,7) or not _integer(t.get("to"),1,7):
 			return false
 		used[road] = true
 		for endpoint in [Vector2i(t.a,t.from),Vector2i(t.b,t.to)]:

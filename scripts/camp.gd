@@ -151,8 +151,17 @@ func _place_piles() -> void:
 		piles.append({"pos": p, "level": 0})
 
 
+## Этап 8: радиусы стоянки масштабируются только на больших картах
+## (sc≥3.5 → ×1.3); на ≤160×120 (sc=2.5) — прежние значения без изменений.
+static func radius_cfg(w: Node, key: String) -> float:
+	var v: float = float(CONFIG[key])
+	if w != null and w.has_method("_world_scale") and float(w._world_scale()) >= 3.5:
+		v *= 1.3
+	return v
+
+
 func is_near_tent(pos: Vector2) -> bool:
-	var r: float = float(CONFIG["tent_radius"])
+	var r: float = radius_cfg(world, "tent_radius")
 	for t: Vector2 in tents:
 		if pos.distance_to(t) <= r:
 			return true
@@ -344,12 +353,12 @@ func _draw() -> void:
 		return
 	var dbg: bool = bool(world.debug_draw) if world != null and ("debug_draw" in world) else false
 	if dbg:
-		draw_arc(Vector2.ZERO, float(CONFIG["break_dist"]), 0, TAU, 48, Color(0.4, 0.9, 0.9, 0.14), 1.0)
+		draw_arc(Vector2.ZERO, radius_cfg(world, "break_dist"), 0, TAU, 48, Color(0.4, 0.9, 0.9, 0.14), 1.0)
 		draw_arc(Vector2.ZERO, 205.0, 0, TAU, 48, Color(0.8, 0.6, 0.3, 0.10), 1.0)
 	var f := ThemeDB.fallback_font
 	for t: Vector2 in tents:
 		var local_t: Vector2 = to_local(t)
-		draw_circle(local_t, float(CONFIG["tent_radius"]), Color(0.25, 0.65, 0.75, 0.06))
+		draw_circle(local_t, radius_cfg(world, "tent_radius"), Color(0.25, 0.65, 0.75, 0.06))
 		if TENT_TEX != null:
 			draw_texture_rect(TENT_TEX, Rect2(local_t.x - 24, local_t.y - 34, 48, 48), false)
 		else:

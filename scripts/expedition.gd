@@ -146,18 +146,39 @@ func _place_keys() -> void:
 		elif "map" in world and world.map != null and "map_width" in world.map:
 			map_scale = maxf(float(world.map.map_width) / 64.0, float(world.map.map_height) / 48.0)
 	var off_scale: float = pow(clampf(1.75 / maxf(1.0, map_scale), 0.75, 1.0), 0.5)
+	# Этап 8 (sc≥4): off_scale зажат клампом 0.75 и на ×2 длинном тракте ключи
+	# оказываются почти на маршруте — смещение привязывается к длине маршрута.
+	var key_off: float = -1.0
+	if map_scale >= 4.0:
+		key_off = clampf(_route_length() * 0.035, 280.0, 700.0)
 	for i in range(required_keys):
 		var t: float = ts[i] if i < ts.size() else 0.5
 		var side: float = -1.0 if (i % 2) == 0 else 1.0
-		var pos: Vector2 = _pick_off_route(t, side, (300.0 + float(i) * 30.0) * off_scale)
+		var dist: float = (key_off + float(i) * 30.0) if key_off >= 0.0 else (300.0 + float(i) * 30.0) * off_scale
+		var pos: Vector2 = _pick_off_route(t, side, dist)
 		key_points.append({"pos": pos, "taken": false})
 
 func _place_cages() -> void:
 	var ts: Array[float] = [0.2, 0.48, 0.8]
 	var sides: Array[float] = [1.0, -1.0, 1.0]
+	# Этап 8 (sc≥4): клетки — та же привязка к длине маршрута, что и ключи.
+	var cage_off: float = -1.0
+	if world != null and world.has_method("_world_scale") and float(world._world_scale()) >= 4.0:
+		cage_off = clampf(_route_length() * 0.035, 280.0, 700.0)
 	for i in range(3):
-		var pos: Vector2 = _pick_off_route(ts[i], sides[i], 330.0 + float(i % 2) * 40.0)
+		var d: float = (cage_off + float(i % 2) * 40.0) if cage_off >= 0.0 else (330.0 + float(i % 2) * 40.0)
+		var pos: Vector2 = _pick_off_route(ts[i], sides[i], d)
 		cages.append({"pos": pos, "taken": false, "channel": 0.0, "by": null})
+
+## Длина фактического маршрута тракта в px (0.0, если карта недоступна).
+func _route_length() -> float:
+	if world == null or not ("map" in world) or world.map == null or not world.map.has_method("get_route_world"):
+		return 0.0
+	var pts: PackedVector2Array = world.map.get_route_world()
+	var total: float = 0.0
+	for i in range(1, pts.size()):
+		total += pts[i - 1].distance_to(pts[i])
+	return total
 
 func _squad_avg_level() -> float:
 	var gs: Array = _alive_goblins()

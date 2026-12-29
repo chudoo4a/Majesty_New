@@ -89,7 +89,7 @@ scripts/
   run_metrics.gd        schema=2, data_only, osc-метрики, git sha
   map_generator.gd      процедурная карта, AStarGrid2D, биомы, чанки/текстуры
 tests/
-  run_tests.gd          основной набор (сейчас ~1960 проверок); _test_all_scripts_load
+  run_tests.gd          основной набор (сейчас ~1980 проверок); _test_all_scripts_load
   living_world.gd, living_series.gd, campaign_maps.gd, journey.gd
   ui.gd                 интерфейс/ввод/раскладка/окна/Esc/команды
   campaign_player.gd, bot_autoplay.gd  бот кампании и сценарии
@@ -143,7 +143,7 @@ python3 tools/bot/run_bot_suite.py --seeds 101-110 --modes balanced,stealth,aggr
   --sim-seconds 1800 --objective long --policy-tree 0 --workers 8 --no-upload \
   --out-dir /tmp/opencode/long --summary-out /tmp/opencode/long_summary.json
 
-# Быстрая CI-регрессия (12 сидов 101-112 × 600 с против baseline-снимка в репо)
+# Быстрая CI-регрессия (12 сидов 101-112 × 1200 с против baseline-снимка в репо)
 python3 tools/regression/run_regression.py
 python3 tools/regression/run_regression.py --update-baseline   # только при намеренных изменениях
 
@@ -152,7 +152,7 @@ python3 tools/bestiary/validate_bestiary.py
 python3 tools/bestiary/generate_wiki.py
 ```
 
-- Ожидаемые результаты: `tests/run_tests.gd` — `[TEST] Done. passed=... failed=0` (сейчас 1961/0); `tests/ui.gd` — `[UI] failures=0`; `living_world.gd` — `[LIVING] failures=0`; `campaign_maps.gd` — `[MAPS] failures=0`. В `tests/journey.gd` есть 4 известных предсуществующих провала (`wrong revive`, `stale revive binding` ×2) — не путать с новыми регрессиями.
+- Ожидаемые результаты: `tests/run_tests.gd` — `[TEST] Done. passed=... failed=0` (сейчас 1979/0); `tests/ui.gd` — `[UI] failures=0`; `living_world.gd` — `[LIVING] failures=0`; `campaign_maps.gd` — `[MAPS] failures=0`. В `tests/journey.gd` есть 4 известных предсуществующих провала (`wrong revive`, `stale revive binding` ×2) — не путать с новыми регрессиями.
 - В WSL Windows-Godot запускается напрямую; путь к проекту передаётся как Windows-путь (`C:\...`), а не `/mnt/c/...`.
 - После изменения `project.godot`/ассетов нужен `--import` (или `tools/check`).
 
@@ -164,7 +164,7 @@ python3 tools/bestiary/generate_wiki.py
 - Инварианты отряда/мира: 9 стартовых пеонов, максимум 20 гоблинов (с учётом очереди оживления), 2 лидера, Z-воскрешение, AStar-связность пути, глобальный кап врагов 160.
 - Зелья теряются при смерти, снаряжение сохраняется в снимке/возрождении/кампании; слоты предметов `right/left/armor`, слоты зелий (2 слота +1 с `trade_charter`, один вид на слот, стак до 10). Снимок лидеров валидируется в `Journey._valid_leader` через `Inventory.valid_slots`.
 - Ранняя игра (уровни ≤5, P<6) не должна ломаться; ранние слоты/патенты гейтятся по давлению P. Без таймеров/лимитов прохождения; партии минимум 30 минут (цель 1–2 часа).
-- Карта сейчас 160×120 (5–7 деревень, до 13–14 логов, кап врагов 160); цель масштабирования — 320×240 (×4 площади, 16 регионов, 16–18 логов, 6–7 деревень, 2–3 босса-POI); 192×144 и монолит 640×480 отклонены (640×480 — только секторами/стримингом).
+- Карта **320×240** (этап 8, ×4 площади к прежним 160×120; 16 регионов, 6–7 деревень, 16–18 логов, 2–3 босса-POI T7+), кап врагов 160; 192×144 и монолит 640×480 отклонены (640×480 — только секторами/стримингом). Тестовые фикстуры используют малые размеры (14×12, 112×84 и т.п.) и не зависят от игрового дефолта.
 - Новые модули не используют `class_name` — только `preload`, чтобы не ломать кэш глобальных классов; публичные поля/методы `main`/`goblin` сохранять совместимыми.
 - Избегать per-frame аллокаций (`filter`, новые массивы/словари) в горячих путях: использовать `WorldIndex`, индексы стимулов/сетку врагов, `Navigation.step_along_path_into` с переиспользуемым `_nav_step`; `queue_redraw`/`_log` — только под data-only guard-ами (`_request_redraw`, `_logs_enabled`).
 - Телеметрия/логи: журналы решений/событий ограничены (`decision_log` 2000, `world_event_log` 1000), но накопительные агрегаты (набеги, счётчики) не должны зависеть от обрезки; live-run пишется атомарно `.tmp` → rename.

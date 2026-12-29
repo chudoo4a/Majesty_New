@@ -376,6 +376,7 @@ func _init() -> void:
 	_test_stage7c_optimizations()
 	_test_stage7b_optimizations()
 	_test_stage10_11_extraction()
+	_test_stage8_map_320x240()
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
@@ -1000,9 +1001,9 @@ func _test_surface_tile_blending() -> void:
 func _test_map_and_blind_tools() -> void:
 	var M = load("res://scripts/map_generator.gd")
 	var m = M.new()
-	_assert(m.map_width == 160, "default map width 160")
-	_assert(m.map_height == 120, "default map height 120")
-	_assert(m.finish_cell == Vector2i(157, 117), "default finish cell matches map size")
+	_assert(m.map_width == 320, "default map width 320")
+	_assert(m.map_height == 240, "default map height 240")
+	_assert(m.finish_cell == Vector2i(317, 237), "default finish cell matches map size")
 	m.free()
 	var blind = load("res://tests/blind_playthrough.gd")
 	_assert(blind != null, "blind playthrough script loads")
@@ -6775,3 +6776,44 @@ func _test_stage10_11_extraction() -> void:
 	sk.free()
 	stub.free()
 	print("[TEST] stage10_11 done")
+
+func _test_stage8_map_320x240() -> void:
+	# Этап 8: дефолт 320×240 (×4 площади) — регионы 16, деревни 6–7, логова
+	# 16–18, боссы-POI 2–3, связность маршрута и детерминизм по сиду.
+	var M = load("res://scripts/map_generator.gd")
+	var m = M.new()
+	m.map_seed = 555
+	m.generate()
+	_assert(m.map_width == 320 and m.map_height == 240, "stage8: default map is 320x240")
+	_assert(m.regions.size() >= 14 and m.regions.size() <= 18,
+		"stage8: regions 14-18 on 76800 cells (got %d)" % m.regions.size())
+	_assert(m.route_regions.size() >= 4, "stage8: route crosses several regions")
+	_assert(not m.get_path_world(m.grid_to_world(m.start_cell) + Vector2(16, 16),
+		m.grid_to_world(m.finish_cell) + Vector2(16, 16)).is_empty(), "stage8: AStar path exists")
+	_assert(m.finish_cell.x - m.start_cell.x >= m.map_width / 2, "stage8: finish far from start")
+	# Детерминизм: тот же сид на том же размере даёт ту же генерацию.
+	var m2 = M.new()
+	m2.map_seed = 555
+	m2.generate()
+	_assert(m2.start_cell == m.start_cell and m2.finish_cell == m.finish_cell
+		and m2.regions.size() == m.regions.size() and m2.route_cells.size() == m.route_cells.size(),
+		"stage8: same seed regenerates identically")
+	m2.free()
+	# Размещение контента на большой карте.
+	var WG = load("res://scripts/world/world_generator.gd")
+	var plan = WG.new(m)
+	plan.generate()
+	_assert(plan.villages.size() >= 6 and plan.villages.size() <= 7,
+		"stage8: villages 6-7 (got %d, skipped %d)" % [plan.villages.size(), plan.skipped.size()])
+	_assert(plan.lairs.size() >= 16 and plan.lairs.size() <= 18,
+		"stage8: lairs 16-18 (got %d)" % plan.lairs.size())
+	_assert(plan.bosses.size() >= 2 and plan.bosses.size() <= 3,
+		"stage8: bosses 2-3 (got %d)" % plan.bosses.size())
+	for b: Dictionary in plan.bosses:
+		var btype: int = int(b["type"])
+		_assert(btype == 18 or btype == 22 or btype == 23, "stage8: boss type is T7+ POI (got %d)" % btype)
+		var cell: Vector2i = m.world_to_grid(b["pos"])
+		_assert(m.get_route_distance_cell(cell) >= 8, "stage8: boss stands off the route")
+		_assert(m.is_walkable(cell), "stage8: boss spot walkable")
+	m.free()
+	print("[TEST] stage8 done")

@@ -45,8 +45,8 @@ var last_lose_reason: String = ""
 var _king_defense_incident_cd: float = 0.0
 signal mission_finished(result: Result)
 
-@export var map_width: int = 160
-@export var map_height: int = 120
+@export var map_width: int = 320
+@export var map_height: int = 240
 @export var tile_size: int = 32
 @export var start_seed: int = 0 # 0 = случайный сид; ненулевой — детерминированная карта (для слепых прогонов)
 
@@ -1003,6 +1003,16 @@ func _spawn_sites() -> void:
 		_lair_id_seq = site.id + 1
 		if camp == null or camp.alive:
 			_place_poi(site.kind, site.pos, site.id, camp)
+	# Этап 8: боссы-POI (2–3 на большой карте, только sc≥4 — на ≤160×120
+	# plan.bosses пуст). Роль guard: пост у точки, без брожения и пассивного XP;
+	# статы — из каталога (boss=true), без правок баланса.
+	for b: Dictionary in plan.bosses:
+		var bpos: Vector2 = b["pos"]
+		var be = _spawn_enemy_home(int(b["type"]) as Enemy.EnemyType, bpos, bpos, [], true, null, "guard")
+		inc_stat("boss_poi_spawned")
+		record_world_event("boss_poi_spawned", {
+			"type": int(b["type"]), "x": bpos.x, "y": bpos.y,
+			"enemy": str(be.name) if be != null and is_instance_valid(be) else ""})
 
 func _clear_poi_markers() -> void:
 	for c in get_children():
@@ -2287,7 +2297,7 @@ func _spawn_biome_resources() -> void:
 	if map == null: return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = map.map_seed + 9090
-	var res_n: int = mini(6, int(round(2.0 * _world_scale())))
+	var res_n: int = mini(12, int(round(2.0 * _world_scale())))
 	# Грибы в тёмном лесу (еда)
 	for _i in range(res_n):
 		var p := map.get_random_walkable_in_biome(rng, "dark_forest")
@@ -2342,7 +2352,7 @@ func _spawn_biome_inhabitants() -> void:
 	if map == null: return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = map.map_seed + 7777
-	var inh_n: int = mini(6, int(round(2.0 * _world_scale())))
+	var inh_n: int = mini(12, int(round(2.0 * _world_scale())))
 	# wild boars in meadow
 	for _i in range(inh_n):
 		var p := map.get_random_walkable_in_biome(rng, "meadow")
@@ -3584,7 +3594,7 @@ func _spawn_stones() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = map.map_seed + 555
 	var sc := _world_scale()
-	var count: int = mini(140, int(round(34.0 * sc)))
+	var count: int = mini(200, int(round(34.0 * sc)))
 	var placed: int = 0
 	var start_pos: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size/2.0, tile_size/2.0)
 	# Небольшое каменистое кольцо вокруг старта, чтобы пеоны сразу видели доступные камни в 180–520 px.
@@ -3893,7 +3903,8 @@ func promote_lair_sally(lair: Node, min_count: int = 0, mode: String = "promote"
 			break
 		e.role = "sally"
 		e._roam_timer = float(lair.sally_duration)
-		e.roam_radius = float(lair.roam_radius) * minf(_world_scale(), 1.25)
+		# Этап 8: на 320×240 (sc≥4) фланг вылазок шире (1.6); на ≤160×120 — прежний пин 1.25.
+		e.roam_radius = float(lair.roam_radius) * minf(_world_scale(), 1.6 if _world_scale() >= 4.0 else 1.25)
 		e.retreat_hp_ratio = float(lair.retreat_hp_ratio)
 		inc_stat("lair_sally")
 		record_world_event("lair_sally", {"lair_id": lair.lair_id, "type": str(e.enemy_type), "enemy": e.name, "bound": lair.get_bound_count(), "cap": lair.effective_bound_cap(), "mode": mode, "leader": e == leader, "paired": want > 1})
@@ -4072,7 +4083,7 @@ func _update_camp(delta: float) -> void:
 		_camp_distance_ref = 0.0
 	if camp != null and is_instance_valid(camp):
 		# Король двинулся достаточно далеко — стоянка разбирается.
-		if moved > float(Camp.CONFIG["break_dist"]) or king.has_target:
+		if moved > Camp.radius_cfg(self, "break_dist") or king.has_target:
 			_break_camp("king_moved")
 		else:
 			camp.tick(delta)

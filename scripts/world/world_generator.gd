@@ -11,6 +11,9 @@ var tile_size: int
 var title: String
 var villages: Array[Dictionary] = []
 var lairs: Array[State.LairData] = []
+# Этап 8: боссы-POI (T7+, уникальные) на большой карте — {type, pos}; тактический
+# спавн идёт из main._spawn_sites, в living-world не входят.
+var bosses: Array[Dictionary] = []
 var skipped: Array[Dictionary] = []
 
 func _init(terrain: Terrain, region_title := "") -> void:
@@ -61,6 +64,10 @@ func generate() -> void:
 		{"type": "brute_den", "biomes": ["rocky_ridge"]},
 	]
 	var count: int = mini(11, 5 + int(round((_world_scale() - 1.0) * 5.0)))
+	# Этап 8 (320×240, sc≥4): инвариант 16–18 логов (кап 11 старой формулы на
+	# малых картах не достигается — поведение ≤160×120 не меняется).
+	if _world_scale() >= 4.0:
+		count = clampi(int(round(float(map.map_width * map.map_height) / 4500.0)), 16, 18)
 	for i in range(count):
 		var t: float = 0.20 + 0.68 * (float(i) / float(maxi(1, count - 1)))
 		var def: Dictionary = lair_defs[i % lair_defs.size()]
@@ -71,6 +78,23 @@ func generate() -> void:
 			var camp := State.LairData.new(lairs.size()+1, _snap_world_pos(p), def.type)
 			lairs.append(camp)
 			map.reserve_site("lair:" + camp.kind, map.world_to_grid(camp.pos), 4)
+	# Этап 8: 2–3 босса-POI (T7+) у тракта, дальше логов (400–700×sc px).
+	# Уникальные POI: не в волнах и не в логовах (инвариант). Расстановка идёт
+	# последней и на ≤160×120 (sc<4) не выполняется — старые карты не меняются.
+	# Типы по возрастанию силы к порталу; enum EnemyType: 18=FALLEN_DRUID,
+	# 22=CROWNED_SPIDER, 23=BOG_KRAKEN (статы каталога, без правок).
+	if _world_scale() >= 4.0:
+		var boss_spots: Array = [
+			{"t": 0.32, "type": 18},
+			{"t": 0.62, "type": 22},
+			{"t": 0.88, "type": 23},
+		]
+		for spot: Dictionary in boss_spots:
+			var bp: Vector2 = _find_poi_spot(float(spot["t"]), 500 + bosses.size(), [], 400.0, 700.0)
+			if bp == Vector2.ZERO:
+				continue
+			bosses.append({"type": int(spot["type"]), "pos": bp})
+			map.reserve_site("boss_poi", map.world_to_grid(bp), 5)
 
 func footprint_clear(pos: Vector2) -> bool:
 	# Текстура логова — 88×88 (Rect2(-44,-56,88,88)): центр и соседние клетки
@@ -84,7 +108,7 @@ func footprint_clear(pos: Vector2) -> bool:
 				return false
 	return true
 
-func _find_poi_spot(t: float, index: int = 0, preferred_biomes: Array = []) -> Vector2:
+func _find_poi_spot(t: float, index: int = 0, preferred_biomes: Array = [], off_min: float = 280.0, off_max: float = 520.0) -> Vector2:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = map.map_seed + int(t * 1000) + index * 131
 	var sc := _world_scale()
@@ -106,7 +130,7 @@ func _find_poi_spot(t: float, index: int = 0, preferred_biomes: Array = []) -> V
 			if attempt > 0 and attempt % 45 == 0:
 				side = -side
 			# Вбок от тракта: логова стоят на флангах в своих биомах, а не на линии движения короля.
-			off = perp * side * rng.randf_range(280.0 * sc, 520.0 * sc) + route_dir * rng.randf_range(-140.0 * sc, 140.0 * sc)
+			off = perp * side * rng.randf_range(off_min * sc, off_max * sc) + route_dir * rng.randf_range(-140.0 * sc, 140.0 * sc)
 		else:
 			off = Vector2(rng.randf_range(-360.0 * sc, 360.0 * sc), rng.randf_range(-360.0 * sc, 360.0 * sc))
 		# Ближайшая к стене свободная клетка граничит с непроходимой
@@ -133,6 +157,11 @@ func _find_poi_spot(t: float, index: int = 0, preferred_biomes: Array = []) -> V
 		if not too_close:
 			for vv: Variant in villages:
 				if pos.distance_to(vv.pos) < 200.0 * sc:
+					too_close = true
+					break
+		if not too_close:
+			for b: Dictionary in bosses:
+				if pos.distance_to(b["pos"]) < min_sep:
 					too_close = true
 					break
 		if too_close:
@@ -206,6 +235,20 @@ func _spawn_villages() -> void:
 	# P0: на большой карте (160×120+) добавляем пятую деревню в топь.
 	if _world_scale() >= 2.0:
 		defs.append({"type": "bog", "rich": false, "peasants": 3, "t": 0.70})
+	# Этап 8 (320×240, sc≥4): 7 деревень с растянутыми t-окнами вдоль дважды
+	# более длинного маршрута и кряжем посреди; на ≤160×120 остаются прежние 5.
+	# Разнос по бокам (side_base по индексу) и min_sep 260*sc держат пары с
+	# близкими t на противоположных сторонах тракта.
+	if _world_scale() >= 4.0:
+		defs = [
+			{"type": "meadow", "rich": false, "peasants": 4, "t": 0.14},
+			{"type": "meadow", "rich": false, "peasants": 4, "t": 0.36},
+			{"type": "old_road", "rich": true, "peasants": 5, "t": 0.52},
+			{"type": "rocky_ridge", "rich": false, "peasants": 3, "t": 0.64},
+			{"type": "bog", "rich": false, "peasants": 3, "t": 0.75},
+			{"type": "dark_forest", "rich": false, "peasants": 3, "t": 0.82},
+			{"type": "meadow", "rich": false, "peasants": 4, "t": 0.90},
+		]
 	for i in range(defs.size()):
 		var d: Dictionary = defs[i]
 		var placed: bool = _try_place_village(i, str(d["type"]), bool(d["rich"]), int(d["peasants"]), float(d["t"]))
@@ -247,7 +290,11 @@ func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_
 	for attempt in range(420):
 		var t_window: float = 0.07 if attempt < 170 else (0.16 if attempt < 300 else 0.28)
 		var t: float = clampf(t_base + rng.randf_range(-t_window, t_window), 0.05, 0.95)
-		var lat: float = rng.randf_range(9.0, 14.0 if attempt < 300 else 20.0) * float(tile_size)
+		# Этап 8: боковой отраст от тракта масштабируется вместе с min_sep (sc/2.5),
+		# иначе на 320×240 соседние деревни (разнос по бокам прежний) не проходят
+		# separation 260*sc. На ≤160×120 множитель ровно 1.0 — без изменений.
+		var lat_scale: float = maxf(1.0, sc / 2.5)
+		var lat: float = rng.randf_range(9.0, 14.0 if attempt < 300 else 20.0) * float(tile_size) * lat_scale
 		var side: float = side_base if attempt < 210 else (-side_base)
 		var along: float = rng.randf_range(-2.5, 2.5) * float(tile_size)
 		var sample: Array = _route_sample(t, route_pts, lengths)

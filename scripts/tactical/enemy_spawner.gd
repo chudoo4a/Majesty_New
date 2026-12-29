@@ -80,7 +80,10 @@ static func from_lair(world, lair: Node, type: int, role: String, is_sally: bool
 		]
 	var e: Enemy = at_home(world, type as Enemy.EnemyType, pos, lair.global_position, patrol, role == "defender" or type == Enemy.EnemyType.ARCHER, lair, role)
 	var map_scale: float = maxf(1.0, float(world.map.map_width) / 64.0) if world.map != null and ("map_width" in world.map) else 1.0
-	e.roam_radius = float(lair.roam_radius) * minf(map_scale, 1.25)
+	# Этап 8: на 320×240 (sc≥4) фланг вылазок шире (1.6 вместо пина 1.25);
+	# на ≤160×120 прежнее значение без изменений.
+	var roam_cap: float = 1.6 if map_scale >= 4.0 else 1.25
+	e.roam_radius = float(lair.roam_radius) * minf(map_scale, roam_cap)
 	e.sally_duration = float(lair.sally_duration)
 	e.retreat_hp_ratio = 0.0 if role == "defender" else float(lair.retreat_hp_ratio)
 	# Сначала общая прогрессия (exp-порог), затем кап уровня логова — иначе он затирается.
