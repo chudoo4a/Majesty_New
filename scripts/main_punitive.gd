@@ -152,6 +152,9 @@ static func begin_punitive_alert(host) -> void:
 	var target_pos: Vector2 = host._last_looted_village_pos
 	if target_pos == Vector2.ZERO and host.king != null and is_instance_valid(host.king):
 		target_pos = host.king.global_position
+	# Вход выбираем с учётом и разорённой деревни, и текущей позиции короля.
+	if target_pos != Vector2.ZERO and host.king != null and is_instance_valid(host.king):
+		target_pos = target_pos.lerp(host.king.global_position, 0.35)
 	var entry: Dictionary = pick_punitive_entry(host, target_pos)
 	if entry.is_empty():
 		host._punitive_cooldown = 5.0

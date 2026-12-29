@@ -46,7 +46,16 @@ static func secondary_aptitude_kind(aptitude: Dictionary, kinds: Array, profile_
 	return best_kind
 
 static func dominance_score(aptitude: Dictionary, kinds: Array, kind: String) -> float:
-	return clampf((aptitude_ratio(aptitude, kinds, kind) - 0.20) / 0.60, 0.0, 1.0)
+	# Support не должен размывать боевые/рабочие склонности: для warrior/archer/
+	# carrier/gatherer считаем долю от суммы без support (у барабанщика своя кривая).
+	var total: float = 0.0
+	for k: Variant in kinds:
+		if str(k) == "support":
+			continue
+		total += float(aptitude.get(k, 0.0))
+	if total <= 0.0:
+		return 0.0
+	return clampf((float(aptitude.get(kind, 0.0)) / total - 0.20) / 0.60, 0.0, 1.0)
 
 static func class_potential(aptitude: Dictionary, kinds: Array, str_growth: int, agi_growth: int) -> Dictionary:
 	var diff: int = str_growth - agi_growth

@@ -166,6 +166,47 @@ func _draw() -> void:
 			var kp_gold := Color(1.0, 0.84, 0.28)
 			draw_colored_polygon(PackedVector2Array([kp_m + Vector2(0, -5.6), kp_m + Vector2(5.6, 0), kp_m + Vector2(0, 5.6), kp_m + Vector2(-5.6, 0)]), kp_dark)
 			draw_colored_polygon(PackedVector2Array([kp_m + Vector2(0, -4.0), kp_m + Vector2(4.0, 0), kp_m + Vector2(0, 4.0), kp_m + Vector2(-4.0, 0)]), kp_gold)
+	# Карательный отряд и его маркер подхода — красные/оранжевые значки.
+	if ("_punitive_squad" in main) and main._punitive_squad != null and is_instance_valid(main._punitive_squad):
+		var pp_sq: Vector2 = _to_mini(main._punitive_squad.global_position, m)
+		draw_circle(pp_sq, 6.0, Color(0.15, 0.03, 0.03, 0.95))
+		draw_arc(pp_sq, 5.5, 0.0, TAU, 16, Color(1.0, 0.35, 0.28), 2.0)
+		draw_line(pp_sq + Vector2(-3.0, -3.0), pp_sq + Vector2(3.0, 3.0), Color(1.0, 0.9, 0.85), 1.5)
+		draw_line(pp_sq + Vector2(3.0, -3.0), pp_sq + Vector2(-3.0, 3.0), Color(1.0, 0.9, 0.85), 1.5)
+	if ("_punitive_marker" in main) and main._punitive_marker != null and is_instance_valid(main._punitive_marker):
+		var pp_warn: Vector2 = _to_mini(main._punitive_marker.global_position, m)
+		draw_colored_polygon(PackedVector2Array([pp_warn + Vector2(0, -7), pp_warn + Vector2(7, 0), pp_warn + Vector2(0, 7), pp_warn + Vector2(-7, 0)]), Color(0.16, 0.08, 0.02, 0.9))
+		draw_colored_polygon(PackedVector2Array([pp_warn + Vector2(0, -4.5), pp_warn + Vector2(4.5, 0), pp_warn + Vector2(0, 4.5), pp_warn + Vector2(-4.5, 0)]), Color(1.0, 0.55, 0.15))
+	# Боссы-POI — крупные фиолетовые ромбы (видны, пока живы).
+	for be: Variant in main.get_enemies():
+		if not is_instance_valid(be) or not ("is_boss" in be) or not bool(be.is_boss):
+			continue
+		if ("alive" in be) and not bool(be.alive):
+			continue
+		if not (be is Node2D):
+			continue
+		var bp: Vector2 = _to_mini((be as Node2D).global_position, m)
+		var boss_col := Color(0.82, 0.37, 0.98)
+		draw_circle(bp, 6.5, Color(0.10, 0.04, 0.13, 0.95))
+		draw_arc(bp, 6.0, 0.0, TAU, 18, boss_col, 1.8)
+		draw_colored_polygon(PackedVector2Array([bp + Vector2(0, -6.5), bp + Vector2(5.0, 0), bp + Vector2(0, 6.5), bp + Vector2(-5.0, 0)]), boss_col)
+		draw_circle(bp, 1.8, Color(0.12, 0.04, 0.16))
+	# Мини-POI — голубые ромбы; караваны — жёлтые точки.
+	if ("mini_pois" in main):
+		for mp: Variant in main.mini_pois:
+			if not is_instance_valid(mp) or not (mp is Node2D):
+				continue
+			if ("used" in mp) and bool(mp.used):
+				continue
+			var mpp: Vector2 = _to_mini((mp as Node2D).global_position, m)
+			draw_colored_polygon(PackedVector2Array([mpp + Vector2(0, -4.5), mpp + Vector2(4.5, 0), mpp + Vector2(0, 4.5), mpp + Vector2(-4.5, 0)]), Color(0.45, 0.88, 0.96, 0.95))
+	if ("caravans" in main):
+		for cv: Variant in main.caravans:
+			if not is_instance_valid(cv) or not (cv is Node2D):
+				continue
+			var cvp: Vector2 = _to_mini((cv as Node2D).global_position, m)
+			draw_circle(cvp, 3.2, Color(0.16, 0.10, 0.03, 0.95))
+			draw_circle(cvp, 2.2, Color(1.0, 0.82, 0.30, 0.98))
 	# Гоблины — зелёные точки; выбранный обведён золотом.
 	var selected = main.selected_goblin if "selected_goblin" in main else null
 	for g: Variant in main.get_goblins():

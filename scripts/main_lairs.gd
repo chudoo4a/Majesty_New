@@ -166,7 +166,7 @@ static func on_lair_alarm(host, lair: Node, attacker: Node) -> void:
 	host.inc_stat("lair_alarm")
 	host.record_world_event("lair_alarm", {"lair_id": lair.lair_id, "type": lair.poi_type, "hp": lair.hp, "attacker": str(attacker.goblin_name) if attacker != null and is_instance_valid(attacker) and ("goblin_name" in attacker) else ""})
 	# По тревоге поднимается весь гарнизон логова; временные защитники — отдельным пулом сверх жителей.
-	alert_enemies_near(host, lair.global_position, 280.0, attacker, int(lair.lair_id))
+	alert_enemies_near(host, lair.global_position, 600.0, attacker, int(lair.lair_id))
 	var active_defenders: int = 0
 	for en: Variant in host.enemies:
 		if not is_instance_valid(en) or ("alive" in en and not en.alive):

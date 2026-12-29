@@ -1173,8 +1173,9 @@ func _sense_target() -> Node2D:
 				best_d = d
 				best = g
 	# Страж клетки замечает цель с дистанции не меньше 160 px, даже если спит/караулит.
+	# Босс-POI — 420 px, чтобы его нельзя было обойти/не заметить в упор.
 	if role == "guard" and state in [EnemyState.HOME_IDLE, EnemyState.WANDER_HOME, EnemyState.SLEEP, EnemyState.PATROL, EnemyState.GUARD]:
-		r = maxf(r, 160.0)
+		r = maxf(r, 420.0 if is_boss else 160.0)
 		if best == null and king != null and is_instance_valid(king):
 			var dk_g: float = global_position.distance_to(king.global_position)
 			if dk_g < r:

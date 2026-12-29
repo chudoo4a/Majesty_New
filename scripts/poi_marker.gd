@@ -51,6 +51,13 @@ func _draw() -> void:
 			# fire
 			draw_circle(Vector2(-2, 10), 4, Color(0.9,0.45,0.15,0.9))
 			draw_circle(Vector2(-2, 8), 2.5, Color(1.0,0.8,0.2,0.9))
+		"boss_poi":
+			# Босс-POI: тёмный ромб с фиолетовой обводкой и «глазами».
+			var pts := PackedVector2Array([Vector2(0, -18), Vector2(15, 0), Vector2(0, 18), Vector2(-15, 0)])
+			draw_colored_polygon(pts, Color(0.12, 0.05, 0.16, 0.85))
+			draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color(0.82, 0.37, 0.98, 0.95), 2.5)
+			draw_circle(Vector2(-4.5, -2.0), 2.2, Color(1.0, 0.82, 0.92))
+			draw_circle(Vector2(4.5, -2.0), 2.2, Color(1.0, 0.82, 0.92))
 		"destroyed":
 			draw_circle(Vector2(0, 2), 13, Color(0.22, 0.20, 0.19, 0.75))
 			for i in range(4):

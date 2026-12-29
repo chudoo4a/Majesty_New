@@ -245,10 +245,19 @@
     "old_road": [
       {
         "pressure_min": 0,
-        "pressure_max": 16,
+        "pressure_max": 8,
         "types": [
           "RAT",
           "FIELD_HARRIER"
+        ]
+      },
+      {
+        "pressure_min": 8,
+        "pressure_max": 16,
+        "types": [
+          "RAT",
+          "FIELD_HARRIER",
+          "ARCHER"
         ]
       },
       {

@@ -42,6 +42,7 @@ var path_i: int = 0
 var _nav_step: Dictionary = {"position": Vector2.ZERO, "path_index": 0, "moved": 0.0, "dir": Vector2.ZERO}
 var repath_timer: float = 0.0
 var arrived_logged: bool = false
+var move_speed: float = 48.0
 var _path_unreachable: bool = false
 var hunt_time_left: float = 180.0
 var camp_duration: float = 90.0
@@ -69,8 +70,11 @@ func setup(world_ref: Node, map_ref: Node, king_ref: Node, wave_index: int, sear
 	var sc: float = 1.0
 	if world != null and world.has_method("_world_scale"):
 		sc = clampf(float(world._world_scale()), 1.0, 2.0)
-	hunt_time_left = HUNT_TIME_BASE * sc
-	camp_duration = CAMP_TIME_BASE * sc
+	# Скорость от масштаба карты (320×240: 96 px/s), иначе отряд не догоняет носилки.
+	move_speed = SQUAD_SPEED * sc
+	# Поиск идёт до контакта с гоблинами/королём, а не по короткому таймауту.
+	hunt_time_left = 3600.0
+	camp_duration = CAMP_TIME_BASE
 	camp_time_left = 0.0
 	state = SquadState.SEARCHING
 	goal_index = 0
@@ -151,17 +155,14 @@ func tick(delta: float) -> void:
 		return
 	_update_combat_target()
 	if state == SquadState.SEARCHING:
-		hunt_time_left -= delta
-		if hunt_time_left <= 0.0:
-			_enter_camp("hunt_timeout")
-		else:
-			_track_king_goal()
-			# Гоблинов отряд останавливает и добивает; к королю продолжает идти, пока не дойдёт до цели.
-			if combat_target == null or combat_target == king:
-				if _tick_move(delta):
-					_reach_current_goal()
-				elif _path_unreachable:
-					_handle_unreachable_goal()
+		# Отряд ищет гоблинов/короля, пока не найдёт (без таймаута на отход).
+		_track_king_goal()
+		# Гоблинов отряд останавливает и добивает; к королю продолжает идти, пока не дойдёт до цели.
+		if combat_target == null or combat_target == king:
+			if _tick_move(delta):
+				_reach_current_goal()
+			elif _path_unreachable:
+				_handle_unreachable_goal()
 	elif state == SquadState.CAMPING:
 		camp_time_left -= delta
 		if camp_time_left <= 0.0:
@@ -178,6 +179,11 @@ func _handle_unreachable_goal() -> void:
 		world.record_world_event("punitive_goal_unreachable", {"wave": wave, "x": current_goal.x, "y": current_goal.y, "goal_index": goal_index, "units": _alive_count()})
 	goal_index += 1
 	if goal_index >= goals.size():
+		if _target_alive(king):
+			goals.append((king as Node2D).global_position)
+			goal_index = goals.size() - 1
+			_set_goal(goals[goal_index])
+			return
 		_enter_camp("goals_unreachable")
 		return
 	_set_goal(goals[goal_index])
@@ -229,7 +235,8 @@ func _tick_move(delta: float) -> bool:
 			_path_unreachable = true
 			return false
 		return false
-	var step: float = SQUAD_SPEED * delta
+	var speed_mult: float = 1.30 if _target_alive(king) and (combat_target == null or combat_target == king) else 1.0
+	var step: float = move_speed * speed_mult * delta
 	NavigationScript.step_along_path_into(path, path_i, global_position, step, true, _nav_step)
 	global_position = _nav_step["position"]
 	path_i = int(_nav_step["path_index"])
@@ -252,11 +259,17 @@ func _reach_current_goal() -> void:
 			world.record_world_event("punitive_squad_arrived", {"wave": wave, "x": global_position.x, "y": global_position.y, "units": _alive_count()})
 	goal_index += 1
 	if goal_index >= goals.size():
-		# Король мог уйти дальше по коридору — продолжаем преследование, пока есть время охоты.
-		if _target_alive(king) and (king as Node2D).global_position.distance_to(global_position) > DETECT_RADIUS and hunt_time_left > 0.0:
-			goals.append((king as Node2D).global_position)
-			goal_index = goals.size() - 1
-			_set_goal(goals[goal_index])
+		# После обхода целей отряд продолжает преследовать короля/гоблинов, пока не найдёт.
+		if _target_alive(king):
+			var kp: Vector2 = (king as Node2D).global_position
+			if goals.is_empty():
+				goals.append(kp)
+				goal_index = 0
+			else:
+				goal_index = goals.size() - 1
+				goals[goal_index] = kp
+			if current_goal.distance_to(kp) > ARRIVE_DIST:
+				_set_goal(kp)
 			return
 		_enter_camp("goals_done")
 		return

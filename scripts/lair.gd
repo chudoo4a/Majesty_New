@@ -144,6 +144,8 @@ var lair_name_ru: String = "Логово"
 var strength: int = 2
 var max_hp: int = 80
 var hp: int = 80
+var base_max_hp: int = 80
+var _scaled_pressure: int = -1
 var alive: bool = true
 var destroyed_rewarded: bool = false
 
@@ -210,7 +212,7 @@ func setup(_map: Node, _king: Node, _world: Node, center: Vector2, id: int, seed
 	strength = int(cfg.get("strength", 2))
 	base_bound = int(cfg.get("base_bound", 1))
 	bound_cap = int(cfg.get("bound_cap", 3))
-	defense_allowance = int(cfg.get("defense_allowance", 1))
+	defense_allowance = int(cfg.get("defense_allowance", 1)) + 1
 	exit_interval = float(cfg.get("exit_interval", 120.0))
 	exit_enemy_type = int(cfg.get("enemy_type", Enemy.EnemyType.RAT))
 	roam_radius = float(cfg.get("roam_radius", 600.0))
@@ -219,9 +221,12 @@ func setup(_map: Node, _king: Node, _world: Node, center: Vector2, id: int, seed
 	level_cap = int(cfg.get("level_cap", 5))
 	destroy_gold = int(cfg.get("destroy_gold", 25))
 	destroy_exp = int(cfg.get("destroy_exp", 20))
-	# Позже появившиеся логова уже учитывают давление мира
+	# HP логова масштабируется от ТЕКУЩЕГО давления (см. _sync_pressure_scale),
+	# а не только в момент создания; ранняя игра P<6 почти не меняется.
+	base_max_hp = int(cfg.get("max_hp", 80))
 	var pressure: int = int(world.world_pressure_level) if world != null and ("world_pressure_level" in world) else 0
-	max_hp = int(cfg.get("max_hp", 80)) + mini(80, pressure * 2)
+	_scaled_pressure = pressure
+	max_hp = _calc_max_hp(pressure)
 	hp = max_hp
 	# P1: ранний первый выход логова (не меняя CONFIG.exit_interval для длинных прогонов).
 	match poi_type:
@@ -250,6 +255,29 @@ func setup(_map: Node, _king: Node, _world: Node, center: Vector2, id: int, seed
 		})
 
 
+func _calc_max_hp(pressure: int) -> int:
+	var p_factor: float = 1.0 + 0.04 * float(mini(maxi(pressure, 0), 30))
+	var r_factor: float = pow(1.15, float(maxi(0, reinforcement)))
+	return maxi(1, int(round(float(base_max_hp) * p_factor * r_factor)))
+
+
+func _sync_pressure_scale() -> void:
+	if base_max_hp <= 0:
+		return
+	var p: int = int(world.world_pressure_level) if world != null and ("world_pressure_level" in world) else 0
+	if p == _scaled_pressure:
+		return
+	var new_max: int = _calc_max_hp(p)
+	var delta: int = new_max - max_hp
+	_scaled_pressure = p
+	if delta != 0:
+		max_hp = new_max
+		if delta > 0:
+			hp = mini(max_hp, hp + delta)
+		else:
+			hp = mini(hp, max_hp)
+
+
 func effective_bound_cap() -> int:
 	var pressure: int = int(world.world_pressure_level) if world != null and ("world_pressure_level" in world) else 0
 	# Поселения усиливаются постепенно за часовой прогон, но не бесконечно.
@@ -257,7 +285,8 @@ func effective_bound_cap() -> int:
 
 
 func effective_defense_allowance() -> int:
-	return defense_allowance + (1 if reinforcement >= 2 else 0)
+	var pressure: int = int(world.world_pressure_level) if world != null and ("world_pressure_level" in world) else 0
+	return defense_allowance + (1 if reinforcement >= 2 else 0) + mini(3, int(pressure / 10))
 
 
 func get_leader() -> Node:
@@ -284,7 +313,7 @@ func is_leader(e: Node) -> bool:
 
 
 func can_revenge() -> bool:
-	return alive and reinforcement >= 2 and treasure >= 20 and get_bound_count() >= 2
+	return alive and reinforcement >= 2 and treasure >= 10 and get_bound_count() >= 2
 
 
 func revenge_sally_size() -> int:
@@ -297,7 +326,7 @@ func revenge_sally_size() -> int:
 
 
 func can_social() -> bool:
-	return alive and reinforcement >= 1 and treasure >= 10 and get_bound_count() >= 2
+	return alive and reinforcement >= 1 and treasure >= 3 and get_bound_count() >= 2
 
 
 func _update_leader() -> void:
@@ -345,10 +374,12 @@ func apply_training() -> void:
 		reinforce(true)
 
 func reinforce(from_training: bool = false) -> void:
-	if reinforcement >= 3:
+	if reinforcement >= 5:
 		return
 	reinforcement += 1
-	max_hp = roundi(max_hp * 1.1)
+	var p_now: int = int(world.world_pressure_level) if world != null and ("world_pressure_level" in world) else 0
+	_scaled_pressure = p_now
+	max_hp = _calc_max_hp(p_now)
 	hp = max_hp
 	# Укрепление поднимает ровно +1 уровень каждому живому монстру логова:
 	# платное обучение кампании — с первого шага (from_training), мирное время — со второго (reinforcement >= 2).
@@ -387,6 +418,7 @@ func tick(delta: float) -> void:
 		return
 	if world != null and world.has_method("is_sim_active") and not world.is_sim_active():
 		return
+	_sync_pressure_scale()
 	_alarm_cd = maxf(0.0, _alarm_cd - delta)
 	if _alarm_flash > 0.0:
 		_alarm_flash = maxf(0.0, _alarm_flash - delta)
@@ -404,7 +436,7 @@ func tick(delta: float) -> void:
 		_peace_timer = 0.0
 	else:
 		_peace_timer += delta
-		if _peace_timer >= 120.0 and reinforcement < 3:
+		if _peace_timer >= 120.0 and reinforcement < 5:
 			_peace_timer = 0.0
 			reinforce()
 			if world != null and world.has_method("inc_stat"):
@@ -446,7 +478,7 @@ func tick(delta: float) -> void:
 	_exit_timer -= delta
 	if _exit_timer > 0.0:
 		return
-	_exit_timer = exit_interval * _sally_pace()
+	_exit_timer = exit_interval * _sally_pace() * 0.78
 	# P1: под давлением вылазки чаще, но не быстрее 0.5× базового интервала (P>=8 замедляем прирост).
 	if world != null and ("world_pressure_level" in world):
 		var p_raw: int = int(world.world_pressure_level)

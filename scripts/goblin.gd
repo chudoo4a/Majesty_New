@@ -290,10 +290,14 @@ var _tree_think_timer: float = 0.0
 # --- Развитие по склонностям (эволюция пеонов и ветки специализации) ---
 const EVOLUTION_LEVEL_MIN := 2
 const EVOLUTION_POTENTIAL_MIN := 0.70
+const EVOLUTION_FALLBACK_POTENTIAL_MIN := 0.60
 const EVOLUTION_PROFILE_MIN := 3.0
 const EVOLUTION_PROFILE_MIN_BY_CLASS := {"drummer": 2.0, "archer": 2.3}
 const SPECIALIZATION_LEVEL := 4
 const EVOLUTION_TARGETS := ["warrior", "archer", "carrier", "gatherer", "drummer"]
+const EVOLUTION_TARGETS_NO_DRUMMER := ["warrior", "archer", "carrier", "gatherer"]
+const EVOLUTION_TARGETS_NO_CARRIER := ["warrior", "archer", "gatherer", "drummer"]
+const EVOLUTION_TARGETS_NO_DRUMMER_CARRIER := ["warrior", "archer", "gatherer"]
 # P0-баланс: переноска больше не даёт двойной бонус (склонность + опыт) так быстро.
 const CARRY_APTITUDE_PER_SEC := 0.25
 const CARRY_ATTACH_APTITUDE := 0.75
@@ -311,7 +315,7 @@ const DRUMMER_SUPPORT_AURA_PER_POINT := 0.001
 const DRUMMER_SUPPORT_AURA_MAX := 0.30
 # П2: сопровождение короля в походе даёт пеонам склонность к поддержке и опыт — из них вырастают барабанщики.
 # Темп подобран так, чтобы пеон, который в основном сопровождает, а не таскает/воюет, успевал стать барабанщиком.
-const ESCORT_SUPPORT_PER_SEC := 0.58
+const ESCORT_SUPPORT_PER_SEC := 0.22
 const ESCORT_EXP_PER_SEC := 0.20
 const DRUM_STIM_SUPPORT_PER_SEC := 0.20
 const DRUM_AURA_LEARN_PER_SEC := 0.12
@@ -1232,7 +1236,7 @@ func _aptitude_dominance_score(kind: String) -> float:
 func class_potential() -> Dictionary:
 	return GoblinProgressionScript.class_potential(aptitude, APTITUDE_KINDS, str_growth, agi_growth)
 
-const DRUMMER_EVOLUTION_PARTY_CAP := 0.20
+const DRUMMER_EVOLUTION_PARTY_CAP := 0.25
 const CARRIER_EVOLUTION_PARTY_CAP := 0.25
 const CARRIER_EVOLUTION_PARTY_CAP_MIN_PARTY := 12
 
@@ -1250,7 +1254,7 @@ func _drummer_cap_available() -> bool:
 		total += 1
 		if int(o.goblin_type) == int(GoblinType.DRUMMER):
 			drums += 1
-	var cap: int = mini(4, maxi(1, int(round(float(maxi(total, 1)) * DRUMMER_EVOLUTION_PARTY_CAP))))
+	var cap: int = mini(3, maxi(1, int(round(float(maxi(total, 1)) * DRUMMER_EVOLUTION_PARTY_CAP))))
 	return drums < cap
 
 func _carrier_cap_available() -> bool:
@@ -1274,42 +1278,35 @@ func _carrier_cap_available() -> bool:
 	return carriers < cap
 
 func evolution_candidate() -> String:
-	var cand: String = GoblinProgressionScript.evolution_candidate(int(goblin_type), is_leader, level, aptitude, class_potential(), int(GoblinType.PEON), EVOLUTION_LEVEL_MIN, EVOLUTION_TARGETS, EVOLUTION_POTENTIAL_MIN, EVOLUTION_PROFILE_MIN, POTENTIAL_APTITUDE, EVOLUTION_PROFILE_MIN_BY_CLASS)
-	if cand == "drummer" and not _drummer_cap_available():
-		# Слоты поддержки заняты — можно развиваться в следующий подходящий класс, а не висеть в ожидании барабанщика.
-		var rest: Array = []
-		for t: String in EVOLUTION_TARGETS:
-			if t != "drummer":
-				rest.append(t)
-		return GoblinProgressionScript.evolution_candidate(int(goblin_type), is_leader, level, aptitude, class_potential(), int(GoblinType.PEON), EVOLUTION_LEVEL_MIN, rest, EVOLUTION_POTENTIAL_MIN, EVOLUTION_PROFILE_MIN, POTENTIAL_APTITUDE)
-	if cand == "carrier" and not _carrier_cap_available():
-		var rest_c: Array = []
-		for t: String in EVOLUTION_TARGETS:
-			if t != "carrier":
-				rest_c.append(t)
-		return GoblinProgressionScript.evolution_candidate(int(goblin_type), is_leader, level, aptitude, class_potential(), int(GoblinType.PEON), EVOLUTION_LEVEL_MIN, rest_c, EVOLUTION_POTENTIAL_MIN, EVOLUTION_PROFILE_MIN, POTENTIAL_APTITUDE)
-	return cand
+	var drum_ok: bool = _drummer_cap_available()
+	var carrier_ok: bool = _carrier_cap_available()
+	var targets: Array = EVOLUTION_TARGETS
+	if not drum_ok and not carrier_ok:
+		targets = EVOLUTION_TARGETS_NO_DRUMMER_CARRIER
+	elif not drum_ok:
+		targets = EVOLUTION_TARGETS_NO_DRUMMER
+	elif not carrier_ok:
+		targets = EVOLUTION_TARGETS_NO_CARRIER
+	var pot: Dictionary = class_potential()
+	var cand: String = GoblinProgressionScript.evolution_candidate(int(goblin_type), is_leader, level, aptitude, pot, int(GoblinType.PEON), EVOLUTION_LEVEL_MIN, targets, EVOLUTION_POTENTIAL_MIN, EVOLUTION_PROFILE_MIN, POTENTIAL_APTITUDE, EVOLUTION_PROFILE_MIN_BY_CLASS)
+	if cand != "":
+		return cand
+	# Мягкий fallback: если основной класс занят cap'ом или не дотянул до 0.70,
+	# берём лучший из оставшихся с порогом 0.60 (чтобы пеоны не застревали навсегда).
+	return GoblinProgressionScript.evolution_candidate(int(goblin_type), is_leader, level, aptitude, pot, int(GoblinType.PEON), EVOLUTION_LEVEL_MIN, targets, EVOLUTION_FALLBACK_POTENTIAL_MIN, EVOLUTION_PROFILE_MIN, POTENTIAL_APTITUDE, EVOLUTION_PROFILE_MIN_BY_CLASS)
 
 func _is_safe_to_evolve() -> bool:
 	if not alive:
 		return false
-	if state in [State.ATTACKING, State.FLEEING, State.HEALING, State.CARRYING]:
+	if state in [State.ATTACKING, State.FLEEING, State.HEALING]:
 		return false
-	if float(hp) / float(maxi(1, max_hp)) < 0.5:
+	if float(hp) / float(maxi(1, max_hp)) < 0.4:
 		return false
 	var e: Node2D = _find_nearest_enemy()
-	if e != null and is_instance_valid(e) and global_position.distance_to(e.global_position) < 220.0:
+	if e != null and is_instance_valid(e) and global_position.distance_to(e.global_position) < 300.0:
 		return false
-	var near_camp: bool = false
-	if GWApi.world_has_method(world, "get_camp"):
-		var c: Variant = GWApi.get_camp(world)
-		if c != null and is_instance_valid(c) and ("active" in c) and bool(c.active):
-			near_camp = global_position.distance_to((c as Node2D).global_position) <= 240.0
-	if near_camp:
-		return true
-	if king != null and is_instance_valid(king):
-		return global_position.distance_to(king.global_position) <= 220.0
-	return false
+	# Становление доступно в любом безопасном месте, не только у короля/стоянки.
+	return true
 
 func _maybe_evolve() -> bool:
 	var target_key: String = evolution_candidate()

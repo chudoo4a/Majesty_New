@@ -32,6 +32,7 @@ var lairs: Array[State.LairData] = []
 # Этап 8: боссы-POI (T7+, уникальные) на большой карте — {type, pos}; тактический
 # спавн идёт из main._spawn_sites, в living-world не входят.
 var bosses: Array[Dictionary] = []
+var mini_pois: Array[Dictionary] = []
 var skipped: Array[Dictionary] = []
 
 func _init(terrain: Terrain, region_title := "") -> void:
@@ -126,6 +127,20 @@ func generate() -> void:
 				continue
 			bosses.append({"type": int(spot["type"]), "pos": bp})
 			map.reserve_site("boss_poi", map.world_to_grid(bp), 5)
+		# Мини-POI у тракта (3–4 шт., не считаются логовами): схрон/святилище/путевой камень.
+		if _world_scale() >= 4.0:
+			var mini_defs: Array = [
+				{"t": 0.28, "kind": "cache"},
+				{"t": 0.47, "kind": "shrine"},
+				{"t": 0.68, "kind": "waystone"},
+				{"t": 0.79, "kind": "cache"},
+			]
+			for md: Dictionary in mini_defs:
+				var mp: Vector2 = _find_poi_spot(float(md["t"]), 700 + mini_pois.size(), [], 130.0, 260.0)
+				if mp == Vector2.ZERO:
+					continue
+				mini_pois.append({"kind": str(md["kind"]), "pos": mp})
+				map.reserve_site("mini_poi", map.world_to_grid(mp), 3)
 
 func _eligible_lair_defs(t: float) -> Array:
 	var out: Array = []

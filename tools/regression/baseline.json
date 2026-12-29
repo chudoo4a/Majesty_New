@@ -1,6 +1,6 @@
 {
- "created": "2026-12-29T10:31:55+00:00",
- "git_sha": "f99a698",
+ "created": "2026-12-29T11:51:41+00:00",
+ "git_sha": "19204c1",
  "params": {
   "seeds": [
    101,
@@ -31,75 +31,75 @@
  "runs": {
   "101": {
    "outcome": "won",
-   "seconds": 271.1,
+   "seconds": 261.5,
    "progress": 100,
-   "deaths": 4
+   "deaths": 2
   },
   "102": {
    "outcome": "won",
-   "seconds": 213.9,
+   "seconds": 205.0,
    "progress": 100,
-   "deaths": 0
+   "deaths": 5
   },
   "103": {
    "outcome": "won",
-   "seconds": 286.4,
+   "seconds": 218.4,
    "progress": 100,
    "deaths": 3
   },
   "104": {
    "outcome": "won",
-   "seconds": 344.1,
+   "seconds": 331.2,
    "progress": 100,
-   "deaths": 3
+   "deaths": 0
   },
   "105": {
    "outcome": "won",
-   "seconds": 242.6,
-   "progress": 100,
-   "deaths": 8
-  },
-  "106": {
-   "outcome": "won",
-   "seconds": 263.5,
+   "seconds": 274.5,
    "progress": 100,
    "deaths": 4
   },
+  "106": {
+   "outcome": "won",
+   "seconds": 242.0,
+   "progress": 100,
+   "deaths": 1
+  },
   "107": {
    "outcome": "won",
-   "seconds": 327.5,
+   "seconds": 281.2,
    "progress": 100,
-   "deaths": 6
+   "deaths": 5
   },
   "108": {
    "outcome": "won",
-   "seconds": 380.1,
+   "seconds": 410.7,
    "progress": 100,
-   "deaths": 3
+   "deaths": 5
   },
   "109": {
    "outcome": "won",
-   "seconds": 295.1,
+   "seconds": 288.8,
    "progress": 100,
-   "deaths": 1
+   "deaths": 4
   },
   "110": {
    "outcome": "won",
-   "seconds": 333.1,
+   "seconds": 316.2,
    "progress": 100,
-   "deaths": 1
+   "deaths": 0
   },
   "111": {
    "outcome": "won",
-   "seconds": 301.0,
+   "seconds": 296.2,
    "progress": 100,
    "deaths": 1
   },
   "112": {
    "outcome": "won",
-   "seconds": 204.4,
+   "seconds": 210.8,
    "progress": 100,
-   "deaths": 1
+   "deaths": 3
   }
  },
  "aggregates": {
@@ -108,8 +108,8 @@
   "outcomes": {
    "won": 12
   },
-  "mean_seconds": 288.57,
+  "mean_seconds": 278.04,
   "mean_progress": 100.0,
-  "mean_deaths": 2.92
+  "mean_deaths": 2.75
  }
 }

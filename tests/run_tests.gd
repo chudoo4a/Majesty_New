@@ -401,6 +401,7 @@ func _init() -> void:
 	_test_stage_b1_hooks()
 	_test_stage_b2_wave_pools()
 	_test_stage_c_lairs_guards_bosses()
+	_test_stage_world_balance_fixes()
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
@@ -3207,6 +3208,32 @@ func _test_goblin_development() -> void:
 	cdr.free()
 	for cp: Variant in cparty: (cp as Node).free()
 	cstub.free()
+	# Support-перекос как в ручном прогоне: при полных слотах барабанщиков пеон не застревает.
+	var fstub = StubWorld.new()
+	for fi in range(11):
+		var fg = G.new()
+		fg.alive = true
+		fg.goblin_type = G.GoblinType.DRUMMER if fi < 3 else G.GoblinType.PEON
+		fstub.goblins_list.append(fg)
+	var fx = G.new()
+	fx.alive = true
+	fx.goblin_type = G.GoblinType.PEON
+	fx._apply_type_base_stats()
+	fx.personality = "normal"
+	fx.level = 7
+	fx.str_growth = 1
+	fx.agi_growth = 1
+	fx.aptitude = {"melee": 40.0, "ranged": 6.0, "carry": 34.0, "gather": 56.0, "support": 180.0}
+	fx.world = fstub
+	_assert(not fx._drummer_cap_available(), "dev: support-heavy peon sees drummer cap full")
+	_assert(fx.evolution_candidate() != "" and fx.evolution_candidate() != "drummer",
+		"dev: support-heavy peon evolves via fallback instead of staying peon")
+	var fparty: Array = fstub.goblins_list
+	fx.free()
+	for fp: Variant in fparty:
+		if is_instance_valid(fp):
+			(fp as Node).free()
+	fstub.free()
 	# 7) Ветки 4 уровня: выбор по второй склонности/характеру, а не по тому же стату, что дал рост.
 	var v = G.new()
 	v.alive = true
@@ -3300,7 +3327,7 @@ func _test_balance_p0_p1_round() -> void:
 	eg._update_escort(2.0)
 	var greedy_2s: float = float(eg.aptitude["support"])
 	eg._update_escort(4.0)
-	_assert(absf(float(eg.aptitude["support"]) - 6.0 * G.ESCORT_SUPPORT_PER_SEC) < 0.01 and absf(G.ESCORT_SUPPORT_PER_SEC - 0.58) < 0.001, "P2: escorting the king trains support aptitude (0.58/s base)")
+	_assert(absf(float(eg.aptitude["support"]) - 6.0 * G.ESCORT_SUPPORT_PER_SEC) < 0.01 and absf(G.ESCORT_SUPPORT_PER_SEC - 0.22) < 0.001, "P2: escorting the king trains support aptitude (0.22/s base)")
 	var eg2 = G.new()
 	eg2.alive = true
 	eg2.goblin_type = G.GoblinType.PEON
@@ -3605,6 +3632,7 @@ func _test_punitive_squad_p1() -> void:
 	var squad = HS.new()
 	squad.auto_process = false
 	sk.global_position = Vector2(2200, 1000)
+	sk.hp = 100000
 	squad.setup(stub, smap, sk, 1, [Vector2(2200, 1000)], Vector2(2000, 1000))
 	_assert(squad.units.size() == 7, "P1 squad: first wave has 7 units")
 	var counts: Dictionary = {"captain": 0, "spearman": 0, "crossbowman": 0, "standard": 0}
@@ -3615,7 +3643,9 @@ func _test_punitive_squad_p1() -> void:
 	for _i in range(70):
 		squad.tick(0.1)
 	_assert(int(stub.stats.get("punitive_squad_arrived", 0)) == 1, "P1 squad: arrival at search goal is counted")
-	_assert(int(squad.state) == 1, "P1 squad: after search goals squad camps")
+	sk.hp = 100
+	squad.tick(0.1)
+	_assert(int(squad.state) == 0 and squad.combat_target == sk, "P1 squad: after search goals keeps chasing/fighting king, not camping")
 	# Король рядом без гоблинов — каратели переключаются на него.
 	sk.hp = 100
 	squad.tick(0.1)
@@ -3665,23 +3695,22 @@ func _test_punitive_squad_p1() -> void:
 	sq2.free()
 	stub2.free()
 	smap2.free()
-	# Таймаут стоянки: отряд уходит, злость должна снизиться (через notify).
+	# Отряд ищет короля/гоблинов, пока не найдёт: после цели не уходит в лагерь.
 	var stub3 = StubWorld.new()
 	var smap3 = StubSquadMap.new()
+	var sk3 = StubKing.new()
+	sk3.global_position = Vector2(2450, 1000)
+	sk3.hp = 100000
 	var sq3 = HS.new()
 	sq3.auto_process = false
-	sk.global_position = Vector2(2050, 1000)
-	sq3.setup(stub3, smap3, sk, 1, [Vector2(2050, 1000)], Vector2(2000, 1000))
-	for _i in range(10):
+	sq3.setup(stub3, smap3, sk3, 1, [Vector2(2050, 1000)], Vector2(2000, 1000))
+	for _i in range(120):
 		sq3.tick(0.1)
-	_assert(int(sq3.state) == 1, "P1 squad: short goal leads to camp")
-	sq3.camp_time_left = 0.05
-	sq3.tick(0.1)
-	_assert(stub3.punitive_ended.has("withdrew"), "P1 squad: camp timeout ends as withdrew")
-	sq3.tick(0.1)
-	_assert(int(sq3.state) == 3, "P1 squad: withdraw on timeout completes")
+	_assert(not stub3.punitive_ended.has("withdrew") and int(sq3.state) == 0, "P1 squad: keeps searching/chasing instead of withdrawing on timeout")
+	_assert(sq3.global_position.distance_to(Vector2(2450, 1000)) < 80.0, "P1 squad: reaches current king position while searching")
 	stub3.free()
 	smap3.free()
+	sk3.free()
 	sk.free()
 
 
@@ -3764,7 +3793,7 @@ func _test_nav_lifecycle_review_fixes() -> void:
 	_assert(int(stub5.stats.get("punitive_squad_arrived", 0)) == 0, "punitive #5: empty path is not counted as arrival")
 	_assert(int(stub5.stats.get("punitive_stuck_detected", 0)) >= 1, "punitive #5: unreachable goal raises stuck signal")
 	_assert(sq5.global_position.distance_to(Vector2(2500, 1000)) > 100.0, "punitive #5: squad does not teleport/arrive at unreachable goal")
-	_assert(int(sq5.state) == 1, "punitive #5: unreachable goals lead to camp, not arrival")
+	_assert(int(sq5.state) == 0, "punitive #5: while king alive unreachable goals keep squad searching, not camping")
 	# Отход по недостижимому маршруту не зависает.
 	var stub5b = StubWorld.new()
 	var sq5b = HS.new()
@@ -5034,10 +5063,10 @@ func _test_p0_p1_world_sync() -> void:
 	var r12: float = e3.passive_xp_rate()
 	_assert(r12 < r0 and e3.passive_xp_amount() == 1, "P0 passive xp: pressure speeds interval, not amount")
 	Spawner.configure(m, e3, 20)
-	_assert(e3.level_cap == 4, "P0 wave level_cap: P12 allows level 4")
+	_assert(e3.level_cap == 6, "P0 wave level_cap: P12 allows level 6")
 	m.world_pressure_level = 20
 	Spawner.configure(m, e3, 20)
-	_assert(e3.level_cap == 5, "P0 wave level_cap: P20 allows level 5")
+	_assert(e3.level_cap == 6, "P0 wave level_cap: P20 allows level 6")
 	m.world_pressure_level = 40
 	Spawner.configure(m, e3, 20)
 	_assert(e3.level_cap == 8, "P0 wave level_cap: P40 allows level 8")
@@ -7162,10 +7191,82 @@ func _test_stage_c_lairs_guards_bosses() -> void:
 					bad_guard = true
 			_assert(not bad_guard, "stageC: в стражах %s нет боссов" % b)
 	_assert(Exp.GUARD_MAX_LEVEL == 7, "stageC: GUARD_MAX_LEVEL не изменён")
-	_assert(int(MainScript.boss_kill_reward(18).get("gold", 0)) == 40 and int(MainScript.boss_kill_reward(18).get("exp", 0)) == 35,
-		"stageC: босс 18 даёт 40 зол./35 XP")
-	_assert(int(MainScript.boss_kill_reward(22).get("gold", 0)) == 40 and int(MainScript.boss_kill_reward(23).get("exp", 0)) == 35,
-		"stageC: боссы 22/23 дают 40 зол./35 XP")
+	_assert(int(MainScript.boss_kill_reward(18).get("gold", 0)) == 150 and int(MainScript.boss_kill_reward(18).get("exp", 0)) == 100,
+		"stageC: босс T7 (18) даёт 150 зол./100 XP")
+	_assert(int(MainScript.boss_kill_reward(22).get("gold", 0)) == 260 and int(MainScript.boss_kill_reward(23).get("exp", 0)) == 200,
+		"stageC: боссы T9/T10 дают 260/200 награды")
 	_assert(MainScript.boss_kill_reward(ECat.enum_index("RAT")).is_empty(), "stageC: обычный враг без босс-награды")
 	_assert(MainScript.boss_kill_reward(-1).is_empty(), "stageC: некорректный тип без награды")
 	print("[TEST] stage_c_lairs_guards_bosses done")
+
+func _test_stage_world_balance_fixes() -> void:
+	var L = load("res://scripts/lair.gd")
+	var MainScript = load("res://scripts/main.gd")
+	var EnemyS = load("res://scripts/enemy.gd")
+	var MapGen = load("res://scripts/map_generator.gd")
+	var C = load("res://scripts/world/caravan.gd")
+	var MP = load("res://scripts/world/mini_poi.gd")
+	var ECat = load("res://scripts/enemy_catalog.gd")
+	# Логова: HP масштабируется от текущего P, оборона/укрепление усилены.
+	var st = StubWorld.new()
+	st.world_pressure_level = 0
+	var l = L.new()
+	l.setup(null, null, st, Vector2.ZERO, 1, 123)
+	var hp0: int = l.max_hp
+	st.world_pressure_level = 15
+	l.tick(0.1)
+	_assert(l.max_hp > int(round(float(hp0) * 1.5)), "balance: lair HP scales with current pressure")
+	_assert(l.defense_allowance == int(L.get_config("rat_nest").get("defense_allowance", 0)) + 1,
+		"balance: lair base defense allowance +1")
+	l.reinforcement = 0
+	for _i in range(7):
+		l.reinforce()
+	_assert(l.reinforcement == 5, "balance: lair reinforcement cap is 5")
+	l.free()
+	st.free()
+	# Волны P15: размер 13, враги T6-7, дальники гарантированы.
+	var pmap = MapGen.new()
+	pmap.map_width = 24
+	pmap.map_height = 18
+	pmap.map_seed = 54321
+	pmap.generate()
+	var mw = MainScript.new()
+	mw.map = pmap
+	var KS = load("res://scripts/king_stretcher.gd")
+	var k = KS.new()
+	var rc: Vector2i = pmap.route_cells[pmap.route_cells.size() / 2]
+	k.global_position = pmap.grid_to_world(rc) + Vector2(pmap.tile_size / 2.0, pmap.tile_size / 2.0)
+	k.has_target = false
+	mw.king = k
+	mw.world_pressure_level = 15
+	mw._spawn_pressure_wave()
+	_assert(mw.enemies.size() == 13, "balance: P15 wave size 13 (got %d)" % mw.enemies.size())
+	var rng15: int = 0
+	var max_lv15: int = 0
+	for e: Variant in mw.enemies:
+		if ECat.is_ranged_type(int(e.enemy_type)):
+			rng15 += 1
+		max_lv15 = maxi(max_lv15, int(e.level))
+	_assert(rng15 >= 1 and rng15 <= 3, "balance: P15 wave guarantees 1-3 ranged (got %d)" % rng15)
+	_assert(max_lv15 >= 6, "balance: P15 wave enemy level >= 6 (got %d)" % max_lv15)
+	mw.free(); k.free(); pmap.free()
+	# Каратели: тайминги/награда и поиск до контакта.
+	_assert(MainScript.PUNITIVE_WARNING_TIME == 40.0 and MainScript.PUNITIVE_REWARD_GOLD == 100 and MainScript.PUNITIVE_XP_REWARD == 40,
+		"balance: punitive warning 40s, reward 100g/40xp")
+	# Мирные активности: караван и мини-POI.
+	var mp = MP.new()
+	mp.setup("cache", Vector2(10, 20))
+	_assert(mp.kind == "cache" and not mp.used, "world: mini poi setup")
+	mp.free()
+	var sm = StubSquadMap.new()
+	var cv = C.new()
+	cv.setup(sm, Vector2.ZERO, Vector2(10, 0), 1, 2)
+	_assert(cv.gold >= 18 and cv.from_village == 1 and cv.to_village == 2, "world: caravan setup")
+	cv.tick(1.0)
+	_assert(not cv.alive, "world: caravan arrives on short route")
+	cv.free(); sm.free()
+	# Босс: награда по тирам уже проверена в stage C; отметим видимость боссов на миникарте (иконка не падает).
+	var HudMinimap = load("res://scripts/hud_minimap.gd")
+	_assert(HudMinimap.new() != null, "world: minimap script loads with bosses/punitive icons")
+	var mm_tmp = HudMinimap.new(); mm_tmp.free()
+	print("[TEST] stage_world_balance_fixes done")

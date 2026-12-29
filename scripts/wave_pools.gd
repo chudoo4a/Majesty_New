@@ -183,7 +183,7 @@ static func fallback_window(biome: String) -> Dictionary:
 ## Выбор типа из окна пула с учётом слотов heavy/controller, ranged-капа и
 ## never_in_waves. Мутирует slots {"ranged", "heavy", "controller"}.
 ## Возвращает enum_name типа или "" (тогда main ставит RAT).
-static func pick_type(pool: Array, window: Dictionary, rules: Dictionary, slots: Dictionary) -> String:
+static func pick_type(pool: Array, window: Dictionary, rules: Dictionary, slots: Dictionary, mode: String = "") -> String:
 	var heavy: Array = window.get("heavy", [])
 	var ctrl: Array = window.get("controller", [])
 	var never: Array = rules.get("never_in_waves", [])
@@ -204,8 +204,14 @@ static func pick_type(pool: Array, window: Dictionary, rules: Dictionary, slots:
 			continue
 		if EnemyCatalog.is_ranged_type(ti) and int(slots.get("ranged", 0)) >= ranged_cap:
 			continue
+		if mode == "ranged" and not EnemyCatalog.is_ranged_type(ti):
+			continue
+		if mode == "heavy" and not heavy.has(nm):
+			continue
 		cand.append(nm)
 	if cand.is_empty():
+		if mode != "":
+			return ""
 		# Все слоты заняты — самый безопасный не-дальник из пула, иначе "".
 		for nm_v: Variant in pool:
 			var nm: String = str(nm_v)

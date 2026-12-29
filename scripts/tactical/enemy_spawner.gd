@@ -27,8 +27,10 @@ static func configure(world, e: Node, base_exp: int) -> void:
 	e.exp_to_next = base_exp
 
 static func wave_level_cap(p_lvl: int) -> int:
-	# P0/P1: до P6 — 2 (как раньше); дальше растёт каждые 6–8 давления до 12.
-	return 2 + mini(4, int(p_lvl / 6)) + mini(6, int(maxi(0, p_lvl - 24) / 8))
+	# P0/P1: до P6 — 2 (как раньше); после — быстрее к уровню start_lv (P15 → 7).
+	if p_lvl < 6:
+		return 2
+	return 2 + mini(4, int(p_lvl / 3)) + mini(6, int(maxi(0, p_lvl - 24) / 8))
 
 static func _pressure_dmg_mult(p_lvl: int) -> float:
 	return 1.0 + minf(0.012 * float(p_lvl), 0.48) + minf(0.006 * maxf(float(p_lvl - 40), 0.0), 0.36)
@@ -64,7 +66,9 @@ static func from_lair(world, lair: Node, type: int, role: String, is_sally: bool
 		world.inc_stat("lair_cap_blocked")
 		lair.notify_cap_blocked("lair_cap_blocked")
 		return null
-	if not world._can_auto_spawn_enemy():
+	# Защитники по тревоге могут занимать резервные слоты (allow_reserve=true),
+	# чтобы глобальный кап не обнулял тревогу логова.
+	if not world._can_auto_spawn_enemy(role == "defender"):
 		world.inc_stat("global_cap_blocked")
 		lair.notify_cap_blocked("global_cap_blocked")
 		world.record_world_event("global_cap_blocked", {"enemies": world.get_enemies().size(), "cap": world.global_auto_enemy_cap(), "source": "lair", "lair_id": lair.lair_id})
@@ -94,7 +98,7 @@ static func from_lair(world, lair: Node, type: int, role: String, is_sally: bool
 	# P0: логова не «мясо», но ранняя игра (P<10) не тронута: старт с 1 уровня при P<10/r=0.
 	var reinforcement_n: int = maxi(0, (int(lair.reinforcement) if "reinforcement" in lair else 0) - int(lair.training))
 	var reinforcement_bonus: int = mini(maxi(0, reinforcement_n - 1), 2)
-	var start_level: int = clampi(1 + reinforcement_bonus + int(p_lvl / 10), 1, maxi(1, cap_eff - 1))
+	var start_level: int = clampi(1 + reinforcement_bonus + mini(4, int(p_lvl / 8)), 1, maxi(1, cap_eff - 1))
 	if role == "defender":
 		start_level = mini(cap_eff, start_level + 1)
 	e.level = start_level

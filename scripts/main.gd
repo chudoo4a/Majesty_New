@@ -39,6 +39,8 @@ const RegionLoader = preload("res://scripts/tactical/region_loader.gd")
 const TalentTreesScript = preload("res://scripts/talent_trees.gd")
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
 const WavePools = preload("res://scripts/wave_pools.gd")
+const CaravanScript = preload("res://scripts/world/caravan.gd")
+const MiniPoiScript = preload("res://scripts/world/mini_poi.gd")
 const MissionGoal = preload("res://scripts/campaign_definition.gd").Goal
 var mission: Mission
 var expedition = null
@@ -83,10 +85,10 @@ const HUMAN_ANGER_DECAY_INTERVAL: float = 60.0
 const VILLAGE_RAID_MARKER_COST: int = 4
 # P1: карательный отряд короля людей.
 const PUNITIVE_ANGER_THRESHOLD: int = 100
-const PUNITIVE_WARNING_TIME: float = 75.0
-const PUNITIVE_COOLDOWN: float = 300.0
-const PUNITIVE_REWARD_GOLD: int = 45
-const PUNITIVE_XP_REWARD: int = 15
+const PUNITIVE_WARNING_TIME: float = 40.0
+const PUNITIVE_COOLDOWN: float = 240.0
+const PUNITIVE_REWARD_GOLD: int = 100
+const PUNITIVE_XP_REWARD: int = 40
 var _punitive_squad: Node = null
 var _punitive_warning_timer: float = 0.0
 var _punitive_cooldown: float = 0.0
@@ -138,6 +140,13 @@ var _wave_pools_checked: bool = false
 var _wave_pools_ok: bool = false
 var _wave_pools_data: Dictionary = {}
 var _wave_pools_rules: Dictionary = {}
+# Мирные активности мира: караваны, бродячие стаи, налёты логов, мини-POI.
+var caravans: Array = []
+var mini_pois: Array = []
+var _world_activity_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _caravan_timer: float = 60.0
+var _pack_timer: float = 75.0
+var _lair_raid_timer: float = 150.0
 var _home_sample_timer: float = 0.0
 const START_GOLD: int = 30
 const KING_BASE_HP: int = 100
@@ -181,6 +190,7 @@ var _meat_rng_seeded: bool = false
 var world_pressure_level: int = 0
 var _pressure_timer: float = 0.0
 var _pressure_interval: float = 20.0
+var _raider_far_time: Dictionary = {}
 var _distance_progress: float = 0.0
 var _last_king_pos: Vector2 = Vector2.ZERO
 var _ui_refresh_timer: float = 0.0
@@ -540,7 +550,7 @@ func get_ai_config() -> Dictionary:
 		},
 		"economy": {"start_gold": START_GOLD, "start_explore_reward_gold": 7, "start_explore_reward_exp": 14,
 			"explore_min_king_dist": EXPLORE_MIN_KING_DIST, "explore_flag_lifetime": EXPLORE_FLAG_LIFETIME},
-		"pressure": {"interval": _pressure_interval, "wave_min": 5, "wave_max": 14, "spawn_dist_min": 240.0, "spawn_dist_max": 420.0, "reserve_slots": PRESSURE_RESERVE_SLOTS, "hunter_fraction": 1.0, "hunter_max": 14, "ranged_max": 3, "brute_min_level": 2, "brute_chance": 0.30},
+		"pressure": {"interval": _pressure_interval, "wave_min": 5, "wave_max": 15, "spawn_dist_min": 240.0, "spawn_dist_max": 420.0, "reserve_slots": PRESSURE_RESERVE_SLOTS, "hunter_fraction": 1.0, "hunter_max": 14, "ranged_max": 3, "brute_min_level": 2, "brute_chance": 0.30},
 		"lairs": Lair.get_config_all(),
 		"camp": Camp.get_config_all(),
 		"global_auto_enemy_cap": global_auto_enemy_cap(),
@@ -849,15 +859,38 @@ func _spawn_sites() -> void:
 	for b: Dictionary in plan.bosses:
 		var bpos: Vector2 = b["pos"]
 		var be = _spawn_enemy_home(int(b["type"]) as Enemy.EnemyType, bpos, bpos, [], true, null, "guard")
+		# Видимый POI-маркер босса в мире (миникарта рисует боссов отдельно).
+		var bm := PoiMarker.new()
+		bm.poi_type = "boss_poi"
+		bm.global_position = bpos
+		add_child(bm)
 		inc_stat("boss_poi_spawned")
 		record_world_event("boss_poi_spawned", {
 			"type": int(b["type"]), "x": bpos.x, "y": bpos.y,
 			"enemy": str(be.name) if be != null and is_instance_valid(be) else ""})
+	for mp_data: Dictionary in plan.mini_pois:
+		var mp_node = MiniPoiScript.new()
+		mp_node.setup(str(mp_data.get("kind", "cache")), mp_data.get("pos", Vector2.ZERO))
+		add_child(mp_node)
+		mini_pois.append(mp_node)
+		record_world_event("mini_poi_spawned", {"kind": str(mp_node.kind), "x": mp_node.global_position.x, "y": mp_node.global_position.y})
+	_world_activity_rng.seed = int(map.map_seed) + 27182
+	_caravan_timer = _world_activity_rng.randf_range(45.0, 90.0)
+	_pack_timer = _world_activity_rng.randf_range(60.0, 100.0)
+	_lair_raid_timer = _world_activity_rng.randf_range(120.0, 180.0)
 
 func _clear_poi_markers() -> void:
 	for c in get_children():
 		if c is PoiMarker:
 			c.queue_free()
+	for c: Variant in caravans:
+		if is_instance_valid(c):
+			(c as Node).queue_free()
+	caravans.clear()
+	for mp: Variant in mini_pois:
+		if is_instance_valid(mp):
+			(mp as Node).queue_free()
+	mini_pois.clear()
 
 # ---------------------------------------------------------------------------
 # P0: враждебные деревни, грабёж, злость людей
@@ -1907,6 +1940,7 @@ func _process(delta: float) -> void:
 		_update_king_carriers_needed()
 		_update_world_pressure(delta)
 		_update_lairs(delta)
+		_update_world_activities(delta)
 		_update_camp(delta)
 		_update_villages(delta)
 		_update_human_anger(delta)
@@ -1961,6 +1995,7 @@ func _update_king_carriers_needed() -> void:
 
 func _update_world_pressure(delta: float) -> void:
 	if king == null or not is_instance_valid(king): return
+	_cleanup_pressure_raiders(delta)
 	# track progress distance (rewards movement slightly, but pressure still grows over time)
 	var moved := king.global_position.distance_to(_last_king_pos)
 	if _last_king_pos != Vector2.ZERO:
@@ -1978,6 +2013,257 @@ func _update_world_pressure(delta: float) -> void:
 	record_world_event("pressure_up", {"level": world_pressure_level, "dist": _distance_progress})
 	_show_note("Мир становится опаснее (уровень %d)" % world_pressure_level)
 	_spawn_pressure_wave()
+
+func _cleanup_pressure_raiders(delta: float) -> void:
+	# Рейдеры, отставшие от короля, распускаются, чтобы не копились у капа 160.
+	if king == null or not is_instance_valid(king):
+		return
+	var kp: Vector2 = king.global_position
+	var to_remove: Array = []
+	for e: Variant in enemies:
+		if not is_instance_valid(e):
+			continue
+		if ("alive" in e) and not bool(e.alive):
+			continue
+		if not ("role" in e) or str(e.role) != "raider":
+			continue
+		var id: int = int(e.get_instance_id())
+		if (e as Node2D).global_position.distance_to(kp) > 1500.0:
+			_raider_far_time[id] = float(_raider_far_time.get(id, 0.0)) + delta
+			if float(_raider_far_time[id]) >= 30.0:
+				_raider_far_time.erase(id)
+				to_remove.append(e)
+		elif _raider_far_time.has(id):
+			_raider_far_time.erase(id)
+	if to_remove.is_empty():
+		return
+	for e: Variant in to_remove:
+		enemies.erase(e)
+		_remove_hostile(e)
+		if is_instance_valid(e):
+			(e as Node).queue_free()
+	_invalidate_world_index()
+	if not _raider_far_time.is_empty():
+		# Чистим записи исчезнувших врагов.
+		var alive_ids: Dictionary = {}
+		for e2: Variant in enemies:
+			if is_instance_valid(e2):
+				alive_ids[int((e2 as Node).get_instance_id())] = true
+		for k: Variant in _raider_far_time.keys():
+			if not alive_ids.has(int(k)):
+				_raider_far_time.erase(k)
+
+func _alive_villages_list() -> Array:
+	var out: Array = []
+	for v: Variant in get_villages():
+		if not is_instance_valid(v) or not (v is Node2D):
+			continue
+		if ("alive" in v) and not bool(v.alive):
+			continue
+		if "state" in v and int(v.state) >= 5:
+			continue
+		out.append(v)
+	return out
+
+func _update_world_activities(delta: float) -> void:
+	if map == null:
+		return
+	_update_caravans(delta)
+	_update_mini_pois()
+	_caravan_timer -= delta
+	if _caravan_timer <= 0.0:
+		_caravan_timer = _world_activity_rng.randf_range(120.0, 180.0)
+		_try_spawn_caravan()
+	_pack_timer -= delta
+	if _pack_timer <= 0.0:
+		_pack_timer = _world_activity_rng.randf_range(90.0, 150.0)
+		_try_spawn_wandering_pack()
+	_lair_raid_timer -= delta
+	if _lair_raid_timer <= 0.0:
+		_lair_raid_timer = _world_activity_rng.randf_range(220.0, 300.0)
+		_try_spawn_lair_village_raid()
+
+func _update_caravans(delta: float) -> void:
+	if caravans.is_empty():
+		return
+	var gs: Array = get_goblins()
+	var keep: Array = []
+	for c: Variant in caravans:
+		if not is_instance_valid(c):
+			continue
+		var arrived: bool = c.tick(delta)
+		var plundered: bool = false
+		if c.alive:
+			for g: Variant in gs:
+				if not is_instance_valid(g) or not (g is Node2D):
+					continue
+				if ("alive" in g) and not bool(g.alive):
+					continue
+				if "state" in g and int(g.state) in [int(Goblin.State.FLEEING), int(Goblin.State.HEALING)]:
+					continue
+				if (g as Node2D).global_position.distance_to(c.global_position) <= 42.0:
+					plundered = true
+					var by: String = str(g.goblin_name) if ("goblin_name" in g) else str(g.name)
+					add_gold(int(c.gold))
+					add_human_anger(15, "caravan_raided")
+					inc_stat("caravan_raided")
+					record_world_event("caravan_raided", {"by": by, "gold": int(c.gold), "from": int(c.from_village), "to": int(c.to_village), "x": c.global_position.x, "y": c.global_position.y})
+					spawn_float_text(c.global_position + Vector2(0, -26), "+%d зол. (караван)" % int(c.gold), Color(1.0, 0.86, 0.3))
+					c.alive = false
+					c.queue_free()
+					break
+		if (not plundered) and arrived and is_instance_valid(c):
+			inc_stat("caravan_arrived")
+			record_world_event("caravan_arrived", {"from": int(c.from_village), "to": int(c.to_village), "x": c.global_position.x, "y": c.global_position.y})
+			c.queue_free()
+		elif (not plundered) and is_instance_valid(c) and c.alive:
+			keep.append(c)
+	caravans = keep
+
+func _update_mini_pois() -> void:
+	if mini_pois.is_empty():
+		return
+	var gs: Array = get_goblins()
+	var keep: Array = []
+	for p: Variant in mini_pois:
+		if not is_instance_valid(p) or p.used:
+			continue
+		var used: bool = false
+		for g: Variant in gs:
+			if not is_instance_valid(g) or not (g is Node2D):
+				continue
+			if ("alive" in g) and not bool(g.alive):
+				continue
+			if "state" in g and int(g.state) in [int(Goblin.State.FLEEING), int(Goblin.State.HEALING)]:
+				continue
+			if (g as Node2D).global_position.distance_to(p.global_position) > 42.0:
+				continue
+			used = true
+			var by: String = str(g.goblin_name) if ("goblin_name" in g) else str(g.name)
+			match str(p.kind):
+				"shrine":
+					for g2: Variant in gs:
+						if not is_instance_valid(g2) or not (g2 is Node2D):
+							continue
+						if ("alive" in g2) and not bool(g2.alive):
+							continue
+						if (g2 as Node2D).global_position.distance_to(p.global_position) <= 220.0:
+							var add_hp: int = int(ceil(float(g2.max_hp) * 0.25))
+							g2.hp = mini(int(g2.max_hp), int(g2.hp) + add_hp)
+					inc_stat("mini_poi_found")
+					record_world_event("mini_poi_found", {"kind": "shrine", "by": by, "x": p.global_position.x, "y": p.global_position.y})
+					_show_note("Святилище: отряд немного исцелился")
+				"waystone":
+					if g.has_method("gain_exp"):
+						g.gain_exp(15, "waystone")
+					inc_stat("mini_poi_found")
+					record_world_event("mini_poi_found", {"kind": "waystone", "by": by, "exp": 15, "x": p.global_position.x, "y": p.global_position.y})
+					_show_note("Путевой камень: +15 опыта")
+				_:
+					add_gold(20)
+					inc_stat("mini_poi_found")
+					record_world_event("mini_poi_found", {"kind": "cache", "by": by, "gold": 20, "x": p.global_position.x, "y": p.global_position.y})
+					spawn_float_text(p.global_position + Vector2(0, -26), "+20 зол. (схрон)", Color(1.0, 0.86, 0.3))
+			p.used = true
+			p.queue_free()
+			break
+		if not used and is_instance_valid(p):
+			keep.append(p)
+	mini_pois = keep
+
+func _try_spawn_caravan() -> void:
+	if caravans.size() >= 2 or map == null:
+		return
+	var vs: Array = _alive_villages_list()
+	if vs.size() < 2:
+		return
+	var i1: int = _world_activity_rng.randi_range(0, vs.size() - 1)
+	var i2: int = _world_activity_rng.randi_range(0, vs.size() - 2)
+	if i2 >= i1:
+		i2 += 1
+	var v1 = vs[i1]
+	var v2 = vs[i2]
+	var a: Vector2 = (v1 as Node2D).global_position
+	var b: Vector2 = (v2 as Node2D).global_position
+	if a.distance_to(b) < 300.0:
+		return
+	var c = CaravanScript.new()
+	add_child(c)
+	c.setup(map, a, b, int(v1.village_id), int(v2.village_id), _world_activity_rng)
+	caravans.append(c)
+	inc_stat("caravan_spawned")
+	record_world_event("caravan_spawned", {"from": int(v1.village_id), "to": int(v2.village_id), "gold": int(c.gold), "x": a.x, "y": a.y})
+
+func _try_spawn_wandering_pack() -> void:
+	if map == null or lairs.is_empty() or not _can_auto_spawn_enemy(true):
+		return
+	var alive_lairs: Array = []
+	for l: Variant in lairs:
+		if is_instance_valid(l) and ("alive" in l) and bool(l.alive):
+			alive_lairs.append(l)
+	if alive_lairs.is_empty():
+		return
+	var l1 = alive_lairs[_world_activity_rng.randi_range(0, alive_lairs.size() - 1)]
+	var pos: Vector2 = _snap_world_pos((l1 as Node2D).global_position)
+	if alive_lairs.size() >= 2:
+		var l2 = alive_lairs[_world_activity_rng.randi_range(0, alive_lairs.size() - 1)]
+		if l2 == l1:
+			l2 = alive_lairs[(alive_lairs.find(l1) + 1) % alive_lairs.size()]
+		var path: PackedVector2Array = map.get_path_world((l1 as Node2D).global_position, (l2 as Node2D).global_position)
+		if path.size() >= 2:
+			pos = _snap_world_pos(path[int(path.size() / 2)])
+	var etype: int = int(l1.exit_enemy_type)
+	var count: int = _world_activity_rng.randi_range(3, 5)
+	var spawned: int = 0
+	for _i in range(count):
+		if not _can_auto_spawn_enemy(true):
+			break
+		var off: Vector2 = Vector2(_world_activity_rng.randf_range(-46.0, 46.0), _world_activity_rng.randf_range(-46.0, 46.0))
+		var p: Vector2 = _snap_world_pos(pos + off)
+		var e = _spawn_enemy_home(etype as Enemy.EnemyType, p, pos, [], false, null, "stray")
+		if e != null:
+			spawned += 1
+	if spawned > 0:
+		inc_stat("pack_spawned")
+		record_world_event("pack_travel", {"type": str(Enemy.EnemyType.keys()[etype]) if etype >= 0 and etype < Enemy.EnemyType.keys().size() else str(etype), "lair_id": int(l1.lair_id), "count": spawned, "x": pos.x, "y": pos.y})
+
+func _try_spawn_lair_village_raid() -> void:
+	if map == null or lairs.is_empty() or not _can_auto_spawn_enemy(true):
+		return
+	var vs: Array = _alive_villages_list()
+	if vs.is_empty():
+		return
+	var alive_lairs: Array = []
+	for l: Variant in lairs:
+		if is_instance_valid(l) and ("alive" in l) and bool(l.alive) and l.get_bound_count() >= 2:
+			alive_lairs.append(l)
+	if alive_lairs.is_empty():
+		return
+	var l = alive_lairs[_world_activity_rng.randi_range(0, alive_lairs.size() - 1)]
+	var best_v: Variant = null
+	var best_d: float = 1e18
+	for v: Variant in vs:
+		var d: float = (l as Node2D).global_position.distance_to((v as Node2D).global_position)
+		if d < best_d:
+			best_d = d
+			best_v = v
+	if best_v == null or best_d > 2400.0:
+		return
+	var vpos: Vector2 = (best_v as Node2D).global_position
+	var etype: int = int(l.exit_enemy_type)
+	var count: int = mini(3, _world_activity_rng.randi_range(2, 3))
+	var spawned: int = 0
+	for i in range(count):
+		if not _can_auto_spawn_enemy(true):
+			break
+		var ang: float = _world_activity_rng.randf_range(0.0, TAU)
+		var p: Vector2 = _snap_world_pos(vpos + Vector2(cos(ang), sin(ang)) * _world_activity_rng.randf_range(70.0, 120.0))
+		var e = _spawn_enemy_home(etype as Enemy.EnemyType, p, vpos, [], false, null, "stray")
+		if e != null:
+			spawned += 1
+	if spawned > 0:
+		inc_stat("lair_village_raid")
+		record_world_event("lair_village_raid", {"lair_id": int(l.lair_id), "village_id": int(best_v.village_id) if ("village_id" in best_v) else -1, "count": spawned, "x": vpos.x, "y": vpos.y})
 
 func _spawn_biome_resources() -> void:
 	if map == null: return
@@ -2285,7 +2571,8 @@ func _spawn_pressure_wave() -> void:
 		inc_stat("global_cap_blocked")
 		record_world_event("global_cap_blocked", {"enemies": get_enemies().size(), "cap": global_auto_enemy_cap(), "source": "pressure"})
 		return
-	var n: int = 5 + mini(int(world_pressure_level), 4) + mini(5, int(maxi(0, int(world_pressure_level) - 4) / 5))
+	var pressure_lvl: int = int(world_pressure_level)
+	var n: int = 5 + mini(pressure_lvl, 4) + mini(6, int(maxi(0, pressure_lvl - 6) / 2))
 	var anchor: Vector2 = _find_pressure_spawn_pos()
 	if anchor == Vector2.ZERO:
 		record_world_event("pressure_wave_spawned", {"level": world_pressure_level, "count": 0, "reason": "no_spawn_pos"})
@@ -2311,7 +2598,22 @@ func _spawn_pressure_wave() -> void:
 	var pool_slots: Dictionary = {"ranged": 0, "heavy": 0, "controller": 0}
 	var non_rat_needed: int = int(ceil(float(n) * 0.5))
 	var hunter_cap: int = clampi(int(ceil(float(n) * 1.0)), 1, 14)
-	var start_lv: int = clampi(1 + int(world_pressure_level / 2), 1, 12)
+	var start_lv: int = clampi(1 + int(pressure_lvl / 2), 1, 12)
+	var never_names: Array = _wave_pools_rules.get("never_in_waves", [])
+	var pool_has_ranged: bool = false
+	for nm_v: Variant in pool_names:
+		var nm_s: String = str(nm_v)
+		if never_names.has(nm_s):
+			continue
+		var nm_i: int = EnemyCatalog.enum_index(nm_s)
+		if nm_i >= 0 and EnemyCatalog.is_ranged_type(nm_i):
+			pool_has_ranged = true
+			break
+	var forced_ranged: int = 0
+	if pool_has_ranged and pressure_lvl >= 6:
+		forced_ranged = 2 if pressure_lvl >= 12 else 1
+	forced_ranged = mini(forced_ranged, n)
+	var forced_heavy: bool = pressure_lvl >= 16 and not (win.get("heavy", []) as Array).is_empty()
 	var spawned_meta: Array = []
 	var biome_counts: Dictionary = {}
 	var hunters_assigned: int = 0
@@ -2322,15 +2624,20 @@ func _spawn_pressure_wave() -> void:
 			break
 		var want_hunter: bool = hunters_assigned < hunter_cap
 		var t: Enemy.EnemyType = Enemy.EnemyType.RAT
-		# B2: состав волны — только из окна пула биома/давления. Хвост волны
-		# (i >= non_rat_needed) в 55% случаев берёт тип из пула, иначе RAT.
-		# BRUTE-пок P>=2 убран: BRUTE доступен только как heavy в rocky_ridge P>=32.
-		# Слоты heavy/controller <=1 и ranged-кап соблюдает WavePools.pick_type.
-		if i < non_rat_needed or randf() < 0.55:
-			var pick_name: String = WavePools.pick_type(pool_names, win, _wave_pools_rules, pool_slots)
-			var pick_idx: int = EnemyCatalog.enum_index(pick_name) if pick_name != "" else -1
-			if pick_idx >= 0:
-				t = Enemy.EnemyType.values()[pick_idx]
+		# B2: состав волны — из окна пула биома/давления.
+		# С P>=10 убираем RAT-хвост; гарантируем ranged (1-2) и heavy (P>=16).
+		var pick_name: String = ""
+		if int(pool_slots.get("ranged", 0)) < forced_ranged:
+			pick_name = WavePools.pick_type(pool_names, win, _wave_pools_rules, pool_slots, "ranged")
+		if pick_name == "" and forced_heavy and int(pool_slots.get("heavy", 0)) == 0:
+			pick_name = WavePools.pick_type(pool_names, win, _wave_pools_rules, pool_slots, "heavy")
+			forced_heavy = false
+		if pick_name == "":
+			if pressure_lvl >= 10 or i < non_rat_needed or randf() < 0.55:
+				pick_name = WavePools.pick_type(pool_names, win, _wave_pools_rules, pool_slots)
+		var pick_idx: int = EnemyCatalog.enum_index(pick_name) if pick_name != "" else -1
+		if pick_idx >= 0:
+			t = Enemy.EnemyType.values()[pick_idx]
 		var is_hunter: bool = want_hunter and t != Enemy.EnemyType.BRUTE
 		var p: Vector2 = anchor
 		for _try in range(6):
@@ -2374,12 +2681,17 @@ func _find_pressure_spawn_pos() -> Vector2:
 		var dt: Vector2 = king.target_position - king_pos
 		if dt.length() > 8.0:
 			fwd = dt.normalized()
+	if fwd == Vector2.ZERO and map != null and "finish_cell" in map:
+		var fp: Vector2 = map.grid_to_world(map.finish_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
+		var df: Vector2 = fp - king_pos
+		if df.length() > 8.0:
+			fwd = df.normalized()
 	var best_fallback: Vector2 = Vector2.ZERO
 	var best_fallback_score: float = 1e9
 	for _i in 24:
 		var ang: float = randf() * TAU
-		if fwd != Vector2.ZERO and randf() < 0.65:
-			ang = fwd.angle() + randf_range(-1.05, 1.05)
+		if fwd != Vector2.ZERO and randf() < 0.85:
+			ang = fwd.angle() + randf_range(-0.9, 0.9)
 		var dist: float = randf_range(240.0, 420.0)
 		var p: Vector2 = king_pos + Vector2(cos(ang), sin(ang)) * dist
 		var cell: Vector2i = map.world_to_grid(p)
@@ -2691,9 +3003,13 @@ func on_goblin_died(g: Node, attacker: Node = null) -> void:
 	goblins.erase(g)
 	_invalidate_world_index()
 
-## Этап C: награда за убийство босса-POI (плейсхолдер до P15 — 40 золота / 35 XP).
-const BOSS_POI_GOLD_REWARD: int = 40
-const BOSS_POI_XP_REWARD: int = 35
+## Награда за убийство босса-POI: растёт по тиру (T7..T10).
+const BOSS_REWARD_BY_TIER := {
+	7: {"gold": 150, "exp": 100},
+	8: {"gold": 200, "exp": 130},
+	9: {"gold": 260, "exp": 160},
+	10: {"gold": 320, "exp": 200},
+}
 
 static func boss_kill_reward(enemy_type: int) -> Dictionary:
 	if enemy_type < 0:
@@ -2701,7 +3017,9 @@ static func boss_kill_reward(enemy_type: int) -> Dictionary:
 	var def: Dictionary = EnemyCatalog.def_for(enemy_type)
 	if not bool(def.get("is_boss", false)):
 		return {}
-	return {"gold": BOSS_POI_GOLD_REWARD, "exp": BOSS_POI_XP_REWARD}
+	var tier: int = int(def.get("tier", 7))
+	var row: Dictionary = BOSS_REWARD_BY_TIER.get(tier, {"gold": 120 + tier * 20, "exp": 80 + tier * 18})
+	return {"gold": int(row.get("gold", 0)), "exp": int(row.get("exp", 0))}
 
 func on_enemy_died(e: Node, killer: Node = null) -> void:
 	sim_stats["enemy_died"] = int(sim_stats.get("enemy_died",0)) + 1
@@ -2753,7 +3071,11 @@ func on_enemy_died(e: Node, killer: Node = null) -> void:
 				"exp": int(boss_reward.get("exp", 0)),
 				"x": e.global_position.x, "y": e.global_position.y,
 			})
-			if killer != null and is_instance_valid(killer) and killer.has_method("gain_exp"):
+			# XP за босса делится между участниками боя; если участников нет — убийце.
+			var boss_parts: Array = _enemy_participants(e, killer)
+			if not boss_parts.is_empty():
+				_split_reward(boss_parts, 0, int(boss_reward.get("exp", 0)), "boss")
+			elif killer != null and is_instance_valid(killer) and killer.has_method("gain_exp"):
 				killer.gain_exp(int(boss_reward.get("exp", 0)), "boss")
 		# M1: мясо с убитых по таблице (пауки и крысы стоянки исключены; привязанные к логову — шанс ×0.6).
 		_drop_meat_for_enemy(e)
