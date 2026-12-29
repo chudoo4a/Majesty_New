@@ -235,6 +235,14 @@ Winrate ниже цели 48–55%. Это **не регрессия 7A**: ст�
 
 **Окружение (не код 7C):** prod `C:\Goblin-king\project.godot` потерял `window/size/viewport_width=1280` / `viewport_height=720` (остались дефолты 1152×648), из-за чего `root.get_visible_rect()` после смены размера возвращал 0.9×size и `tests/ui.gd` падал на 12 проверках раскладки — симптом воспроизводился и на чистом 7B. Строки восстановлены; dev и Linux-репозиторий содержали их всегда.
 
+## Шаги 10–11 — раскол `_decide_impl`: скоринг в планировщик, исполнение в GoblinActions (29.12.2026)
+
+Изменения: `goblin_combat_planner.gd` — `evaluate_attack_candidate(g, policy_pref, state)` и `evaluate_lair_candidate(g, policy_pref, under_attack, state)` (прежние формулы/ветки/телеметрия NO_ATTACK побитово, общее состояние — словарь `state` по ссылке); новый `scripts/goblin_actions.gd` — `execute(g, ctx)` с прежним `match best_action` и `_record_action_history`; `goblin.gd` — вызовы вместо двух блоков (`_decide_impl` 629 → ~470 строк), `goblin_brain.gd` — уточнён заголовок модуля.
+
+**Тесты:** `run_tests.gd` **1961/0** (+15: engage-lock/кулдаун NO_ATTACK/логово в `evaluate_*`, интеграционный `_decide()` через извлечённые вызовы, `GoblinActions.execute` для wander/attack/collect_key), `ui.gd`/`living_world.gd`/`campaign_maps.gd`/`living_series.gd` failures=0, `sim_stats` mixed 20 с seed 555: `seconds=20.0`, `decisions=1113`, `enemy_think_deferred=328`, `world_events=118`, `telemetry_schema=2`, exit 0 — счётчики идентичны базе 7C/7B.
+
+**A/B 30 сидов (7C → шаги 10–11):** 6 побед / 21 поражение / 3 таймаута, ошибок 0 — исходы совпали с базой **на всех 30 сидах**, полностью идентичные `row` (trace/seconds/progress/deaths/…) — **30/30**. Рефакторинг поведенчески нейтрален.
+
 ## Что проверять в следующих экспериментах
 
 - Серии из нескольких карт с переносом лидеров (рост силы отряда).

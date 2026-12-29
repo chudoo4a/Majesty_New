@@ -8,6 +8,7 @@ const NavigationScript = preload("res://scripts/navigation.gd")
 const GoblinBrainScript = preload("res://scripts/goblin_brain.gd")
 const GoblinProgressionScript = preload("res://scripts/goblin_progression.gd")
 const GoblinCombatPlannerScript = preload("res://scripts/goblin_combat_planner.gd")
+const GoblinActionsScript = preload("res://scripts/goblin_actions.gd")
 const MeatDropsScript = preload("res://scripts/meat_drops.gd")
 const TalentTreesScript = preload("res://scripts/talent_trees.gd")
 const CampShopScript = preload("res://scripts/camp_shop.gd")
@@ -2412,83 +2413,15 @@ func _decide_impl() -> void:
 		best_score = GoblinBrainScript.WANDER_BASE_SCORE
 		best_action = "wander"
 
-	# --- Fight nearby enemy (group-aware) ---
-	var plan: Dictionary = {}
-	if _engage_lock_cd <= 0.0:
-		# P2: при активном policy tree план уже посчитан в _build_context этого же кадра.
-		if policy_pref != "" and not policy_attack_plan_cache.is_empty():
-			plan = policy_attack_plan_cache
-		else:
-			plan = _best_attack_plan(false)
-		if plan.has("target") and plan["target"] != null and not plan.get("rejected", false):
-			var es: float = float(plan["score"])
-			# If this enemy has an open bounty, make it more tempting; bravado boosts showoff kills
-			var bounty_bonus: float = _bounty_bonus_for_target(plan["target"])
-			es += bounty_bonus
-			if bounty_bonus > 0.0:
-				es += 0.15 * _bravado()
-			# high-level goblins may pick a bit more dangerous public fights
-			if _bravado() > 0.3 and bounty_bonus > 0.0 and float(hp) / float(maxi(1,max_hp)) >= 0.7:
-				es += 0.08 * _bravado()
-			# Ролевой вес: воины охотнее идут в бой, а не в переноску/сбор
-			if goblin_type == GoblinType.WARRIOR:
-				es *= 1.4
-			es += float(drives.get("bravado", 0.0)) * 0.15 + float(drives.get("pack", 0.0)) * 0.10 + float(drives.get("loyalty", 0.0)) * 0.10
-			es += _policy_bonus_for("attack", 0.25, POLICY_BONUS_MAX)
-			candidates.append({"action":"attack","score":es,"reason":"attack_plan","ratio":float(plan.get("ratio",0.0)),"required":float(plan.get("required",0.0)),"target":plan["target"]})
-			if es > best_score:
-				best_score = es
-				best_action = "attack"
-				_attack_target = plan["target"]
-		elif plan.has("target") and plan.get("rejected", false):
-			candidates.append({"action":"attack_rejected","score":float(plan.get("ratio",0.0)),"reason":"too_risky_ratio","ratio":float(plan.get("ratio",0.0)),"required":float(plan.get("required",0.0))})
-		else:
-			_no_attack_log_cd = maxf(0.0, _no_attack_log_cd - 0.3)
-			if _no_attack_log_cd <= 0.0:
-				var ne: Node2D = _find_nearest_enemy()
-				if ne != null and global_position.distance_to(ne.global_position) < 260.0:
-					_no_attack_log_cd = 3.0
-					# compute diagnostic reason
-					var reason := "plan_rejected"
-					var ratio_v := 0.0
-					var req_v := 0.0
-					var allies_v := 0
-					var enemy_power_v := 0.0
-					if plan.has("ratio"):
-						ratio_v = float(plan.get("ratio", 0.0))
-						req_v = float(plan.get("required", 0.0))
-						allies_v = int(plan.get("allies", 0))
-						enemy_power_v = float(plan.get("enemy_power", 0.0))
-						if ratio_v < req_v:
-							reason = "too_risky_ratio"
-					if _logs_enabled():
-						_log("NO_ATTACK nearby=%s d=%.0f hp=%d/%d motiv=%.0f ratio=%.2f req=%.2f allies=%d" % [str(ne.name), global_position.distance_to(ne.global_position), hp, max_hp, carry_motivation, ratio_v, req_v, allies_v])
-					_stat("no_attack")
-					_record_decision("no_attack", reason, ratio_v, ne, {"dist": global_position.distance_to(ne.global_position), "hp": hp, "hp_max": max_hp, "motivation": carry_motivation, "ratio": ratio_v, "required": req_v, "allies": allies_v, "enemy_power": enemy_power_v})
-
+	# --- Fight nearby enemy (group-aware): скоринг вынесен в GoblinCombatPlanner (шаг 10) ---
+	var decide_state: Dictionary = {"candidates": candidates, "best_score": best_score, "best_action": best_action}
+	var plan: Dictionary = GoblinCombatPlannerScript.evaluate_attack_candidate(self, policy_pref, decide_state)
 	# --- Штурм логова (только если игрок назначил награду за логово) ---
 	# Под атакой гоблин не ломает то, что не причиняет вреда, а отвечает угрозе.
-	var best_lair_plan: Dictionary = {}
 	var under_attack: bool = _under_attack_now()
-	if world != null and world.has_method("get_lairs") and _engage_lock_cd <= 0.0 and not under_attack:
-		# P1-A: при активном policy tree план логова уже посчитан в _build_context.
-		if policy_pref != "" and not policy_lair_plan_cache.is_empty():
-			best_lair_plan = policy_lair_plan_cache
-		else:
-			best_lair_plan = _best_lair_attack_plan()
-		if best_lair_plan.has("target") and best_lair_plan["target"] != null and not best_lair_plan.get("rejected", false):
-			var ls: float = float(best_lair_plan["score"]) + _bounty_bonus_for_target(best_lair_plan["target"])
-			ls += float(drives.get("greed", 0.0)) * 0.10 + float(drives.get("bravado", 0.0)) * 0.10
-			ls += _policy_bonus_for("attack_lair", 0.25, POLICY_BONUS_MAX)
-			candidates.append({"action":"attack_lair","score":ls,"reason":"lair_bounty","ratio":float(best_lair_plan.get("ratio",0.0)),"required":float(best_lair_plan.get("required",0.0)),"target":best_lair_plan["target"]})
-			if ls > best_score:
-				best_score = ls
-				best_action = "attack_lair"
-				_attack_target = best_lair_plan["target"]
-		elif best_lair_plan.get("rejected", false):
-			candidates.append({"action":"attack_lair_rejected","score":float(best_lair_plan.get("ratio",0.0)),"reason":"too_risky_ratio","ratio":float(best_lair_plan.get("ratio",0.0)),"required":float(best_lair_plan.get("required",0.0))})
-	elif under_attack and world != null and world.has_method("get_lairs") and _has_lair_bounty():
-		candidates.append({"action":"attack_lair_rejected","score":0.0,"reason":"under_attack","ratio":0.0,"required":0.0})
+	var best_lair_plan: Dictionary = GoblinCombatPlannerScript.evaluate_lair_candidate(self, policy_pref, under_attack, decide_state)
+	best_score = float(decide_state["best_score"])
+	best_action = str(decide_state["best_action"])
 
 	# --- Социальные действия: оценка вынесена в GoblinBrain ---
 	for cand: Variant in brain.evaluate_social(self):
@@ -2639,104 +2572,14 @@ func _decide_impl() -> void:
 		_record_decision(best_action, reason, best_score, dec_target, extra, alts)
 		_last_choice_action = best_action
 
-	_record_action_history(best_action)
-	match best_action:
-		"carry":
-			_cancel_roam()
-			_start_carry()
-		"stone":
-			_cancel_roam()
-			_clear_intents()
-			if _gather_target != null and is_instance_valid(_gather_target):
-				_go_to(_gather_target.global_position)
-				state = State.GATHERING
-		"eat_food":
-			_cancel_roam()
-			_clear_intents()
-			if _gather_target != null and is_instance_valid(_gather_target):
-				_go_to(_gather_target.global_position)
-				state = State.MOVE_TO_TARGET
-				set_meta("want_eat", true)
-		"gold":
-			_clear_intents()
-			if _gather_target != null and is_instance_valid(_gather_target):
-				# Не пересобираем AStar-маршрут на каждом тике, если уже идём к этой же куче.
-				var keep_gold_path: bool = state == State.GATHERING and not path.is_empty() \
-					and target_pos.distance_to(_gather_target.global_position) < 10.0
-				if not keep_gold_path:
-					_go_to(_gather_target.global_position)
-				state = State.GATHERING
-		"rally":
-			_cancel_roam()
-			_clear_intents()
-			if _gather_target != null and is_instance_valid(_gather_target):
-				_go_to(_gather_target.global_position)
-				state = State.MOVE_TO_TARGET
-		"explore":
-			_clear_intents()
-			if _gather_target != null and is_instance_valid(_gather_target):
-				_go_to(_gather_target.global_position)
-				state = State.GATHERING
-		"raid_village":
-			if raid_village != null and is_instance_valid(raid_village) and not raid_target.is_empty():
-				_start_loot(raid_village, raid_target)
-		"collect_flag":
-			_cancel_roam()
-			var flag_target_node: Node2D = _gather_target as Node2D if is_instance_valid(_gather_target) and _gather_target is Node2D else null
-			_start_collect_flag(flag_target_node)
-		"collect_key", "rescue_cage":
-			_cancel_roam()
-			_clear_intents()
-			_exp_goal_kind = best_action
-			_exp_goal_pos = chosen_cand.get("pos", Vector2.ZERO) if chosen_cand.has("pos") else Vector2.ZERO
-			_exp_goal_index = int(chosen_cand.get("index", -1))
-			if state != State.GATHERING or path.is_empty() or target_pos.distance_to(_exp_goal_pos) > 10.0:
-				_go_to(_exp_goal_pos)
-			state = State.GATHERING
-		"seek_ally", "follow_warrior", "follow_pack":
-			_cancel_roam()
-			_clear_intents()
-			if _gather_target != null and is_instance_valid(_gather_target):
-				_go_to((_gather_target as Node2D).global_position)
-				state = State.MOVE_TO_TARGET
-		"attack":
-			_cancel_roam()
-			_clear_intents()
-			state = State.ATTACKING
-			_attack_commit_cd = ATTACK_COMMIT_TIME
-			if _attack_target != null and is_instance_valid(_attack_target):
-				var ratio_v: float = float(plan.get("ratio", 0.0))
-				var req_v: float = float(plan.get("required", 0.0))
-				if _logs_enabled():
-					_log("ATTACK target=%s ratio=%.2f req=%.2f hp=%d/%d motiv=%.0f" % [str(_attack_target.name), ratio_v, req_v, hp, max_hp, carry_motivation])
-				_stat("attack_started")
-		"attack_lair":
-			_cancel_roam()
-			_clear_intents()
-			state = State.ATTACKING
-			_attack_commit_cd = ATTACK_COMMIT_TIME
-			if _attack_target != null and is_instance_valid(_attack_target):
-				if _logs_enabled():
-					_log("ATTACK_LAIR target=%s ratio=%.2f req=%.2f hp=%d/%d" % [str(_attack_target.name), float(best_lair_plan.get("ratio", 0.0)), float(best_lair_plan.get("required", 0.0)), hp, max_hp])
-				_stat("attack_lair_started")
-				var lid_now: int = int(_attack_target.get_instance_id())
-				if lid_now != _last_attack_lair_id:
-					_last_attack_lair_id = lid_now
-					_stat("attack_lair_new_target")
-		"wander":
-			_clear_intents()
-			if state != State.WANDER:
-				state = State.WANDER
-				_pick_wander_target()
-			elif path.is_empty() or _arrived_at_target():
-				_pick_wander_target()
-		_:
-			_clear_intents()
-			if state != State.WANDER and state != State.MOVE_TO_TARGET and state != State.GUARDING:
-				state = State.WANDER
-				_pick_wander_target()
-			elif state == State.WANDER and (path.is_empty() or _arrived_at_target()):
-				_pick_wander_target()
+	GoblinActionsScript.execute(self, {
+		"best_action": best_action,
+		"plan": plan,
+		"best_lair_plan": best_lair_plan,
+		"raid_village": raid_village,
+		"raid_target": raid_target,
+		"chosen_cand": chosen_cand,
+	})
 
 func _carry_need_factor() -> float:
 	if king == null:

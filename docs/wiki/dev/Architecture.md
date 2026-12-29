@@ -141,6 +141,8 @@ flowchart TD
 | LOD-полосы гоблина | `goblin._update_lod`/`_redraw_allowed` (4 полосы по расстоянию до короля, шаг перерисовки `[1,2,4,12]`, пересчёт 0.5 с) — только слой отрисовки, числа/ИИ не тронуты; LOD3 у врага отклонён по A/B (см. Decisions 7C) | Внедрено (этап 7C) |
 | `LiveRunWriter` (`scripts/live_run_writer.gd`) | gzip (`StreamPeerGZIP`) + атомарная запись `.json.gz` (`.tmp` → rename), `write_async` (Thread) для чекпоинтов, `write_sync`/`wait_idle` для финализации; `main` — `LIVE_RUN_SUFFIX=".json.gz"` и кэш метаданных на сессию | Внедрено (этап 7C) |
 | Пул float-текстов `main` | Кольцевой буфер из 96 `Label` (`FLOAT_TEXT_MAX`), `_tick_float_texts(delta)` в `_process`; без `Label.new()`/`Tween` на каждый удар | Внедрено (этап 7C) |
+| `GoblinCombatPlanner.evaluate_attack_candidate` / `evaluate_lair_candidate` | Скоринг кандидатов «атака»/«штурм логова» из `_decide_impl` (формулы, `attack_*_rejected`, NO_ATTACK-диагностика); общее состояние — словарь `state` по ссылке, `plan`/`best_lair_plan` возвращаются наружу | Внедрено (шаг 10) |
+| `GoblinActions` (`scripts/goblin_actions.gd`) | Исполнение выбранного действия: прежний `match best_action` из `_decide_impl`, `execute(g, ctx)` без `class_name` и preload гоблина (enum через `g.State.*`) | Внедрено (шаг 11) |
 
 Правило для каждого шага: сначала тест на ошибочный сценарий/инвариант, затем перенос кода, затем сверка `tests/run_tests.gd` (751+), `mixed` 60 с, `village_raid` 120 с и `punitive_expedition` 300 с на фиксированных сидах.
 

@@ -310,3 +310,96 @@ static func best_attack_plan(g: Variant, defend_king: bool, ctx: RefCounted = nu
 		best_rejected["rejected"] = true
 		return best_rejected
 	return best
+
+# --- Шаг 10: скоринг кандидатов «атака»/«штурм логова» из Goblin._decide_impl ---
+# Перенесено побитово из _decide_impl: формулы, порядок веток и побочные эффекты
+# (кандидаты, _attack_target, NO_ATTACK-телеметрия) сохраняются, RNG не расходится.
+# state {"candidates": Array, "best_score": float, "best_action": String} — по ссылке.
+
+## Скоринг кандидата «атака» (plan — из policy-кэша или best_attack_plan).
+## Возвращает plan для decision-log/исполнения; при активном engage-lock — пустой словарь.
+static func evaluate_attack_candidate(g: Variant, policy_pref: String, state: Dictionary) -> Dictionary:
+	var plan: Dictionary = {}
+	if g._engage_lock_cd > 0.0:
+		return plan
+	# P2: при активном policy tree план уже посчитан в _build_context этого же кадра.
+	if policy_pref != "" and not g.policy_attack_plan_cache.is_empty():
+		plan = g.policy_attack_plan_cache
+	else:
+		plan = g._best_attack_plan(false)
+	var candidates: Array = state["candidates"]
+	var best_score: float = state["best_score"]
+	if plan.has("target") and plan["target"] != null and not plan.get("rejected", false):
+		var es: float = float(plan["score"])
+		# If this enemy has an open bounty, make it more tempting; bravado boosts showoff kills
+		var bounty_bonus: float = g._bounty_bonus_for_target(plan["target"])
+		es += bounty_bonus
+		if bounty_bonus > 0.0:
+			es += 0.15 * g._bravado()
+		# high-level goblins may pick a bit more dangerous public fights
+		if g._bravado() > 0.3 and bounty_bonus > 0.0 and float(g.hp) / float(maxi(1, g.max_hp)) >= 0.7:
+			es += 0.08 * g._bravado()
+		# Ролевой вес: воины охотнее идут в бой, а не в переноску/сбор
+		if g.goblin_type == g.GoblinType.WARRIOR:
+			es *= 1.4
+		es += float(g.drives.get("bravado", 0.0)) * 0.15 + float(g.drives.get("pack", 0.0)) * 0.10 + float(g.drives.get("loyalty", 0.0)) * 0.10
+		es += g._policy_bonus_for("attack", 0.25, g.POLICY_BONUS_MAX)
+		candidates.append({"action":"attack","score":es,"reason":"attack_plan","ratio":float(plan.get("ratio",0.0)),"required":float(plan.get("required",0.0)),"target":plan["target"]})
+		if es > best_score:
+			state["best_score"] = es
+			state["best_action"] = "attack"
+			g._attack_target = plan["target"]
+	elif plan.has("target") and plan.get("rejected", false):
+		candidates.append({"action":"attack_rejected","score":float(plan.get("ratio",0.0)),"reason":"too_risky_ratio","ratio":float(plan.get("ratio",0.0)),"required":float(plan.get("required",0.0))})
+	else:
+		g._no_attack_log_cd = maxf(0.0, g._no_attack_log_cd - 0.3)
+		if g._no_attack_log_cd <= 0.0:
+			var ne: Node2D = g._find_nearest_enemy()
+			if ne != null and g.global_position.distance_to(ne.global_position) < 260.0:
+				g._no_attack_log_cd = 3.0
+				# compute diagnostic reason
+				var reason := "plan_rejected"
+				var ratio_v := 0.0
+				var req_v := 0.0
+				var allies_v := 0
+				var enemy_power_v := 0.0
+				if plan.has("ratio"):
+					ratio_v = float(plan.get("ratio", 0.0))
+					req_v = float(plan.get("required", 0.0))
+					allies_v = int(plan.get("allies", 0))
+					enemy_power_v = float(plan.get("enemy_power", 0.0))
+					if ratio_v < req_v:
+						reason = "too_risky_ratio"
+				if g._logs_enabled():
+					g._log("NO_ATTACK nearby=%s d=%.0f hp=%d/%d motiv=%.0f ratio=%.2f req=%.2f allies=%d" % [str(ne.name), g.global_position.distance_to(ne.global_position), g.hp, g.max_hp, g.carry_motivation, ratio_v, req_v, allies_v])
+				g._stat("no_attack")
+				g._record_decision("no_attack", reason, ratio_v, ne, {"dist": g.global_position.distance_to(ne.global_position), "hp": g.hp, "hp_max": g.max_hp, "motivation": g.carry_motivation, "ratio": ratio_v, "required": req_v, "allies": allies_v, "enemy_power": enemy_power_v})
+	return plan
+
+## Скоринг кандидата «штурм логова» (нужна награда за логово; под атакой — только
+## rejected-кандидат). Возвращает best_lair_plan для decision-log/исполнения.
+static func evaluate_lair_candidate(g: Variant, policy_pref: String, under_attack: bool, state: Dictionary) -> Dictionary:
+	var best_lair_plan: Dictionary = {}
+	var world: Variant = g.world
+	var candidates: Array = state["candidates"]
+	var best_score: float = state["best_score"]
+	if world != null and world.has_method("get_lairs") and g._engage_lock_cd <= 0.0 and not under_attack:
+		# P1-A: при активном policy tree план логова уже посчитан в _build_context.
+		if policy_pref != "" and not g.policy_lair_plan_cache.is_empty():
+			best_lair_plan = g.policy_lair_plan_cache
+		else:
+			best_lair_plan = g._best_lair_attack_plan()
+		if best_lair_plan.has("target") and best_lair_plan["target"] != null and not best_lair_plan.get("rejected", false):
+			var ls: float = float(best_lair_plan["score"]) + g._bounty_bonus_for_target(best_lair_plan["target"])
+			ls += float(g.drives.get("greed", 0.0)) * 0.10 + float(g.drives.get("bravado", 0.0)) * 0.10
+			ls += g._policy_bonus_for("attack_lair", 0.25, g.POLICY_BONUS_MAX)
+			candidates.append({"action":"attack_lair","score":ls,"reason":"lair_bounty","ratio":float(best_lair_plan.get("ratio",0.0)),"required":float(best_lair_plan.get("required",0.0)),"target":best_lair_plan["target"]})
+			if ls > best_score:
+				state["best_score"] = ls
+				state["best_action"] = "attack_lair"
+				g._attack_target = best_lair_plan["target"]
+		elif best_lair_plan.get("rejected", false):
+			candidates.append({"action":"attack_lair_rejected","score":float(best_lair_plan.get("ratio",0.0)),"reason":"too_risky_ratio","ratio":float(best_lair_plan.get("ratio",0.0)),"required":float(best_lair_plan.get("required",0.0))})
+	elif under_attack and world != null and world.has_method("get_lairs") and g._has_lair_bounty():
+		candidates.append({"action":"attack_lair_rejected","score":0.0,"reason":"under_attack","ratio":0.0,"required":0.0})
+	return best_lair_plan

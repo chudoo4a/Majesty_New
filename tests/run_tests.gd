@@ -375,6 +375,7 @@ func _init() -> void:
 	_test_stage7a_optimizations()
 	_test_stage7c_optimizations()
 	_test_stage7b_optimizations()
+	_test_stage10_11_extraction()
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
@@ -6692,3 +6693,85 @@ func _test_stage7c_optimizations() -> void:
 	RunMetrics.data_only = prev_data
 	main.free()
 	print("[TEST] stage7c done")
+
+func _test_stage10_11_extraction() -> void:
+	# Шаг 10: скоринг атаки/логова вынесен в GoblinCombatPlanner (формулы, ветки и
+	# побочные эффекты перенесены побитово). Шаг 11: исполнение — в GoblinActions.
+	var G = load("res://scripts/goblin.gd")
+	var CP = load("res://scripts/goblin_combat_planner.gd")
+	var GA = load("res://scripts/goblin_actions.gd")
+	var stub = StubWorld.new()
+	var sk = StubKing.new()
+	sk.has_target = false
+	sk.free_slot_available = false
+	sk.global_position = Vector2.ZERO
+	var g = G.new()
+	g.alive = true
+	g.goblin_type = G.GoblinType.PEON
+	g._apply_type_base_stats()
+	g.personality = "normal"
+	g._recalc_stats()
+	g.hp = g.max_hp
+	g.global_position = Vector2.ZERO
+	g.world = stub
+	g.king = sk
+	g.map = StubSquadMap.new()
+	g.state = G.State.WANDER
+	g.carry_motivation = 40.0
+	stub.goblins_list = [g]
+	g._update_drives(0.1)
+
+	# 10a) Активный engage-lock: план не считается, состояние выбора и кулдаун NO_ATTACK не трогаются.
+	g._engage_lock_cd = 1.0
+	var st1: Dictionary = {"candidates": [], "best_score": 0.5, "best_action": "gold"}
+	var plan1: Dictionary = CP.evaluate_attack_candidate(g, "", st1)
+	_assert(plan1.is_empty(), "stage10: engage lock yields empty attack plan")
+	_assert(st1["best_score"] == 0.5 and st1["best_action"] == "gold", "stage10: engage lock keeps choice state")
+	_assert(g._no_attack_log_cd == 0.0, "stage10: engage lock skips NO_ATTACK diagnostics")
+	g._engage_lock_cd = 0.0
+
+	# 10b) Ветка без цели: как раньше тикает кулдаун NO_ATTACK, кандидат не добавляется.
+	g._no_attack_log_cd = 1.0
+	var st2: Dictionary = {"candidates": [], "best_score": 0.5, "best_action": "gold"}
+	var plan2: Dictionary = CP.evaluate_attack_candidate(g, "", st2)
+	_assert(is_equal_approx(g._no_attack_log_cd, 0.7), "stage10: no-plan branch ticks NO_ATTACK cooldown")
+	_assert(plan2.is_empty() and (st2["candidates"] as Array).is_empty(), "stage10: no-plan branch appends no candidate")
+
+	# 10c) Логово: без логов и под атакой без награды — ни плана, ни кандидатов.
+	var st3: Dictionary = {"candidates": [], "best_score": 0.5, "best_action": "gold"}
+	var lair_plan: Dictionary = CP.evaluate_lair_candidate(g, "", false, st3)
+	_assert(lair_plan.is_empty() and (st3["candidates"] as Array).is_empty(), "stage10: no lairs appends no candidate")
+	var st4: Dictionary = {"candidates": [], "best_score": 0.5, "best_action": "gold"}
+	var lair_plan4: Dictionary = CP.evaluate_lair_candidate(g, "", true, st4)
+	_assert(lair_plan4.is_empty() and (st4["candidates"] as Array).is_empty(), "stage10: under attack without bounty appends nothing")
+
+	# 10d) Интеграция: полный _decide() через новые вызовы выбирает золото, как до раскола.
+	var S = load("res://scripts/stimulus.gd")
+	stub.filter_stimuli_by_kind = true
+	stub.stimuli_list = [_gold_stim(S, Vector2(120, 0), false)]
+	g._current_choice = ""
+	g._needs_commit_cd = 0.0
+	g._decide()
+	_assert(str(g._current_choice) == "gold", "stage10: _decide via extracted scoring picks gold")
+
+	# 11) GoblinActions.execute — прежний match best_action (порядок вызовов сохранён).
+	g.state = G.State.GUARDING
+	g.path = PackedVector2Array()
+	var before_w: int = int(g.action_history.get("wander", 0))
+	GA.execute(g, {"best_action": "wander"})
+	_assert(g.state == G.State.WANDER, "stage11: wander executes to WANDER state")
+	_assert(int(g.action_history.get("wander", 0)) == before_w + 1, "stage11: execute records action history")
+	g._attack_target = null
+	g._attack_commit_cd = 0.0
+	GA.execute(g, {"best_action": "attack", "plan": {"ratio": 1.5, "required": 1.0}})
+	_assert(g.state == G.State.ATTACKING, "stage11: attack enters ATTACKING")
+	_assert(is_equal_approx(g._attack_commit_cd, g.ATTACK_COMMIT_TIME), "stage11: attack sets commit cooldown")
+	g.state = G.State.IDLE
+	GA.execute(g, {"best_action": "collect_key", "chosen_cand": {"pos": Vector2(50, 60), "index": 2}})
+	_assert(g._exp_goal_kind == "collect_key", "stage11: collect_key sets expedition intent")
+	_assert(g._exp_goal_index == 2 and g._exp_goal_pos == Vector2(50, 60), "stage11: collect_key reads chosen candidate")
+	_assert(g.state == G.State.GATHERING, "stage11: collect_key enters GATHERING")
+	g.free()
+	sk.free()
+	stub.free()
+	print("[TEST] stage10_11 done")
