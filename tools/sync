@@ -23,6 +23,10 @@ for d in "${dests[@]}"; do
         --exclude 'sim_dashboard/data/live_runs/***' --exclude 'sim_dashboard/data/stats.db' \
         "$ROOT/tools/" "$d/tools/"
     rsync -a --delete "$ROOT/data/bestiary/" "$d/data/bestiary/"
+    if [ -d "$ROOT/data/biome_objects" ]; then
+        mkdir -p "$d/data/biome_objects"
+        rsync -a --delete "$ROOT/data/biome_objects/" "$d/data/biome_objects/"
+    fi
     rsync -a --delete "$ROOT/docs/wiki/" "$d/docs/wiki/"
     cp "$ROOT/AGENTS.md" "$d/AGENTS.md"
     echo "synced $d"

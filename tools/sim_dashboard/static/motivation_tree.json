@@ -1,0 +1,200 @@
+{
+  "version": 3,
+  "updated": "2026-12-29",
+  "title": "Дерево мотиваций и поведения гоблинов",
+  "subtitle": "Гибрид Policy Tree + Utility AI + сервисный слой для всех механик мира: снаряжение, зелья, покупки, стоянка, караваны, схроны, награды и логова.",
+  "root": {
+    "id": "goblin_intent",
+    "name": "GoblinIntent — намерение гоблина",
+    "desc": "Корень дерева: выжить, сохранить короля и носилки, насытить племя, накопить личное золото и вырасти в силе. Все ветви ниже — слои одного решения: сначала жёсткие предохранители, затем взвешенный выбор Utility AI и исполнение."
+  },
+  "hybrid_answer": "Да, у гоблинов уже была комбинация дерева мотиваций и собственного внутреннего ИИ. Сейчас это трёхчастный гибрид: (1) Policy Tree v2 задаёт жёсткие ветви-предохранители и scored-слой потребностей, (2) Utility AI (GoblinBrain + GoblinCombatPlanner) считает веса кандидатов, (3) GoblinBrain применяет инерцию и commit-окно. Флаг policy_tree_enabled по умолчанию выключен; при включении дерево добавляет выбранному листу бонус +0.25…+0.40. Новое дерево v3 соединяет это с новыми механиками: покупки, экипировка, зелья, стоянка, караваны и схроны получают явные ветви/драйвы вместо отдельных таймеров.",
+  "architecture": [
+    {
+      "id": "drives",
+      "title": "1. Мотивы (drives, 10 Гц)",
+      "desc": "8 базовых драйвов (hunger, safety, greed, loyalty, pack, bravado, fatigue, fear) обновляются в _update_drives и пишутся в каждое решение. В v3 аддитивно добавляются thrift, comfort, ambition, duty; старые ключи не переименовываются."
+    },
+    {
+      "id": "policy",
+      "title": "2. Policy Tree — приоритетные ветви",
+      "desc": "SAFETY → LOYALTY → SOCIAL → NEEDS. Фазы-предохранители возвращают готовый лист (flee, defend_king, escort, follow_warrior, seek_ally, follow_pack), слой NEEDS взвешивает листья по тем же формулам, что и Utility AI. Каждый узел оставляет trace для дашборда."
+    },
+    {
+      "id": "utility",
+      "title": "3. Utility AI — взвешенные кандидаты",
+      "desc": "GoblinBrain.evaluate_needs и GoblinCombatPlanner считают score каждого действия. Решение принимается по максимальному весу; при включённом Policy Tree совпавший лист получает бонус от уверенности (порог 0.65, максимум +0.40)."
+    },
+    {
+      "id": "hysteresis",
+      "title": "4. Гистерезис и commit-окно",
+      "desc": "Маржа переключения 0.08, commit-окно needs-действий 2.5 с; override у attack, attack_lair, seek_ally, carry, flee, defend_king. Это гасит осцилляции между переноской, сбором и покупками."
+    },
+    {
+      "id": "service",
+      "title": "5. Сервисный слой и исполнение",
+      "desc": "Часть новых механик пока работает автоматически/по таймеру 0.25 с: поход в лавку/кузню, применение зелий, лечение у палатки, изучение таланта за личное золото, подбор караванов/схронов в радиусе 42 px. Дерево v3 показывает, какими мотивами они управляются и какими листьями станут в P1."
+    }
+  ],
+  "status_legend": {
+    "active": "работает сейчас",
+    "v3": "дерево v3 (проект следующего этапа)"
+  },
+  "v3_note": "В дереве v3 помечены новые драйвы (thrift, comfort, ambition, duty) и листья, которые предлагается вынести в Utility AI/Pointer Tree на следующем этапе (P1). Они не меняют текущий баланс и поведение до отдельного A/B и прогонов.",
+  "branches": [
+    {
+      "id": "safety",
+      "name": "Безопасность и выживание",
+      "type": "safety",
+      "priority": 1,
+      "status": "active",
+      "drives": ["safety", "fear"],
+      "summary": "Враг рядом, мало HP или сильный урон — гоблин бросает всё остальное и спасает себя или отряд. Здесь же срабатывают защитные зелья и экипировка.",
+      "rules": [
+        {"cond": "HP < 25% (FLEE_HP_RATIO)", "action": "flee", "action_name": "Бежать", "status": "active", "formula": "HP/maxHP < 0.25 → _should_flee() → _start_flee()"},
+        {"cond": "HP < 50% и враг < 120 px", "action": "flee", "action_name": "Бежать", "status": "active", "formula": "если союзников ≥ 2 и план атаки принят и ratio ≥ required → attack, иначе flee"},
+        {"cond": "Король под атакой, HP < 35% и нет союзников рядом", "action": "flee", "action_name": "Бежать", "status": "active", "formula": "policy: loyalty_king_alone"},
+        {"cond": "Враг ≤ 150 px или каратели ≤ 260 px", "action": "defend_self / use_potion(stoneskin)", "action_name": "Отбиваться / Каменная кожа", "status": "v3", "formula": "threat_proximity → защитный выбор; сейчас: stoneskin при HP < 50% и враге ≤ 180 px или в бою"},
+        {"cond": "HP > 40% и идёт бой", "action": "use_potion(rage)", "action_name": "Выпить «Ярость»", "status": "active", "formula": "_maybe_use_potions(): rage при HP > 40% и (ATTACKING или combat_timer с целью)"},
+        {"cond": "Переноска, побег или сближение в бою", "action": "use_potion(swift)", "action_name": "Выпить «Быстроту»", "status": "active", "formula": "swift при CARRYING с целью, FLEEING и враге ≤ 200 px, или MOVE_TO_TARGET→attack и дистанции > 120 px"}
+      ],
+      "leaves": ["flee", "defend_self", "use_potion"],
+      "mechanics": ["stoneskin", "rage", "swift", "броня/щит", "каратели", "биомы"]
+    },
+    {
+      "id": "loyalty",
+      "name": "Лояльность королю и переноска",
+      "type": "loyalty",
+      "priority": 2,
+      "status": "active",
+      "drives": ["loyalty", "duty", "pack"],
+      "summary": "Король — центр картины мира. Пока он в опасности, гоблин идёт защищать; пока его несут — сопровождать; при свободном слоте и мотивации > 5 — брать носилки.",
+      "rules": [
+        {"cond": "Король под атакой", "action": "defend_king", "action_name": "Защищать короля", "status": "active", "formula": "policy: к королю идут ближайшие союзники; при HP < 35% и одиночестве — flee"},
+        {"cond": "Короля несут, король движется", "action": "escort", "action_name": "Сопровождать короля", "status": "active", "formula": "_should_escort_king(); commit 4 с; support +0.30/с"},
+        {"cond": "Есть цель у короля, свободный слот и мотивация > 5", "action": "carry", "action_name": "Нести носилки", "status": "active", "formula": "carry_drive = мотивация + 0.6×влияние барабана; ×множитель роли; +loyalty×0.10 + pack×0.05; носильщик ×1.3, воин ×0.75, лучник/барабанщик ×0.85; при свободном слоте минимум 0.38 + 0.40×мотивация"},
+        {"cond": "Королю нужны носильщики", "action": "carry (приоритет выше покупок и золота)", "action_name": "Нести носилки", "status": "v3", "formula": "duty = 0.5×нужда короля + 0.3×(1−мотивация) + 0.2×сопровождение; +0.15…0.25 к carry; подавляет shop_trip/gold"},
+        {"cond": "Мотивация < 25% у носильщика", "action": "use_potion(vigor)", "action_name": "Выпить «Бодрость»", "status": "active", "formula": "carrier: vigor при мотивации < 25; +30/45/60 мотивации по тирам"}
+      ],
+      "leaves": ["carry", "escort", "defend_king", "use_potion"],
+      "mechanics": ["носилки", "барабан", "duty v3", "боеприпасы мотивации", "лидеры"]
+    },
+    {
+      "id": "social",
+      "name": "Стая, роли и взаимопомощь",
+      "type": "social",
+      "priority": 3,
+      "status": "active",
+      "drives": ["pack", "loyalty", "bravado"],
+      "summary": "Ролевые и социальные гейты идут до общих потребностей: барабанщик тянется к воину, лучник в опасности — к союзнику, стая — к лидеру. В v3 сюда добавляется эмпатия к раненым.",
+      "rules": [
+        {"cond": "Барабанщик дальше 80 px от своего воина", "action": "follow_warrior", "action_name": "Следовать за воином", "status": "active", "formula": "policy: social_drummer; аура мотивации ×1.6; радиус 160 px"},
+        {"cond": "Лучник, враг < 80 px, есть союзник в 320 px", "action": "seek_ally", "action_name": "Идти к союзнику", "status": "active", "formula": "policy: social_archer; сбрасывает ATTACKING в ближнем бою"},
+        {"cond": "pack > 0.3 и лидер стаи дальше 60 px", "action": "follow_pack", "action_name": "Держаться стаи", "status": "active", "formula": "policy: social_pack; pack = союзники в радиусе 120 px / 4"},
+        {"cond": "Воин и влияние барабана > 0.1", "action": "rally", "action_name": "К барабану", "status": "active", "formula": "score = влияние барабана × 0.6 + policy-бонус 0.15…0.30"},
+        {"cond": "Раненый союзник или лидер под угрозой", "action": "seek_ally / rally", "action_name": "Помочь союзнику", "status": "v3", "formula": "empathy = 0.3×раненые союзники + 0.2×(1−HP лидера) + 0.1×аура барабана"}
+      ],
+      "leaves": ["follow_warrior", "seek_ally", "follow_pack", "rally"],
+      "mechanics": ["барабанщик", "лучник", "стая", "лидер", "эмпатия v3"]
+    },
+    {
+      "id": "sustenance",
+      "name": "Питание, отдых и лагерь",
+      "type": "sustenance",
+      "priority": 4,
+      "status": "active",
+      "drives": ["hunger", "fatigue", "comfort"],
+      "summary": "Голод и усталость поднимаются как мотивация падает; еда и палатка стоянки возвращают силы. Палатка лечит автоматически рядом с ней, не отрывая носильщиков и бойцов.",
+      "rules": [
+        {"cond": "Мотивация < 65% и еда в пределах досягаемости", "action": "eat_food", "action_name": "Идти за едой", "status": "active", "formula": "reach = min(600, max(220, поводок×1.5)); score = (0.22 + 0.50×нужда)×близость×роль + fatigue×0.06; порог > 0.10; gatherer ×0.85, carrier ×1.0, прочие ×0.95"},
+        {"cond": "Гоблин не свободен (несёт/занят королём)", "action": "eat_food × 0.35", "action_name": "Еда с пониженным приоритетом", "status": "active", "formula": "_free_for_self() = false → food_seek × 0.35"},
+        {"cond": "Стоянка активна, гоблин у палатки, HP ниже порога", "action": "camp_tent_heal", "action_name": "Лечиться в палатке", "status": "active", "formula": "camp.gd: 0.14×maxHP/с до 35–70% HP; не лечит CARRYING/ATTACKING/FLEEING"},
+        {"cond": "HP < 60% и стоянка активна", "action": "rest_camp", "action_name": "Отдых в лагере", "status": "v3", "formula": "comfort = пустые слоты×0.3 + низкое HP×0.2 + близость стоянки×0.15; кандидат rest_camp"},
+        {"cond": "Стоянка активна и есть лишнее личное золото", "action": "shop_trip / buy_potion", "action_name": "Поход в лавку", "status": "active", "formula": "см. ветвь «Закупки и сервис»: палатка/лавка/кузня открываются через 10/25 с простоя короля"}
+      ],
+      "leaves": ["eat_food", "camp_tent_heal", "rest_camp", "buy_potion"],
+      "mechanics": ["еда", "мясо", "палатка", "стоянка", "comfort v3"]
+    },
+    {
+      "id": "provision",
+      "name": "Провизия, золото и закупки",
+      "type": "provision",
+      "priority": 5,
+      "status": "active",
+      "drives": ["greed", "thrift", "ambition"],
+      "summary": "Здесь сходятся экономика и новые механики. 30% золота с карты идёт в личный кошелёк, 70% — в казну. Личное золото тратится на дерево навыков, зелья в лавке и снаряжение в кузне; резерв сохраняет деньги на следующий узел навыка.",
+      "rules": [
+        {"cond": "Видимое золото в пределах max(поводок×2.2, 220) от дома", "action": "gold", "action_name": "Идти за золотом", "status": "active", "formula": "score = близость×1.25×home_factor + greed×0.22 + skill_gold_desire; gatherer ×1.35, carrier ×0.90, archer ×0.95, drummer ×0.80, warrior ×0.55; жадный ×1.35, трусливый ×0.85; приманка G ×1.22"},
+        {"cond": "Подобрана куча/схрон/караван", "action": "pickup_gold", "action_name": "Подобрать золото", "status": "active", "formula": "30% в личный кошелёк гоблина, 70% в казну; для караванов и схронов мини-POI та же доля; приманка G → 0"},
+        {"cond": "Безопасно, флаг разведки в радиусе clamp(поводок×2.5, 200, 700)", "action": "explore", "action_name": "К флагу разведки", "status": "active", "formula": "(0.30 + 0.35×близость + 0.12×бравада)×множитель награды×eligibility + greed×0.12 + bravado×0.10 + (1−fear)×0.04; при переноске ×0.55"},
+        {"cond": "Камней < 5, камень ближе 650 px и не дальше 2.4×поводка от дома", "action": "stone", "action_name": "Искать камни", "status": "active", "formula": "proximity×(0.26 + 0.36×(1−0.185×камней)); gatherer ×1.20, peon ×1.15, боевые ×0.75; при опасности ≤ 0.06"},
+        {"cond": "Флаг сбора в радиусе 900 px, безопасно", "action": "collect_flag", "action_name": "К флагу сбора", "status": "active", "formula": "(0.48 + 0.30×близость)×(0.92 + 0.16×бравада) + loyalty×0.06 + pack×0.04; unsafe/low HP/враг < 170/король в опасности → блок"},
+        {"cond": "Стоянка активна, лавка открыта, есть бюджет и < 2 зелий", "action": "shop_trip / buy_potion", "action_name": "Купить зелье", "status": "active", "formula": "сервисный таймер 0.25 с: приоритет 1–2 минимальных зелья → предмет в кузне → докладка стаков; цена по тиру и патенту; слоты 2 (3 с «Торговой грамотой»), стак до 10"},
+        {"cond": "Кузня открыта, есть бюджет, классовый предмет/броня/щит доступны", "action": "buy_gear", "action_name": "Купить/улучшить снаряжение", "status": "active", "formula": "порядок: классовый предмет → броня → щит; пустой слот важнее апгрейда; тиры открываются патентами; продажа старого за 50%"},
+        {"cond": "Есть доступный узел дерева навыка и хватает личного золота", "action": "learn_talent", "action_name": "Изучить талант", "status": "active", "formula": "_tree_think раз в 1 с; выбирает лучший доступный узел; при нехватке денег — резерв _shop_reserve и желание золота +0.04…0.14"},
+        {"cond": "Караван/схрон рядом или есть метка", "action": "raid_caravan / mini_poi", "action_name": "Перехватить караван / найти схрон", "status": "v3", "formula": "сейчас: автоматический подбор в радиусе 42 px (караван: 30% лично + злость +15; схрон 20 зол.; святилище лечит союзников; путевой камень +15 опыта); в v3 — кандидат с гейтом безопасности"}
+      ],
+      "leaves": ["gold", "explore", "stone", "collect_flag", "shop_trip", "buy_potion", "buy_gear", "learn_talent", "pickup_gold", "raid_caravan"],
+      "mechanics": ["личное золото 30/70", "лавка", "кузня", "патенты", "резерв талантов", "схроны", "караваны", "флаги"]
+    },
+    {
+      "id": "dominance",
+      "name": "Доминирование, бой и экспансия",
+      "type": "dominance",
+      "priority": 6,
+      "status": "active",
+      "drives": ["bravado", "greed", "ambition", "vengeance"],
+      "summary": "Последний scored-слой: бой, штурм логова, грабёж деревни, экспедиция и поиск приключений. Все атаки проходят через порог отношения сил; страх и бравада меняют вес.",
+      "rules": [
+        {"cond": "План атаки принят и ratio ≥ required (1.0; с наградой 0.75; при защите короля ×0.55)", "action": "attack", "action_name": "Атаковать", "status": "active", "formula": "score = score плана (близость×0.3..1.2×агрессия роли + бонусы ratio/союзников) + bounty + bravado×0.15 + pack×0.10 + loyalty×0.10; воин ×1.4"},
+        {"cond": "Есть награда за логово и ratio ≥ 0.75", "action": "attack_lair", "action_name": "Штурм логова", "status": "active", "formula": "score плана логова + bounty + greed×0.10 + bravado×0.10; под атакой — только rejected-запись"},
+        {"cond": "Метка грабежа (радиус 1200, ratio ≥ 0.60) или жадность ≥ 0.45 (радиус 280, ratio ≥ 1.15)", "action": "raid_village", "action_name": "Грабить деревню", "status": "active", "formula": "метка: 1.05 + 0.15×greed + 0.10×bravado − 0.25×fear; жадность: 0.55 + 0.25×greed + 0.10×bravado − 0.15×fear; нужен _free_for_self()"},
+        {"cond": "Ключ/клетка экспедиции рядом с королём", "action": "collect_key / rescue_cage", "action_name": "Ключ / освободить пленника", "status": "active", "formula": "оценка GoblinBrain.evaluate_expedition; порог 0.58 и выше"},
+        {"cond": "greed > 0.5, ambition > 0.3, караван ≤ 400 px, нет угрозы", "action": "raid_caravan", "action_name": "Перехватить караван", "status": "v3", "formula": "score = greed×0.30 + близость×0.40 + bravado×0.15; гейт по поводку ≤ 1.8×leash"},
+        {"cond": "Нет доступных целей", "action": "wander", "action_name": "Бродить", "status": "active", "formula": "0.18 + bravado×0.04 + greed×0.04 (+0.135 если рядом нет стимулов); roam-таймер и путь по AStar"}
+      ],
+      "leaves": ["attack", "attack_lair", "raid_village", "collect_key", "rescue_cage", "raid_caravan", "wander"],
+      "mechanics": ["бой", "логова", "награды-метки", "экспедиция", "караваны v3", "ambition v3"]
+    }
+  ],
+  "drives": [
+    {"id": "hunger", "name": "Голод", "status": "active", "formula": "1 − мотивация/100", "sources": "мотивация нести короля, еда, барабан", "affects": "eat_food, порог 65 мотивации"},
+    {"id": "safety", "name": "Безопасность", "status": "active", "formula": "(1−HP)×0.5 + близость врага×0.3 + (1−мораль)×0.2", "sources": "HP, враги, мораль, каратели", "affects": "flee, защитные зелья, отказ от золота/разведки при опасности"},
+    {"id": "greed", "name": "Жадность", "status": "active", "formula": "база 0.3 (greedy 0.7 / brave 0.2) + личное золото/100×0.2", "sources": "характер, личное золото", "affects": "gold, explore, raid_village, attack_lair, attack"},
+    {"id": "loyalty", "name": "Лояльность", "status": "active", "formula": "0.4 + угроза королю×0.4 + близость к королю×0.2 (+0.2 при бонусе); coward ×0.8", "sources": "король, расстояние, характер", "affects": "carry, escort, defend_king"},
+    {"id": "pack", "name": "Стая", "status": "active", "formula": "союзники в радиусе 120 px / 4, кап 1", "sources": "союзники рядом", "affects": "follow_pack, attack, carry, collect_flag"},
+    {"id": "bravado", "name": "Бравада", "status": "active", "formula": "_bravado_effective() с учётом характера и талантов", "sources": "характер, таланты, экипировка", "affects": "attack, attack_lair, explore, raid_village, камни"},
+    {"id": "fatigue", "name": "Усталость", "status": "active", "formula": "время с последнего отдыха / 120, кап 1", "sources": "лечение, отдых", "affects": "eat_food (+0.06), лечение"},
+    {"id": "fear", "name": "Страх", "status": "active", "formula": "(1−мораль)×0.5 + бурст-урон/HP×0.3 + близость врага×0.2 + крик жителей×0.25", "sources": "мораль, урон, враги, жители", "affects": "подавляет explore, камни, грабёж; ускоряет seek_ally"},
+    {"id": "thrift", "name": "Бережливость", "status": "v3", "formula": "clamp((цена_резерва − личное_золото)/max(1, цена_резерва), 0, 1)", "sources": "дерево навыков, цены лавки/кузни, личное золото", "affects": "резерв _shop_reserve, приоритет learn_talent/buy_gear/buy_potion, отказ от лишних трат"},
+    {"id": "comfort", "name": "Комфорт", "status": "v3", "formula": "пустые слоты снаряжения×0.3 + пустые слоты зелий×0.2 + (1−HP)×0.2 + близость стоянки×0.15 + разрыв тира×0.15", "sources": "экипировка, зелья, стоянка, HP", "affects": "shop_trip, buy_potion, buy_gear, rest_camp; подавляется при нужде короля в носильщиках"},
+    {"id": "ambition", "name": "Амбиции", "status": "v3", "formula": "0.5×уровень/10 + 0.5×изученные_узлы/всего_узлов (+бонусы за награды/POI)", "sources": "уровень, дерево навыков, награды, логова, караваны", "affects": "attack_lair, raid_village, raid_caravan, explore; не разгоняет агрессию до P≥8"},
+    {"id": "duty", "name": "Долг", "status": "v3", "formula": "0.5×нужда_короля + 0.3×(1−мотивация) + 0.2×сопровождение", "sources": "король, носилки, escort", "affects": "carry +0.15…0.25; перекрывает greed/comfort при нужде короля"}
+  ],
+  "influences": [
+    {"mechanic": "Снаряжение (кузня)", "status": "active", "drives": "safety, comfort, ambition", "leaves": "attack, attack_lair, raid_village, carry, flee", "formula": "_recalc_stats(): броня/щит → +HP и броня; меч/лук/праща → урон/дальность; коромысло → −расход мотивации; кирка → +сбор; барабан → +радиус ауры. Сила растёт → ratio выше → чаще принимается attack/attack_lair.", "where": "camp_shop.gd, inventory.gd, goblin.gd:_recalc_stats, goblin_combat_planner.gd:calc_power_from_stats"},
+    {"mechanic": "Зелья (лавка)", "status": "active", "drives": "safety, loyalty, bravado", "leaves": "use_potion, flee, attack, carry", "formula": "rage +20/28/35% урона на 12/15/18 с; stoneskin −20/27/34% входящего урона на 10/12/15 с; swift +25/35/45% скорости на 12/14/16 с; vigor +30/45/60 мотивации. Гоблин пьёт сам по порогам HP/боя/переноски; общий КД 8 с, личный 30–60 с.", "where": "camp_shop.gd, goblin.gd:_maybe_use_potions, _use_potion, active_potion_value"},
+    {"mechanic": "Покупки и личное золото", "status": "active", "drives": "greed, thrift, comfort", "leaves": "gold, explore, shop_trip, buy_potion, buy_gear, learn_talent", "formula": "30% золота с карты (кучи, караваны, схроны) и доли наград → личный кошелёк, 70% → казна. Бюджет покупок = личное золото − резерв на следующий узел навыка. Цены растут по тирам; патенты короля открывают тиры и снижают цены.", "where": "goblin.gd:3732, main.gd:_award_map_gold, goblin.gd:_shop_pick_potion/_shop_pick_gear/_shop_reserve"},
+    {"mechanic": "Стоянка и палатка", "status": "active", "drives": "hunger, fatigue, safety, comfort", "leaves": "camp_tent_heal, rest_camp, shop_trip, buy_gear", "formula": "Король стоит 10 с → лавка, 25 с → кузня (с «Торговой грамотой» сразу). Палатка лечит 14% maxHP/с до 35–70% HP рядом с ней, не отрывая носильщиков/бойцов.", "where": "camp.gd, camp_shop.gd, goblin.gd:_maybe_start_shop_trip"},
+    {"mechanic": "Награды и стимулы", "status": "active", "drives": "greed, loyalty, bravado, hunger", "leaves": "attack, attack_lair, raid_village, gold, eat_food, rally, collect_flag", "formula": "Метки награды за врага/логово добавляют bounty (0.45–0.50 + золото/40 + power×0.05, жадный +0.12, смелый +0.06) и снижают required на 0.25. Еда/барабан поднимают мотивацию; флаг сбора — явный сигнал в безопасной обстановке.", "where": "stimulus.gd, goblin_combat_planner.gd:bounty_bonus_for_target_list, goblin_brain.gd"},
+    {"mechanic": "Караваны, схроны, мини-POI", "status": "v3", "drives": "greed, ambition", "leaves": "raid_caravan, pickup_gold, mini_poi, explore", "formula": "Сейчас: автоматический подбор в радиусе 42 px; караван даёт золото (30% лично), +15 злости людей; схрон +20 золота (30% лично); святилище лечит союзников в 220 px на 25% HP; путевой камень +15 опыта. В v3 — кандидат raid_caravan с гейтом безопасности и поводка.", "where": "main.gd:_update_caravans, _update_mini_pois, world/caravan.gd, world/mini_poi.gd"},
+    {"mechanic": "Логова, боссы, каратели", "status": "active", "drives": "safety, fear, bravado, greed", "leaves": "attack_lair, flee, defend_king, raid_village", "formula": "Штурм логова требует метки и ratio ≥ 0.75; HP логова и защитники растут от давления; боссы T7–T10 — отдельные POI с HP 1200–3000 и уроном 55–125 (убиваются ~10 гоблинами 6–7 уровня без зелий). Каратели (злость людей) и тревога логова поднимают safety/fear, вызывая защиту и побег.", "where": "lair.gd, main_lairs.gd, goblin_combat_planner.gd, enemy_catalog.gd"},
+    {"mechanic": "Дерево навыков и лидеры", "status": "active", "drives": "ambition, loyalty, bravado", "leaves": "explore, gold, attack, attack_lair, carry", "formula": "Личное золото покупает узлы дерева (5/10/16/24g и т.д.); tree_fx меняет HP/урон/дальность/броню/лечение/ауру. Лидеры (до 2) сохраняются между картами и усиливают стаю; барабанщик даёт ауру ×1.6 своему воину.", "where": "talent_trees.gd, goblin.gd:talent_tree/tree_fx, campaign.gd, goblin_brain.gd"},
+    {"mechanic": "Биомы и давление мира", "status": "active", "drives": "safety, fear, hunger, fatigue", "leaves": "flee, eat_food, carry, attack_lair", "formula": "Биомы меняют расход мотивации (топь ×0.70, тёмный лес ×0.90 и т.п.). Давление P ускоряет пассивный опыт монстров по тиру (T1 ~115 с/ур., T6 ~26 с/ур.) и усиливает волны; логова получают капы уровней от P.", "where": "goblin.gd мотивация/биом, enemy.gd:_tier_level_seconds, lair.gd, world_generator.gd"}
+  ],
+  "thresholds": [
+    {"name": "FLEE_HP_RATIO", "value": "0.25", "meaning": "HP ниже 25% — немедленный побег"},
+    {"name": "Раненый + враг рядом", "value": "HP < 0.50 & enemy < 120 px", "meaning": "бежать, если нет 2 союзников и выгодного плана атаки"},
+    {"name": "Еда", "value": "мотивация < 65%", "meaning": "старт кандидата eat_food, порог score > 0.10"},
+    {"name": "Золото", "value": "reach = max(поводок×2.2, 220)", "meaning": "дальше от дома не бегут; home_factor 0.85→0.55"},
+    {"name": "Разведка", "value": "clamp(поводок×2.5, 200, 700)", "meaning": "радиус флага разведки"},
+    {"name": "Камни", "value": "кап 5, радиус 650, дом ≤ 2.4×поводок", "meaning": "пополнение запаса метательных камней"},
+    {"name": "Флаг сбора", "value": "радиус 900", "meaning": "блок при опасности, HP < 0.45, враге < 170, атаке/короле в опасности"},
+    {"name": "Атака", "value": "required = 1.0 − 0.25×bounty; defend ×0.55 (мин 0.45)", "meaning": "отношение силы союзников к силе врагов/пачки"},
+    {"name": "Штурм логова", "value": "required = 0.75", "meaning": "нужна награда за логово и принятый план"},
+    {"name": "Грабёж деревни", "value": "метка 0.60; жадность 1.15", "meaning": "радиус метки 1200, жадности 280"},
+    {"name": "Policy bonus", "value": "уверенность ≥ 0.65, +0.25…+0.40", "meaning": "бонус совпавшему листу Policy Tree"},
+    {"name": "Гистерезис", "value": "маржа 0.08, commit 2.5 с", "meaning": "override: attack, attack_lair, seek_ally, carry, flee, defend_king"},
+    {"name": "Сервисный слой", "value": "0.25 с; КД покупок 20 с; КД зелий 8 с", "meaning": "поход в лавку/кузню, применение зелий, обслуживание 1.2 с"}
+  ]
+}

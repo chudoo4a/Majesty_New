@@ -280,6 +280,7 @@ var retreat_ratio_cfg: float = 0.3
 var gold_bonus: int = 0
 var passive_interval_cfg: float = 45.0
 var is_boss: bool = false
+var type_tier: int = 1
 var neutral: bool = false
 # Множители, которые сохраняются при пересчёте статов (давление мира / крысы стоянки)
 var hp_mult: float = 1.0
@@ -330,34 +331,59 @@ func _apply_type_stats() -> void:
 	gold_bonus = int(d.get("gold_bonus", 0))
 	passive_interval_cfg = float(d.get("passive_xp_interval", 45.0))
 	is_boss = bool(d.get("is_boss", false))
+	type_tier = int(d.get("tier", 1))
 	_recalc_stats()
+
+func _tier_growth_factor() -> float:
+	# Чем выше тир монстра, тем быстрее растёт его сила за уровень (T1-T2 без изменений).
+	return 1.0 + 0.25 * float(clampi(type_tier - 2, 0, 5))
+
+
+func _passive_ticks_per_level() -> float:
+	# Целевое число тиков пассивного опыта на уровень: высокие тиры растут быстрее.
+	return maxf(1.5, 6.0 - 0.8 * float(clampi(type_tier, 1, 6)))
+
 
 func _recalc_stats() -> void:
 	# P0/P1: мультипликативный рост за уровень; уровень 1 совпадает с базовыми статами.
+	# Кривая роста силы привязана к тиру: T3+ получает ускоренный прирост HP/урона за уровень.
 	var lv1: int = level - 1
-	var raw_hp: float = float(_base_max_hp + strength + 2 * lv1) * (1.0 + 0.05 * float(lv1))
-	var raw_dmg: float = float(_base_attack_damage + int(floor(strength * 0.5)) + lv1) * (1.0 + 0.03 * float(lv1))
+	var tg: float = _tier_growth_factor()
+	var raw_hp: float = float(_base_max_hp + strength + 2 * lv1) * (1.0 + 0.05 * tg * float(lv1))
+	var raw_dmg: float = float(_base_attack_damage + int(floor(strength * 0.5)) + lv1) * (1.0 + 0.03 * tg * float(lv1))
 	max_hp = maxi(1, int(round(raw_hp * maxf(0.05, hp_mult))))
 	attack_damage = maxi(1, int(round(raw_dmg * maxf(0.05, dmg_mult))))
 	move_speed = _base_move_speed + agility * 1.0
 	attack_cooldown = maxf(0.3, _base_attack_cooldown - agility * 0.02)
 	exp_reward = _base_exp_reward + (level - 1) * 5
 
+const TIER_LEVEL_SECONDS := [115.0, 90.0, 70.0, 55.0, 42.0, 26.0]
+
+
+func _tier_level_seconds() -> float:
+	var idx: int = clampi(type_tier - 1, 0, TIER_LEVEL_SECONDS.size() - 1)
+	return float(TIER_LEVEL_SECONDS[idx])
+
+
 func passive_xp_rate() -> float:
-	var base_interval: float = passive_interval_cfg
-	if lair_id >= 0:
-		base_interval *= 0.75
+	# Кривая роста привязана к тиру: T1 ~115с/уровень, T6 ~26с/уровень (логово, ур.1, P0).
+	var base_interval: float = _tier_level_seconds() / _passive_ticks_per_level()
+	# У логова скорость выше, чем у бродячих (прежнее отношение 0.75).
+	if lair_id < 0:
+		base_interval /= 0.75
 	if lair != null and is_instance_valid(lair) and lair.has_method("is_leader") and lair.is_leader(self):
 		base_interval *= 0.5
-	base_interval *= 1.0 + 0.30 * float(maxi(0, level - 1))
+	base_interval *= 1.0 + 0.12 * float(maxi(0, level - 1))
 	if world != null and "world_pressure_level" in world:
 		base_interval *= maxf(0.5, 1.0 - float(world.world_pressure_level) * 0.015)
-	return maxf(6.0, base_interval)
+	return maxf(3.0, base_interval)
 
 
 func passive_xp_amount() -> int:
-	# P0: 1 XP за тик; рост логова идёт за счёт множителей частоты и потолка, а не пачки очков.
-	return 1
+	# Порция пассивного опыта за тик — доля от exp_to_next, чтобы темп уровня
+	# задавался тиром (высокие тиры — за 1.5–3 тика, низкие — за 4–5).
+	var need: int = maxi(1, exp_to_next)
+	return maxi(1, int(ceil(float(need) / _passive_ticks_per_level())))
 
 
 func _passive_level_cap() -> int:

@@ -81,7 +81,7 @@ func generate() -> void:
 	# Этап 8 (320×240, sc≥4): инвариант 16–18 логов (кап 11 старой формулы на
 	# малых картах не достигается — поведение ≤160×120 не меняется).
 	if _world_scale() >= 4.0:
-		count = clampi(int(round(float(map.map_width * map.map_height) / 4500.0)), 16, 18)
+		count = clampi(int(round(float(map.map_width * map.map_height) / 3500.0)), 20, 22)
 	# Этап C: взвешенная ротация типов логов по t-окнам и биомам. Для каждой
 	# позиции пробуем все подходящие типы (их биом-фильтр — в _find_poi_spot),
 	# затем взвешенно выбираем один с штрафом за уже поставленные.
@@ -315,13 +315,14 @@ func _spawn_villages() -> void:
 	# близкими t на противоположных сторонах тракта.
 	if _world_scale() >= 4.0:
 		defs = [
-			{"type": "meadow", "rich": false, "peasants": 4, "t": 0.14},
-			{"type": "meadow", "rich": false, "peasants": 4, "t": 0.36},
-			{"type": "old_road", "rich": true, "peasants": 5, "t": 0.52},
-			{"type": "rocky_ridge", "rich": false, "peasants": 3, "t": 0.64},
-			{"type": "bog", "rich": false, "peasants": 3, "t": 0.75},
-			{"type": "dark_forest", "rich": false, "peasants": 3, "t": 0.82},
-			{"type": "meadow", "rich": false, "peasants": 4, "t": 0.90},
+			{"type": "meadow", "rich": false, "peasants": 4, "t": 0.12},
+			{"type": "meadow", "rich": false, "peasants": 4, "t": 0.24},
+			{"type": "old_road", "rich": true, "peasants": 5, "t": 0.37},
+			{"type": "rocky_ridge", "rich": false, "peasants": 3, "t": 0.49},
+			{"type": "bog", "rich": false, "peasants": 3, "t": 0.60},
+			{"type": "dark_forest", "rich": false, "peasants": 3, "t": 0.71},
+			{"type": "meadow", "rich": false, "peasants": 4, "t": 0.81},
+			{"type": "old_road", "rich": true, "peasants": 5, "t": 0.90},
 		]
 	for i in range(defs.size()):
 		var d: Dictionary = defs[i]
@@ -329,6 +330,20 @@ func _spawn_villages() -> void:
 		if not placed and str(d["type"]) != "meadow":
 			# Если нужного биома рядом с маршрутом нет — пробуем обычный луговой хутор.
 			placed = _try_place_village(i, "meadow", false, int(d["peasants"]), float(d["t"]))
+		if not placed:
+			# 8 деревень на 320×240: добираем место альтернативной RNG-последовательностью
+			# (id/имя остаются за index, seed/сторона меняются), чтобы не терять деревню из-за тесноты.
+			var retry_ts: Array = [float(d["t"]), 0.66, 0.58, 0.73, 0.92, 0.44]
+			var retry_types: Array = ["meadow", "old_road"]
+			var retry_n: int = 0
+			for rt: float in retry_ts:
+				for rtype: String in retry_types:
+					retry_n += 1
+					if _try_place_village(i, rtype, false, int(d["peasants"]), rt, i + 100 + retry_n * 37):
+						placed = true
+						break
+				if placed:
+					break
 		if not placed:
 			skipped.append({"index":i,"type":d.type})
 
@@ -348,11 +363,12 @@ func _route_sample(t: float, pts: PackedVector2Array, lengths: PackedFloat64Arra
 	var frac := (want - lengths[i-1]) / maxf(seg, 0.001)
 	return [pts[i-1].lerp(pts[i], frac), (pts[i] - pts[i-1]).normalized()]
 
-func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_base: float) -> bool:
+func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_base: float, rng_index: int = -1) -> bool:
 	if map == null:
 		return false
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng.seed = int(map.map_seed) + 5555 + index * 131
+	var rng_i: int = rng_index if rng_index >= 0 else index
+	rng.seed = int(map.map_seed) + 5555 + rng_i * 131
 	var sc: float = _world_scale()
 	var start_w: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
 	var finish_w: Vector2 = map.grid_to_world(map.finish_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
@@ -360,7 +376,7 @@ func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_
 	if route_pts.is_empty():
 		route_pts = PackedVector2Array([start_w, finish_w])
 	var lengths := _route_lengths(route_pts)
-	var side_base: float = 1.0 if index % 2 == 0 else -1.0
+	var side_base: float = 1.0 if rng_i % 2 == 0 else -1.0
 	for attempt in range(420):
 		var t_window: float = 0.07 if attempt < 170 else (0.16 if attempt < 300 else 0.28)
 		var t: float = clampf(t_base + rng.randf_range(-t_window, t_window), 0.05, 0.95)

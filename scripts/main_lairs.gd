@@ -201,7 +201,7 @@ static func on_lair_destroyed(host, lair: Node, attacker: Node) -> void:
 	var total_gold: int = int(lair.destroy_gold) + treasure_bonus
 	host.record_noise(lair.global_position, 450.0, "lair_destroyed")
 	host.record_world_event("lair_destroyed", {
-		"lair_id": lid, "type": lair.poi_type, "name": lname,
+		"lair_id": lid, "type": str(lair.base_poi_type), "name": lname,
 		"by": str(attacker.goblin_name) if attacker != null and is_instance_valid(attacker) and ("goblin_name" in attacker) else "",
 		"gold": total_gold, "exp": int(lair.destroy_exp), "treasure_bonus": treasure_bonus,
 		"x": lair.global_position.x, "y": lair.global_position.y,
@@ -225,6 +225,11 @@ static func on_lair_destroyed(host, lair: Node, attacker: Node) -> void:
 			e.leash_radius = 340.0
 			if "state" in e and e.state in [Enemy.EnemyState.ROAM, Enemy.EnemyState.RETREAT]:
 				e._enter_state(Enemy.EnemyState.HOME_IDLE)
+	var respawn_kind: String = str(lair.base_poi_type)
+	host._lair_respawns.append({
+		"pos": lair.global_position, "kind": respawn_kind, "id": lid,
+		"campaign": lair.campaign, "old": lair, "timer": host.LAIR_RESPAWN_DELAY,
+	})
 	if not host.headless_data_only:
 		lair.queue_redraw()
 
@@ -296,6 +301,7 @@ static func clear_lairs(host) -> void:
 		if is_instance_valid(l):
 			l.queue_free()
 	host.lairs.clear()
+	host._lair_respawns.clear()
 	host._invalidate_world_index()
 	host._lair_id_seq = 1
 

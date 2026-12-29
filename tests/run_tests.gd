@@ -1042,6 +1042,29 @@ func _test_map_and_blind_tools() -> void:
 	_assert(blind.GOBLIN_STATES.has("LOOTING"), "blind lists: LOOTING state covered")
 	var app_js: String = FileAccess.get_file_as_string("res://tools/sim_dashboard/static/app.js")
 	_assert(app_js.find("collect_flag") >= 0 and app_js.find("rescue_cage") >= 0, "dashboard: knows collect_flag/rescue_cage actions")
+	_assert(app_js.find("buy_gear") >= 0 and app_js.find("use_potion") >= 0 and app_js.find("shop") >= 0,
+		"dashboard: knows shop/potion/gear actions")
+	var mt_path: String = "res://tools/sim_dashboard/static/motivation_tree.json"
+	_assert(FileAccess.file_exists(mt_path), "dashboard: motivation tree JSON exists")
+	var mt: Variant = JSON.parse_string(FileAccess.get_file_as_string(mt_path))
+	_assert(mt is Dictionary and int((mt as Dictionary).get("version", 0)) == 3,
+		"dashboard: motivation tree v3 JSON parses")
+	var mt_dict: Dictionary = mt if mt is Dictionary else {}
+	_assert((mt_dict.get("branches", []) as Array).size() >= 6,
+		"dashboard: motivation tree has safety..dominance branches")
+	_assert((mt_dict.get("drives", []) as Array).size() >= 12,
+		"dashboard: motivation tree lists 12 drives (8 base + 4 v3)")
+	_assert((mt_dict.get("influences", []) as Array).size() >= 8,
+		"dashboard: motivation tree describes new mechanics influences")
+	var mt_js: String = FileAccess.get_file_as_string("res://tools/sim_dashboard/static/motivation_tree.js")
+	_assert(mt_js.find("MotivationTree") >= 0 and mt_js.find("motivation_tree.json") >= 0,
+		"dashboard: motivation tree renderer loads JSON")
+	var idx_html: String = FileAccess.get_file_as_string("res://tools/sim_dashboard/static/index.html")
+	var an_html: String = FileAccess.get_file_as_string("res://tools/sim_dashboard/static/analytics.html")
+	_assert(idx_html.find("data-motivation-tree") >= 0 and idx_html.find("motivation_tree.js") >= 0,
+		"dashboard: index page shows motivation tree")
+	_assert(an_html.find("data-motivation-tree") >= 0 and an_html.find("motivation_tree.js") >= 0,
+		"analytics: page shows motivation tree")
 
 
 func _test_distance_field() -> void:
@@ -2322,9 +2345,21 @@ func _test_economy_p0_fixes() -> void:
 	var exp1: int = g.exp_points
 	var pg1: int = g.personal_gold
 	g._on_arrived()
-	_assert(stub.gold == gold1 + 4, "economy: real gold loot still adds treasury gold (80%)")
-	_assert(g.personal_gold == pg1 + 1, "economy: real gold loot gives 20% to personal wallet")
+	_assert(stub.gold == gold1 + 4, "economy: real gold loot adds 70% to treasury")
+	_assert(g.personal_gold == pg1 + 1, "economy: real gold loot gives 30% to personal wallet")
 	_assert(g.exp_points > exp1 or g.level > 1, "economy: real gold loot still gives exp")
+	# Крупная куча: 10 золота -> 3 личных / 7 в казну.
+	var big_gold = S.new()
+	big_gold.stimulus_type = S.StimulusType.GOLD
+	big_gold.is_loot = true
+	big_gold.amount = 10
+	big_gold.global_position = Vector2.ZERO
+	g._gather_target = big_gold
+	g.state = G.State.GATHERING
+	var gold_b2: int = stub.gold
+	var pg_b2: int = g.personal_gold
+	g._on_arrived()
+	_assert(stub.gold == gold_b2 + 7 and g.personal_gold == pg_b2 + 3, "economy: 10 gold splits 7 treasury / 3 personal (30%)")
 	g.free()
 	stub.free()
 	m.free()
@@ -5057,11 +5092,13 @@ func _test_p0_p1_world_sync() -> void:
 	m.world_pressure_level = 0
 	e3.lair_id = -1
 	e3.world = m
-	_assert(e3.passive_xp_amount() == 1, "P0 passive xp: always 1 per tick")
+	var amt_rat: int = e3.passive_xp_amount()
+	_assert(amt_rat > 1 and amt_rat == int(ceil(float(e3.exp_to_next) / e3._passive_ticks_per_level())), "P1 passive xp: amount scales with exp_to_next and tier")
 	var r0: float = e3.passive_xp_rate()
+	var amt0: int = e3.passive_xp_amount()
 	m.world_pressure_level = 12
 	var r12: float = e3.passive_xp_rate()
-	_assert(r12 < r0 and e3.passive_xp_amount() == 1, "P0 passive xp: pressure speeds interval, not amount")
+	_assert(r12 < r0 and e3.passive_xp_amount() == amt0, "P0 passive xp: pressure speeds interval, not amount")
 	Spawner.configure(m, e3, 20)
 	_assert(e3.level_cap == 6, "P0 wave level_cap: P12 allows level 6")
 	m.world_pressure_level = 20
@@ -6872,10 +6909,10 @@ func _test_stage8_map_320x240() -> void:
 	var WG = load("res://scripts/world/world_generator.gd")
 	var plan = WG.new(m)
 	plan.generate()
-	_assert(plan.villages.size() >= 6 and plan.villages.size() <= 7,
-		"stage8: villages 6-7 (got %d, skipped %d)" % [plan.villages.size(), plan.skipped.size()])
-	_assert(plan.lairs.size() >= 16 and plan.lairs.size() <= 18,
-		"stage8: lairs 16-18 (got %d)" % plan.lairs.size())
+	_assert(plan.villages.size() == 8,
+		"stage8: villages 8 (got %d, skipped %d)" % [plan.villages.size(), plan.skipped.size()])
+	_assert(plan.lairs.size() == 22,
+		"stage8: lairs 22 (got %d)" % plan.lairs.size())
 	# Этап C: новые логова по t-окнам/биомам + валидные kind.
 	var LairS = load("res://scripts/lair.gd")
 	var all_lair_cfg: Dictionary = LairS.get_config_all()
@@ -7249,6 +7286,16 @@ func _test_stage_world_balance_fixes() -> void:
 		max_lv15 = maxi(max_lv15, int(e.level))
 	_assert(rng15 >= 1 and rng15 <= 3, "balance: P15 wave guarantees 1-3 ranged (got %d)" % rng15)
 	_assert(max_lv15 >= 6, "balance: P15 wave enemy level >= 6 (got %d)" % max_lv15)
+	# Респавн разрушенного логова через 240 с тем же id/типом.
+	var spawn_center: Vector2 = pmap.grid_to_world(pmap.route_cells[pmap.route_cells.size() / 4]) + Vector2(16, 16)
+	mw._place_poi("rat_nest", spawn_center)
+	var l_resp = mw.lairs[0]
+	var resp_id: int = int(l_resp.lair_id)
+	l_resp.take_damage(999999)
+	_assert(not l_resp.alive and mw._lair_respawns.size() == 1, "world: destroyed lair schedules respawn")
+	mw._update_lair_respawns(241.0)
+	var respawned_ok: bool = mw.lairs.size() == 1 and is_instance_valid(mw.lairs[0]) and bool(mw.lairs[0].alive) and int(mw.lairs[0].lair_id) == resp_id and str(mw.lairs[0].base_poi_type) == "rat_nest"
+	_assert(respawned_ok and int(mw.sim_stats.get("lair_respawned", 0)) == 1, "world: lair respawns after delay with same id/type")
 	mw.free(); k.free(); pmap.free()
 	# Каратели: тайминги/награда и поиск до контакта.
 	_assert(MainScript.PUNITIVE_WARNING_TIME == 40.0 and MainScript.PUNITIVE_REWARD_GOLD == 100 and MainScript.PUNITIVE_XP_REWARD == 40,
@@ -7269,4 +7316,117 @@ func _test_stage_world_balance_fixes() -> void:
 	var HudMinimap = load("res://scripts/hud_minimap.gd")
 	_assert(HudMinimap.new() != null, "world: minimap script loads with bosses/punitive icons")
 	var mm_tmp = HudMinimap.new(); mm_tmp.free()
+	# Боссы: каждый способен одолеть 10 гоблинов 7 уровня без зелий (базовые классы, без талантов/снаряжения).
+	for boss_name: String in ["FALLEN_DRUID", "FALLEN_KNIGHT", "BONE_DRAGONKIN", "GOLIATH_SNAIL", "CROWNED_SPIDER", "BOG_KRAKEN"]:
+		var bt: int = ECat.enum_index(boss_name)
+		_assert(_boss_beats_ten_goblins(bt), "balance: %s kills ~10 lvl7 goblins without potions" % boss_name)
+	# Кривая роста монстров привязана к тиру: высокие тиры растут быстрее и сильнее за уровень.
+	var tier_types: Array = ["FIELD_HARRIER", "RAT", "FOREST_SPIDER", "ARCHER", "ROAD_RAIDER", "MOSS_TROLL"]
+	var prev_time_per_level: float = 1.0e9
+	var prev_hp_gain: float = -1.0
+	for tn: String in tier_types:
+		var te = EnemyS.new()
+		te.enemy_type = int(ECat.enum_index(tn))
+		te._apply_type_stats()
+		te.lair_id = 1
+		te.exp_to_next = 16 + int(te.enemy_type) * 3
+		te.level = 1
+		te._recalc_stats()
+		var hp_l1: int = te.max_hp
+		te.level = 5
+		te._recalc_stats()
+		var hp_gain: float = float(te.max_hp - hp_l1) / 4.0
+		var amt: int = te.passive_xp_amount()
+		var time_per_level: float = te.passive_xp_rate() * float(maxi(1, int(ceil(float(te.exp_to_next) / float(amt)))))
+		_assert(time_per_level < prev_time_per_level + 0.01, "balance: higher tier %s grows faster (%0.1fs <= %0.1fs)" % [tn, time_per_level, prev_time_per_level])
+		if te.type_tier >= 3:
+			_assert(hp_gain > prev_hp_gain, "balance: tier %d gets stronger per level (%0.1f > %0.1f)" % [te.type_tier, hp_gain, prev_hp_gain])
+		prev_time_per_level = time_per_level
+		prev_hp_gain = hp_gain
+		te.free()
+	# Биомные объекты: каталог/загрузчик ассетов (этап подготовлен, в мир пока не включён).
+	var BO = load("res://scripts/biome_objects.gd")
+	var bcat: Dictionary = BO.load_catalog()
+	_assert(bool(bcat.get("ok", false)) and (bcat.get("order", []) as Array).size() == 9,
+		"biome_objects: catalog valid with 9 planned objects")
+	_assert((bcat.get("objects", {}) as Dictionary).has("forest_thicket") and str((bcat.get("objects", {}) as Dictionary)["forest_thicket"].get("biome", "")) == "dark_forest",
+		"biome_objects: forest_thicket is dark_forest cover")
+	_assert(BO.texture_for_id("forest_thicket", bcat) == null, "biome_objects: missing asset returns null fallback")
+	_assert(BO.missing_assets(bcat).size() == 9, "biome_objects: all 9 assets listed as missing until art added")
+	_assert(not bool(BO.validate_catalog({"schema_version": 1, "objects": []}).get("ok", true)),
+		"biome_objects: empty catalog rejected")
 	print("[TEST] stage_world_balance_fixes done")
+
+
+func _boss_beats_ten_goblins(boss_type: int) -> bool:
+	var EnemyS = load("res://scripts/enemy.gd")
+	var G = load("res://scripts/goblin.gd")
+	var b = EnemyS.new()
+	b.enemy_type = boss_type
+	b._apply_type_stats()
+	b._recalc_stats()
+	var bhp: float = float(b.max_hp)
+	var barm: int = b.armor
+	var bpen: int = b.armor_pen
+	var bdmg: int = b.attack_damage
+	var bcd: float = b.attack_cooldown
+	b.free()
+	# 10 гоблинов 7 уровня: 3 воина, 2 лучника, 2 собирателя, 2 носильщика, 1 барабанщик; без зелий/талантов/снаряжения.
+	var defs: Array = [
+		[G.GoblinType.WARRIOR, 30, 6, 5, 3, 2, 24.0],
+		[G.GoblinType.WARRIOR, 30, 6, 5, 3, 2, 24.0],
+		[G.GoblinType.WARRIOR, 30, 6, 5, 3, 2, 24.0],
+		[G.GoblinType.ARCHER, 20, 3, 2, 5, 0, 150.0],
+		[G.GoblinType.ARCHER, 20, 3, 2, 5, 0, 150.0],
+		[G.GoblinType.GATHERER, 18, 2, 2, 5, 0, 20.0],
+		[G.GoblinType.GATHERER, 18, 2, 2, 5, 0, 20.0],
+		[G.GoblinType.CARRIER, 24, 3, 4, 3, 1, 20.0],
+		[G.GoblinType.CARRIER, 24, 3, 4, 3, 1, 20.0],
+		[G.GoblinType.DRUMMER, 24, 3, 2, 4, 1, 20.0],
+	]
+	var gs: Array = []
+	for d: Array in defs:
+		var g = G.new()
+		g.goblin_type = int(d[0])
+		g.level = 7
+		g.base_max_hp = int(d[1])
+		g.base_damage = int(d[2])
+		g.strength = int(d[3])
+		g.agility = int(d[4])
+		g.armor = int(d[5])
+		g.base_attack_range = float(d[6])
+		g.specialization = ""
+		g._recalc_stats()
+		gs.append({"hp": float(g.max_hp), "dmg": int(g.attack_damage), "cd": float(g.attack_cooldown),
+			"arm": int(g.armor) + int(g.armor_bonus), "pen": int(g.armor_pierce), "t": 0.0})
+		g.free()
+	var bt_t: float = 0.0
+	var t: float = 0.0
+	while bhp > 0.0 and t < 120.0:
+		var any_alive: bool = false
+		for g: Dictionary in gs:
+			if float(g["hp"]) > 0.0:
+				any_alive = true
+				break
+		if not any_alive:
+			break
+		var dt: float = 0.02
+		t += dt
+		bt_t -= dt
+		if bt_t <= 0.0:
+			for g: Dictionary in gs:
+				if float(g["hp"]) > 0.0:
+					g["hp"] = float(g["hp"]) - float(maxi(1, bdmg - maxi(0, int(g["arm"]) - bpen)))
+					break
+			bt_t = bcd
+		for g: Dictionary in gs:
+			if float(g["hp"]) <= 0.0:
+				continue
+			g["t"] = float(g["t"]) - dt
+			if float(g["t"]) <= 0.0:
+				bhp -= float(maxi(1, int(g["dmg"]) - maxi(0, barm - int(g["pen"]))))
+				g["t"] = float(g["cd"])
+	for g: Dictionary in gs:
+		if float(g["hp"]) > 0.0:
+			return false
+	return bhp > 0.0

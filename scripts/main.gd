@@ -140,6 +140,8 @@ var _wave_pools_checked: bool = false
 var _wave_pools_ok: bool = false
 var _wave_pools_data: Dictionary = {}
 var _wave_pools_rules: Dictionary = {}
+const LAIR_RESPAWN_DELAY: float = 240.0
+var _lair_respawns: Array = []
 # Мирные активности мира: караваны, бродячие стаи, налёты логов, мини-POI.
 var caravans: Array = []
 var mini_pois: Array = []
@@ -2015,7 +2017,7 @@ func _update_world_pressure(delta: float) -> void:
 	_spawn_pressure_wave()
 
 func _cleanup_pressure_raiders(delta: float) -> void:
-	# Рейдеры, отставшие от короля, распускаются, чтобы не копились у капа 160.
+	# Рейдеры, отставшие от короля, распускаются, чтобы не копились у капа 200.
 	if king == null or not is_instance_valid(king):
 		return
 	var kp: Vector2 = king.global_position
@@ -2083,6 +2085,16 @@ func _update_world_activities(delta: float) -> void:
 		_lair_raid_timer = _world_activity_rng.randf_range(220.0, 300.0)
 		_try_spawn_lair_village_raid()
 
+func _award_map_gold(goblin: Variant, total: int, _source: String) -> int:
+	# 30% найденного/забранного на карте золота — личный кошелёк сборщика, 70% — казна.
+	var share: int = clampi(int(floor(float(total) * 0.30)), 0, total)
+	if share > 0 and goblin != null and is_instance_valid(goblin) and ("personal_gold" in goblin):
+		goblin.personal_gold += share
+		if goblin.has_method("_stat"):
+			goblin._stat("gold_personal_share", share)
+	add_gold(total - share)
+	return share
+
 func _update_caravans(delta: float) -> void:
 	if caravans.is_empty():
 		return
@@ -2104,10 +2116,10 @@ func _update_caravans(delta: float) -> void:
 				if (g as Node2D).global_position.distance_to(c.global_position) <= 42.0:
 					plundered = true
 					var by: String = str(g.goblin_name) if ("goblin_name" in g) else str(g.name)
-					add_gold(int(c.gold))
+					var personal_share: int = _award_map_gold(g, int(c.gold), "caravan")
 					add_human_anger(15, "caravan_raided")
 					inc_stat("caravan_raided")
-					record_world_event("caravan_raided", {"by": by, "gold": int(c.gold), "from": int(c.from_village), "to": int(c.to_village), "x": c.global_position.x, "y": c.global_position.y})
+					record_world_event("caravan_raided", {"by": by, "gold": int(c.gold), "personal_share": personal_share, "from": int(c.from_village), "to": int(c.to_village), "x": c.global_position.x, "y": c.global_position.y})
 					spawn_float_text(c.global_position + Vector2(0, -26), "+%d зол. (караван)" % int(c.gold), Color(1.0, 0.86, 0.3))
 					c.alive = false
 					c.queue_free()
@@ -2160,9 +2172,9 @@ func _update_mini_pois() -> void:
 					record_world_event("mini_poi_found", {"kind": "waystone", "by": by, "exp": 15, "x": p.global_position.x, "y": p.global_position.y})
 					_show_note("Путевой камень: +15 опыта")
 				_:
-					add_gold(20)
+					var personal_share: int = _award_map_gold(g, 20, "cache")
 					inc_stat("mini_poi_found")
-					record_world_event("mini_poi_found", {"kind": "cache", "by": by, "gold": 20, "x": p.global_position.x, "y": p.global_position.y})
+					record_world_event("mini_poi_found", {"kind": "cache", "by": by, "gold": 20, "personal_share": personal_share, "x": p.global_position.x, "y": p.global_position.y})
 					spawn_float_text(p.global_position + Vector2(0, -26), "+20 зол. (схрон)", Color(1.0, 0.86, 0.3))
 			p.used = true
 			p.queue_free()
@@ -2376,13 +2388,13 @@ func _world_scale() -> float:
 	return maxf(maxf(1.0, float(map.map_width) / 64.0), float(map.map_height) / 48.0)
 
 func global_auto_enemy_cap() -> int:
-	# P0/P1: кап растёт с давлением (до +64) и площадью карты; потолок 160 для FPS.
+	# P0/P1: кап растёт с давлением (до +64) и площадью карты; потолок 200.
 	var from_pressure: int = mini(64, world_pressure_level)
 	var from_map: int = int(round((_world_scale() - 1.0) * 32.0))
 	var cap: int = BASE_GLOBAL_AUTO_ENEMY_CAP + from_pressure + from_map
 	if _world_scale() >= 1.5:
 		cap = int(ceil(float(cap) * 1.25))
-	return mini(160, cap)
+	return mini(200, cap)
 
 func _can_auto_spawn_enemy(allow_reserve: bool = false) -> bool:
 	var cap: int = global_auto_enemy_cap()
@@ -2394,6 +2406,7 @@ func _can_auto_spawn_enemy(allow_reserve: bool = false) -> bool:
 func _update_lairs(delta: float) -> void:
 	# Логова тикают 1 раз в секунду накопленным шагом (таймеры/социалка/вылазки),
 	# уборка невалидных записей — на месте, без filter-аллокации каждый кадр.
+	_update_lair_respawns(delta)
 	_lair_tick_accum += delta
 	var do_tick: bool = _lair_tick_accum >= 1.0
 	var step: float = _lair_tick_accum if do_tick else 0.0
@@ -2412,6 +2425,37 @@ func _update_lairs(delta: float) -> void:
 		lairs.resize(w)
 		_invalidate_world_index()
 
+
+func _update_lair_respawns(delta: float) -> void:
+	if _lair_respawns.is_empty():
+		return
+	var i: int = _lair_respawns.size() - 1
+	while i >= 0:
+		var item: Dictionary = _lair_respawns[i]
+		item["timer"] = float(item.get("timer", 0.0)) - delta
+		if float(item["timer"]) <= 0.0:
+			_lair_respawns.remove_at(i)
+			_respawn_lair(item)
+		i -= 1
+
+func _respawn_lair(item: Dictionary) -> void:
+	if map == null:
+		return
+	var old: Variant = item.get("old", null)
+	if old != null and is_instance_valid(old):
+		lairs.erase(old)
+		(old as Node).queue_free()
+	var pos: Vector2 = item.get("pos", Vector2.ZERO)
+	if pos == Vector2.ZERO:
+		return
+	var kind: String = str(item.get("kind", "rat_nest"))
+	var camp: Variant = item.get("campaign", null)
+	if camp != null and ("alive" in camp):
+		camp.alive = true
+	var site_id: int = int(item.get("id", -1))
+	_place_poi(kind, pos, site_id, camp)
+	inc_stat("lair_respawned")
+	record_world_event("lair_respawned", {"lair_id": site_id, "type": kind, "x": pos.x, "y": pos.y})
 
 func _update_world_automation(delta: float) -> void:
 	_pack_raid_cooldown = maxf(0.0, _pack_raid_cooldown - delta)

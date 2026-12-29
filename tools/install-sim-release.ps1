@@ -1,19 +1,19 @@
 #Requires -Version 5.1
-# Windows x64, Godot 4.6.1 stable. Optional input: official export_templates.tpz.
+# Windows x64, Godot 4.8 stable. Optional input: official export_templates.tpz.
 param([string]$Archive)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $target = Join-Path $root '.godot/sim-release-win64'
-$templates = Join-Path $env:APPDATA 'Godot/export_templates/4.6.1.stable'
-$packageHash = 'e6d372afd4fdfaae9571eb5e3568afcd96ce6db9a569244034154faf0ac69875'
+$templates = Join-Path $env:APPDATA 'Godot/export_templates/4.8.stable'
+$packageHash = 'b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78'
 $files = @{
-    'windows_release_x86_64.exe' = '6a0266cb7571aa4d437a32094acd353f020c77dcf7ff5a3305ae45d0609e5c20'
-    'windows_release_x86_64_console.exe' = '98e7bdc59225e6b0aafaffab34070bb603d3fe01081ecebfd30a4f46b64e23a7'
+    'windows_release_x86_64.exe' = '582330ed96d4981bc408e6db5cf2c46033c5e46c43254f229a6ab1ee1711f9eb'
+    'windows_release_x86_64_console.exe' = '807045fc41f3a28a2340e142399b9985c39de764fee3f07dcd682da0596e9abe'
 }
 
 function Confirm-Hash([string]$File, [string]$Expected) {
     if ((Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -ne $Expected) {
-        throw "Godot 4.6.1 SHA-256 mismatch: $File"
+        throw "Godot 4.8 SHA-256 mismatch: $File"
     }
 }
 
@@ -31,7 +31,7 @@ function Connect-Directory([string]$Name) {
 }
 
 if (!(Test-Path -LiteralPath "$root/.godot/imported" -PathType Container)) {
-    throw 'Import the project in Godot 4.6.1 before installing the simulation template.'
+    throw 'Import the project in Godot 4.8 before installing the simulation template.'
 }
 $temp = Join-Path $root ('.godot/install-' + [guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($temp) | Out-Null
@@ -40,8 +40,8 @@ try {
     if ($Archive -or $missing) {
         if (!$Archive) {
             $Archive = Join-Path $temp 'templates.tpz'
-            Write-Host 'Downloading official Godot 4.6.1 export templates (1.25 GB)...'
-            $url = 'https://downloads.godotengine.org/?version=4.6.1&flavor=stable&slug=export_templates.tpz&platform=templates'
+            Write-Host 'Downloading official Godot 4.8 export templates (1.25 GB)...'
+            $url = 'https://downloads.godotengine.org/?version=4.8&flavor=stable&slug=export_templates.tpz&platform=templates'
             $ProgressPreference = 'SilentlyContinue'
             Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $Archive
         }
@@ -79,7 +79,7 @@ try {
     Copy-Item -LiteralPath $source -Destination "$target/source.godot" -Force
     Move-Item -LiteralPath "$temp/windows_release_x86_64.exe" -Destination "$target/engine.exe" -Force
     Move-Item -LiteralPath "$temp/windows_release_x86_64_console.exe" -Destination "$target/engine_console.exe" -Force
-    Write-Host "Installed Godot 4.6.1 simulation template in $target"
+    Write-Host "Installed Godot 4.8 simulation template in $target"
 } finally {
     Remove-Item -LiteralPath $temp -Recurse -Force
 }

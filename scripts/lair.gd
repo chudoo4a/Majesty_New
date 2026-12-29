@@ -140,6 +140,7 @@ const CONFIG := {
 }
 
 var lair_id: int = -1
+var base_poi_type: String = "rat_nest"
 var lair_name_ru: String = "Логово"
 var strength: int = 2
 var max_hp: int = 80
@@ -201,6 +202,7 @@ static func get_config_all() -> Dictionary:
 
 
 func setup(_map: Node, _king: Node, _world: Node, center: Vector2, id: int, seed_val: int) -> void:
+	base_poi_type = poi_type
 	map = _map
 	king = _king
 	world = _world

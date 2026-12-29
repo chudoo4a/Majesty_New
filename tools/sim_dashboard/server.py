@@ -15,7 +15,17 @@ STATIC = ROOT / 'static'
 DB_PATH = ROOT / 'data' / 'stats.db'
 LIVE_DIR = ROOT / 'data' / 'live_runs'
 ANALYTICS_CACHE_PATH = ROOT / 'data' / 'analytics_cache.json'
-ANALYTICS_CACHE_VERSION = 3
+ANALYTICS_CACHE_VERSION = 4
+MOTIVATION_TREE_PATH = STATIC / 'motivation_tree.json'
+
+
+def load_motivation_tree():
+    """Статическое дерево мотиваций v3 (описание + формулы для сайта аналитики)."""
+    try:
+        return json.loads(MOTIVATION_TREE_PATH.read_text(encoding='utf-8'))
+    except Exception as e:
+        print('[dashboard] motivation_tree load error:', e)
+        return {}
 
 # Базовые цены улучшений короля (scripts/main.gd); фактические цены зависят от давления.
 KING_UPGRADE_BASE = {
@@ -875,6 +885,7 @@ def query_analytics():
         'generated_at': time.strftime('%Y-%m-%d %H:%M:%S'),
         'upgrade_order': UPGRADE_ORDER,
         'upgrade_base_cost': KING_UPGRADE_BASE,
+        'motivation_tree': load_motivation_tree(),
         'runs': runs,
     }
     try:
@@ -901,6 +912,7 @@ class Handler(BaseHTTPRequestHandler):
         if safe.suffix == '.html': ctype = 'text/html; charset=utf-8'
         elif safe.suffix == '.js': ctype = 'application/javascript; charset=utf-8'
         elif safe.suffix == '.css': ctype = 'text/css; charset=utf-8'
+        elif safe.suffix == '.json': ctype = 'application/json; charset=utf-8'
         data = safe.read_bytes()
         self.send_response(200)
         self.send_header('Content-Type', ctype)

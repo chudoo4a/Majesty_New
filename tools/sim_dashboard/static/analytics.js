@@ -814,6 +814,18 @@ function renderKPIs(runs, groups, aggs) {
     card('Policy mismatch', polDec ? Math.round(polMis / polDec * 100) + '%' : '—', polDec ? `${polMis}/${polDec} решений` : 'нет policy-прогонов');
 }
 
+function renderMotivationStats(runs) {
+  if (!window.MotivationTree) return;
+  const n = runs.length || 1;
+  const sums = {};
+  runs.forEach(r => {
+    const c = r.counters || {};
+    Object.keys(c).forEach(k => { sums[k] = (sums[k] || 0) + num(c[k]); });
+  });
+  const counters = Object.keys(sums).map(name => ({ name, sum_value: sums[name], avg_value: sums[name] / n }));
+  window.MotivationTree.setStats({ runs: runs.length, counters });
+}
+
 function renderAll() {
   const view = buildView();
   state.view = view;
@@ -921,6 +933,7 @@ function renderAll() {
     { title: 'Choice decisions', get: a => a.avgChoices, fmt: fmt1 },
     { title: 'Ошибок пути (path_fail)', get: a => a.avgPathFail, fmt: fmt1 }
   ], groups, aggs);
+  renderMotivationStats(runs);
   renderTimelines(groups, aggs);
   renderDiagnostics(groups, aggs);
   renderLiveCard();

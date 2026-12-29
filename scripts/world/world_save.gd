@@ -5,9 +5,9 @@ static func _integer(value: Variant, low: int, high: int) -> bool:
 	return value is int and value >= low and value <= high
 
 static func _valid_village(v: Variant, key: Variant) -> bool:
-	# Этап 8: границы ослаблены обратно-совместимо под320×240 (6–7 деревень,
-	# 16–18 логов); старые сейвы 160×120 проходят валидацию по-прежнему.
-	if not v is Dictionary or not _integer(key,1,7) or not _integer(v.get("id"),key,key):
+	# Границы ослаблены обратно-совместимо: до 8 деревень и 24 логов на регион;
+	# старые сейвы 160×120 проходят валидацию по-прежнему.
+	if not v is Dictionary or not _integer(key,1,8) or not _integer(v.get("id"),key,key):
 		return false
 	if not v.get("pos") is Vector2 or not v.pos.is_finite() or not v.get("name") is String:
 		return false
@@ -72,7 +72,7 @@ static func valid(state: Variant, nodes: Array) -> bool:
 		if t.b not in nodes[t.a].next and t.a not in nodes[t.b].next:
 			return false
 		var road := Vector2i(mini(t.a,t.b),maxi(t.a,t.b))
-		if used.has(road) or not _integer(t.get("from"),1,7) or not _integer(t.get("to"),1,7):
+		if used.has(road) or not _integer(t.get("from"),1,8) or not _integer(t.get("to"),1,8):
 			return false
 		used[road] = true
 		for endpoint in [Vector2i(t.a,t.from),Vector2i(t.b,t.to)]:

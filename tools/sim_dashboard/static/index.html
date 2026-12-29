@@ -124,6 +124,12 @@
     </section>
 
     <section class="panel">
+      <h2>Дерево мотиваций и поведения гоблинов (v3)</h2>
+      <p class="muted">Единое дерево: мотивы (drives), ветви-предохранители, взвешенные листья Utility AI и сервисный слой новых механик (снаряжение, зелья, покупки, стоянка, караваны, схроны, награды, логова). Ниже — описание, как каждая механика влияет на логику выбора.</p>
+      <div id="motivationTree" data-motivation-tree></div>
+    </section>
+
+    <section class="panel">
       <h2>Дерево решений (policy tree)</h2>
       <p class="muted">Гибрид policy tree + Utility AI: дерево выбирает приоритетное действие по признакам, Utility AI получает бонус к кандидату. Счётчики — сколько раз лист выбирался в выборке (нужны прогоны с <code>--policy-tree=1</code>).</p>
       <div id="policyTree"></div>
@@ -196,6 +202,7 @@
     <div class="pmodal-hint small">Колесо мыши — зум · перетаскивание — панорама · клик по листу — примеры решений внизу.</div>
   </div>
 
+  <script src="/motivation_tree.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

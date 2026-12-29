@@ -207,6 +207,12 @@
     </section>
 
     <section class="panel">
+      <h2>Дерево мотиваций и поведения гоблинов (v3)</h2>
+      <p class="muted small">Новое дерево мотиваций: слои SAFETY → LOYALTY → SOCIAL → NEEDS, 12 драйвов (8 базовых + 4 новых v3), сервисный слой новых механик (снаряжение, зелья, покупки, стоянка, караваны, схроны) и таблица влияний «механика → мотив → действие». Динамика выборки подставляется по текущим фильтрам.</p>
+      <div id="motivationTree" data-motivation-tree></div>
+    </section>
+
+    <section class="panel">
       <h2>Динамика партии (среднее по группам)</h2>
       <p class="muted small">Ось X — прогресс партии от 0 до 100%, чтобы сравнивать серии разной длительности.</p>
       <div id="timelineLegend" class="legend"></div>
@@ -241,6 +247,7 @@
     </section>
   </main>
 
+  <script src="/motivation_tree.js"></script>
   <script src="/analytics.js"></script>
 </body>
 </html>

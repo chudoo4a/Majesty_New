@@ -86,6 +86,7 @@ scripts/
   main_lairs.gd         вынесено из main: POI/логова/вылазки/стоянка/тревога
   enemy.gd              монстры: статы, LOD, состояния, логова/вылазки, жизнь
   enemy_catalog.gd      автоген из data/bestiary (24 типа врагов)
+  biome_objects.gd      каталог/загрузчик ассетов биомных объектов (отдельный этап)
   tactical/enemy_spawner.gd  спавн врагов логова/волн с уровнем и капом
   lair.gd               логова: HP, охрана, вылазки, укрепление/социальная жизнь
   village.gd, villager.gd  враждебные деревни, ополчение, жители, грабёж
@@ -110,7 +111,7 @@ scripts/
   run_metrics.gd        schema=2, data_only, osc-метрики, git sha
   map_generator.gd      процедурная карта, AStarGrid2D, биомы, чанки/текстуры
 tests/
-  run_tests.gd          основной набор (сейчас 2114 проверок); _test_all_scripts_load
+  run_tests.gd          основной набор (сейчас 2147 проверок); _test_all_scripts_load
   living_world.gd, living_series.gd, campaign_maps.gd, journey.gd
   ui.gd                 интерфейс/ввод/раскладка/окна/Esc/команды
   campaign_player.gd, bot_autoplay.gd  бот кампании и сценарии
@@ -127,6 +128,7 @@ tools/
 data/
   balance/              world_balance.tres и пр.
   bestiary/             json/<id>.json, pools.json, lairs.json, guard_packs.json, schema.json
+  biome_objects/        objects.json — каталог биомных объектов (этап подготовлен)
   campaigns/            bell.tres, feast.tres (определения кампаний)
 docs/wiki/              вики (goblins/, humanoids/, bestiary/, dev/), dev/Decisions.md,
                         Experiments.md, Architecture.md, Testing.md, Telemetry-and-Dashboard.md
@@ -178,7 +180,7 @@ python3 tools/bestiary/validate_bestiary.py
 python3 tools/bestiary/generate_wiki.py
 ```
 
-- Ожидаемые результаты: `tests/run_tests.gd` — `[TEST] Done. passed=... failed=0` (сейчас 2114/0); `tests/ui.gd` — `[UI] failures=0`; `living_world.gd` — `[LIVING] failures=0`; `campaign_maps.gd` — `[MAPS] failures=0`. В `tests/journey.gd` есть 4 известных предсуществующих провала (`wrong revive`, `stale revive binding` ×2) — не путать с новыми регрессиями.
+- Ожидаемые результаты: `tests/run_tests.gd` — `[TEST] Done. passed=... failed=0` (сейчас 2147/0); `tests/ui.gd` — `[UI] failures=0`; `living_world.gd` — `[LIVING] failures=0`; `campaign_maps.gd` — `[MAPS] failures=0`. В `tests/journey.gd` есть 4 известных предсуществующих провала (`wrong revive`, `stale revive binding` ×2) — не путать с новыми регрессиями.
 - В WSL Windows-Godot запускается напрямую; путь к проекту передаётся как Windows-путь (`C:\...`), а не `/mnt/c/...`.
 - После изменения `project.godot`/ассетов нужен `--import` (или `tools/check`).
 
@@ -187,10 +189,10 @@ python3 tools/bestiary/generate_wiki.py
 - Симуляция и headless-режимы: `configure_simulation()` в headless по умолчанию включает `headless_data_only` (NullHud, без спрайтов/анимаций/текстур/float-текстов/логов); явный opt-in с HUD — `--visuals=1`. Data-only не должен влиять на RNG и правила; для сравнений обязателен `--fixed-fps 60`, а время отчёта `sim_stats` берётся из `main._world_time` (`elapsed_source=world_clock`).
 - `telemetry_schema = 2`: новые поля только **аддитивно**; старые коды действий/причин/типов не переименовывать.
 - Enum-контракты: `StimulusType.WHIP == 3`, `Goal.PORTAL == 4`, `Goal.RITUAL == 5`; `EnemyType` индексы 0–5 не менять (новые только в конец 6–23); боссы T7+ — уникальные POI, не в пулах волн/логов; T8+/нейтралы/призыватели в волны не допускаются.
-- Инварианты отряда/мира: 9 стартовых пеонов, максимум 20 гоблинов (с учётом очереди оживления), 2 лидера, Z-воскрешение, AStar-связность пути, глобальный кап врагов 160.
+- Инварианты отряда/мира: 9 стартовых пеонов, максимум 20 гоблинов (с учётом очереди оживления), 2 лидера, Z-воскрешение, AStar-связность пути, глобальный кап врагов 200.
 - Зелья теряются при смерти, снаряжение сохраняется в снимке/возрождении/кампании; слоты предметов `right/left/armor`, слоты зелий (2 слота +1 с `trade_charter`, один вид на слот, стак до 10). Снимок лидеров валидируется в `Journey._valid_leader` через `Inventory.valid_slots`.
 - Ранняя игра (уровни ≤5, P<6) не должна ломаться; ранние слоты/патенты гейтятся по давлению P. Без таймеров/лимитов прохождения; партии минимум 30 минут (цель 1–2 часа).
-- Карта **320×240** (этап 8, ×4 площади к прежним 160×120; 16 регионов, 6–7 деревень, 16–18 логов, 2–3 босса-POI T7+), кап врагов 160; 192×144 и монолит 640×480 отклонены (640×480 — только секторами/стримингом). Тестовые фикстуры используют малые размеры (14×12, 112×84 и т.п.) и не зависят от игрового дефолта.
+- Карта **320×240** (этап 8, ×4 площади к прежним 160×120; 16 регионов, 8 деревень, 22 логова, 2–3 босса-POI T7+), кап врагов 200; 192×144 и монолит 640×480 отклонены (640×480 — только секторами/стримингом). Тестовые фикстуры используют малые размеры (14×12, 112×84 и т.п.) и не зависят от игрового дефолта.
 - Новые модули не используют `class_name` — только `preload`, чтобы не ломать кэш глобальных классов; публичные поля/методы `main`/`goblin` сохранять совместимыми.
 - Избегать per-frame аллокаций (`filter`, новые массивы/словари) в горячих путях: использовать `WorldIndex`, индексы стимулов/сетку врагов, `Navigation.step_along_path_into` с переиспользуемым `_nav_step`; `queue_redraw`/`_log` — только под data-only guard-ами (`_request_redraw`, `_logs_enabled`).
 - Телеметрия/логи: журналы решений/событий ограничены (`decision_log` 2000, `world_event_log` 1000), но накопительные агрегаты (набеги, счётчики) не должны зависеть от обрезки; live-run пишется атомарно `.tmp` → rename.
@@ -207,3 +209,4 @@ python3 tools/bestiary/generate_wiki.py
 - `docs/wiki/dev/Testing.md` — наборы тестов и команды; `CampaignPlayer.md` — аргументы бота кампании; `Telemetry-and-Dashboard.md` — формат SIM_JSON/live, дашборд.
 - `docs/wiki/dev/Roadmap.md` — долгосрочный план; `docs/wiki/bestiary/Bestiary.md` — бестиарий.
 - `docs/wiki/dev/agents/README.md` — ТЗ субагентов по ролям и краткие команды.
+- `docs/wiki/dev/BiomeObjects.md` — план биомных объектов (укрытия/шум/ассеты, в мир пока не включены).

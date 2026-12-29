@@ -322,6 +322,7 @@ const DRUM_AURA_LEARN_PER_SEC := 0.12
 # П1: сбор камня/золота/флага даёт больше склонности, чтобы из пеонов вырастали собиратели.
 const GATHER_STONE_APTITUDE := 2.5
 const GATHER_GOLD_APTITUDE := 3.7
+const GOLD_PICKUP_PERSONAL_SHARE := 0.30
 const GATHER_FLAG_APTITUDE := 1.8
 const FLAG_REWARD_RADIUS := 220.0
 # P1: вторая склонность (не профильная) должна быть заметной, чтобы выбрать ветку.
@@ -3728,8 +3729,8 @@ func _on_arrived() -> void:
 				else:
 					if specialization == "treasure_hunter":
 						gold_amount = int(ceil(float(gold_amount) * spec_gold_mult))
-					# 20% кучи — в личный кошелёк сборщика, 80% — в казну (личные деньги идут на навыки).
-					var personal_share: int = clampi(int(floor(float(gold_amount) * 0.20)), 0, gold_amount)
+					# 30% кучи — в личный кошелёк сборщика, 70% — в казну (личные деньги идут на навыки/зелья/снаряжение).
+					var personal_share: int = clampi(int(floor(float(gold_amount) * GOLD_PICKUP_PERSONAL_SHARE)), 0, gold_amount)
 					if personal_share > 0:
 						personal_gold += personal_share
 					if GWApi.world_has_method(world, "add_gold"):
