@@ -4,7 +4,7 @@ const MainScene := preload("res://scenes/Main.tscn")
 const Journey = preload("res://scripts/journey.gd")
 const Mission = preload("res://scripts/mission.gd")
 const Atlas = preload("res://scripts/atlas_map.gd")
-const ROAD = preload("res://assets/ui/backgrounds/menu_road_art.png")
+const START_BG = preload("res://assets/ui/backgrounds/menu_start_art.png")
 const CAMP = preload("res://assets/ui/backgrounds/menu_camp_art.png")
 const UI = preload("res://scripts/ui_style.gd")
 const GOLD := UI.GOLD
@@ -142,7 +142,7 @@ func _drop_world() -> void:
 func _menu() -> void:
 	_drop_world()
 	run = null
-	_page(ROAD,0.18)
+	_page(START_BG,0.18)
 	_plate(Rect2(48,42,500,636))
 	_label("КОРОЛЬ ГОБЛИНОВ",84,73,426,14,UI.TEXT)
 	_label("Выбор похода",82,94,440,37)

@@ -4701,11 +4701,15 @@ func _test_ui_assets_layout() -> void:
 		var tex: Texture2D = load(strip_path) as Texture2D
 		_assert(tex != null and cell.size() == 2 and tex.get_width() == int(cell[0]) * 8 and tex.get_height() == int(cell[1]), "ui assets: animation strip is 8 horizontal frames: " + an)
 	var bgs: Dictionary = parsed.get("backgrounds", {})
-	_assert(bgs.size() == 2, "ui assets: 2 menu background plates")
-	for bg_name: String in ["menu_road_art", "menu_camp_art"]:
+	_assert(bgs.size() == 3, "ui assets: 3 menu background plates")
+	for bg_name: String in ["menu_start_art", "menu_road_art", "menu_camp_art"]:
 		var bg: Dictionary = bgs.get(bg_name, {})
 		var bp: String = "res://assets/ui/" + str(bg.get("path", ""))
 		_assert(bool(bg.get("path", "") != "") and FileAccess.file_exists(bp), "ui assets: background plate exists: " + bg_name)
+		if bg_name == "menu_start_art":
+			var start_img := Image.new()
+			var img_err: int = start_img.load(ProjectSettings.globalize_path(bp))
+			_assert(img_err == OK and start_img.get_width() == 1920 and start_img.get_height() == 1080, "ui assets: start background is 1920x1080")
 	var concepts: Dictionary = parsed.get("concepts", {})
 	_assert(concepts.size() == 8 and concepts.has("menu_variant_a.png") and concepts.has("ingame_variant_b.png"), "ui assets: all 8 source concepts mapped")
 	var skin_manifest_path := "res://assets/ui/skin/skin_manifest.json"

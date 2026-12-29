@@ -312,6 +312,21 @@ def extract_backgrounds() -> dict[str, dict]:
             "description": desc,
             "usage": "фон/иллюстрация главного меню (слева), поверх — меню и логотип",
         }
+    # Актуальный фон стартовой страницы v2 (готовится tools/art/make_start_bg.py,
+    # не из старых menu_variant_*): сохраняем запись и файл при перегенерации манифеста.
+    start_path = BG / "menu_start_art.png"
+    if start_path.exists():
+        start_im = Image.open(start_path)
+        out = {
+            "menu_start_art": {
+                "path": "backgrounds/menu_start_art.png",
+                "size": [start_im.width, start_im.height],
+                "source": "cab6fdd1-0ac8-45d0-9af3-834dbdfcdb36.png; tools/art/make_start_bg.py",
+                "description": "Фон стартовой страницы v2: король на носилках с четырьмя носильщиками, свита, стоянка, деревня и логово; 16:9, без текста и UI",
+                "usage": "фон экрана «Выбор похода» (scripts/game.gd START_BG); левая треть затемнена под панель",
+            },
+            **out,
+        }
     return out
 
 

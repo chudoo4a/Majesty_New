@@ -27,7 +27,12 @@ for d in "${dests[@]}"; do
         mkdir -p "$d/data/biome_objects"
         rsync -a --delete "$ROOT/data/biome_objects/" "$d/data/biome_objects/"
     fi
+    # UI-фоны и манифест: scripts/game.gd прелоадит menu_start_art.png из assets/ui/backgrounds/.
+    mkdir -p "$d/assets/ui/backgrounds"
+    rsync -a "$ROOT/assets/ui/backgrounds/" "$d/assets/ui/backgrounds/"
+    cp "$ROOT/assets/ui/ui_manifest.json" "$d/assets/ui/ui_manifest.json"
     rsync -a --delete "$ROOT/docs/wiki/" "$d/docs/wiki/"
+    rsync -a "$ROOT/docs/prompts/" "$d/docs/prompts/"
     cp "$ROOT/AGENTS.md" "$d/AGENTS.md"
     echo "synced $d"
 done

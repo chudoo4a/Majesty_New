@@ -48,7 +48,7 @@
 ## Куда сохранять результат
 
 - Сырьё и концепты: `art/concepts/ui_menu/start_bg_v2_a.png` (и `_b`, `_c` для вариантов), 16:9 1920×1080 или выше.
-- Для игры: заменить фон стартовой страницы `assets/ui/backgrounds/menu_road_art.png` (или положить новый файл и обновить константу `ROAD` в `scripts/game.gd`). Панель «Выбор похода» остаётся слева; фон растягивается `STRETCH_KEEP_ASPECT_COVERED`.
+- Для игры: **внедрено** — исходник `cab6fdd1-0ac8-45d0-9af3-834dbdfcdb36.png` обработан `tools/art/make_start_bg.py` в `assets/ui/backgrounds/menu_start_art.png` (1920×1080), `scripts/game.gd` использует `START_BG` на экране «Выбор похода»; панель остаётся слева, фон растягивается `STRETCH_KEEP_ASPECT_COVERED`. Описание ассета — в `assets/ui/ui_manifest.json` и [UIAssets.md](../../wiki/dev/UIAssets.md).
 - Рабочие промпты: этот файл и [docs/prompts/README.md](../README.md).
 
 ## Архив v1 (не использовать для новых генераций)
