@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "status": "mixed",
-  "note": "Типы логов: rat_nest/bandit_camp/brute_den уже в коде (in_code=true), остальные — предложение (additive к Lair.CONFIG), в игре пока не включены.",
+  "status": "active",
+  "note": "Типы логов игры: 3 базовых + 5 новых (этап C, additive к Lair.CONFIG); t-окна вдоль маршрута ≈ pressure_min/50.",
   "lairs": {
     "rat_nest": {
       "biome": "any",
@@ -69,7 +69,7 @@
       "destroy_gold": 50,
       "destroy_exp": 40,
       "pressure_min": 8,
-      "in_code": false
+      "in_code": true
     },
     "bog_hollow": {
       "biome": "bog",
@@ -86,7 +86,7 @@
       "destroy_gold": 55,
       "destroy_exp": 45,
       "pressure_min": 10,
-      "in_code": false
+      "in_code": true
     },
     "ogre_cave": {
       "biome": "rocky_ridge",
@@ -103,7 +103,7 @@
       "destroy_gold": 70,
       "destroy_exp": 60,
       "pressure_min": 20,
-      "in_code": false
+      "in_code": true
     },
     "rot_grove": {
       "biome": "dark_forest",
@@ -120,7 +120,7 @@
       "destroy_gold": 65,
       "destroy_exp": 55,
       "pressure_min": 33,
-      "in_code": false
+      "in_code": true
     },
     "troll_ravine": {
       "biome": "meadow",
@@ -137,7 +137,7 @@
       "destroy_gold": 70,
       "destroy_exp": 60,
       "pressure_min": 36,
-      "in_code": false
+      "in_code": true
     }
   }
 }

@@ -3006,6 +3006,18 @@ func on_goblin_died(g: Node, attacker: Node = null) -> void:
 	goblins.erase(g)
 	_invalidate_world_index()
 
+## Этап C: награда за убийство босса-POI (плейсхолдер до P15 — 40 золота / 35 XP).
+const BOSS_POI_GOLD_REWARD: int = 40
+const BOSS_POI_XP_REWARD: int = 35
+
+static func boss_kill_reward(enemy_type: int) -> Dictionary:
+	if enemy_type < 0:
+		return {}
+	var def: Dictionary = EnemyCatalog.def_for(enemy_type)
+	if not bool(def.get("is_boss", false)):
+		return {}
+	return {"gold": BOSS_POI_GOLD_REWARD, "exp": BOSS_POI_XP_REWARD}
+
 func on_enemy_died(e: Node, killer: Node = null) -> void:
 	sim_stats["enemy_died"] = int(sim_stats.get("enemy_died",0)) + 1
 	if killer != null and is_instance_valid(killer) and ("is_watchtower" in killer) and bool(killer.is_watchtower):
@@ -3045,6 +3057,19 @@ func on_enemy_died(e: Node, killer: Node = null) -> void:
 		# P1: на большой карте (>=160×120) немного больше золота за убийство для найма/оживления.
 		if _world_scale() >= 2.0:
 			drop_amount = int(ceil(float(drop_amount) * 1.12))
+		# Этап C: боссы-POI дают фиксированную награду (плейсхолдер до P15).
+		var boss_reward: Dictionary = boss_kill_reward(death_type)
+		if not boss_reward.is_empty():
+			drop_amount += int(boss_reward.get("gold", 0))
+			inc_stat("boss_poi_killed")
+			record_world_event("boss_poi_killed", {
+				"enemy": str(e.name), "enemy_type": death_type,
+				"level": lvl, "gold": int(boss_reward.get("gold", 0)),
+				"exp": int(boss_reward.get("exp", 0)),
+				"x": e.global_position.x, "y": e.global_position.y,
+			})
+			if killer != null and is_instance_valid(killer) and killer.has_method("gain_exp"):
+				killer.gain_exp(int(boss_reward.get("exp", 0)), "boss")
 		# M1: мясо с убитых по таблице (пауки и крысы стоянки исключены; привязанные к логову — шанс ×0.6).
 		_drop_meat_for_enemy(e)
 		_spawn_gold_drop(e.global_position, drop_amount)

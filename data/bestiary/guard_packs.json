@@ -1,59 +1,74 @@
 {
   "schema_version": 1,
-  "status": "current_code",
-  "note": "Текущие составы стражей экспедиции из scripts/expedition.gd (роль guard, уровень clamp(ceil(avg)+1, 2, 5)). Новые составы — отдельным шагом с обновлением тестов run_tests.gd.",
-  "key_packs": [
-    {
-      "key": 0,
-      "types": [
+  "status": "active",
+  "note": "Составы стражей экспедиции по биому точки (scripts/expedition.gd GUARD_PACKS_BY_BIOME); уровень clamp(ceil(avg)+1, 2, 7).",
+  "by_biome": {
+    "meadow": {
+      "key": [
         "RAT",
+        "FIELD_HARRIER",
+        "ARCHER"
+      ],
+      "cage": [
+        "RAT",
+        "FIELD_HARRIER",
         "ARCHER"
       ]
     },
-    {
-      "key": 1,
-      "types": [
+    "old_road": {
+      "key": [
         "RAT",
+        "ROAD_RAIDER",
+        "ARCHER"
+      ],
+      "cage": [
+        "RAT",
+        "ROAD_RAIDER",
+        "ARCHER",
+        "SICKLE_BANDIT"
+      ]
+    },
+    "dark_forest": {
+      "key": [
+        "RAT",
+        "MUSHROOM_SPROUT",
+        "FOREST_SPIDER",
+        "ARCHER"
+      ],
+      "cage": [
+        "RAT",
+        "FOREST_SPIDER",
+        "BONE_SLIME",
+        "ARCHER"
+      ]
+    },
+    "bog": {
+      "key": [
+        "RAT",
+        "DROWNED_ONE",
+        "MUSHROOM_SPROUT",
+        "ARCHER"
+      ],
+      "cage": [
+        "RAT",
+        "DROWNED_ONE",
         "FOREST_SPIDER",
         "ARCHER"
       ]
     },
-    {
-      "key": 2,
-      "types": [
+    "rocky_ridge": {
+      "key": [
         "RAT",
         "ROAD_RAIDER",
         "ARCHER",
         "BRUTE"
-      ]
-    }
-  ],
-  "cage_packs": [
-    {
-      "cage": 0,
-      "types": [
-        "RAT",
-        "ROAD_RAIDER",
-        "ARCHER"
-      ]
-    },
-    {
-      "cage": 1,
-      "types": [
+      ],
+      "cage": [
         "RAT",
         "FOREST_SPIDER",
         "ARCHER",
         "BRUTE"
       ]
-    },
-    {
-      "cage": 2,
-      "types": [
-        "RAT",
-        "ROAD_RAIDER",
-        "ARCHER",
-        "BRUTE"
-      ]
     }
-  ]
+  }
 }

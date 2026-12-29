@@ -58,7 +58,7 @@ static func valid(state: Variant, nodes: Array) -> bool:
 			ids[number] = true
 			if not _integer(camp.get("training",0),0,3):
 				return false
-			if camp.get("kind") not in ["rat_nest","brute_den","bandit_camp"] or not _integer(camp.get("treasure"),0,50):
+			if camp.get("kind") not in ["rat_nest","brute_den","bandit_camp","rot_hollow","bog_hollow","ogre_cave","rot_grove","troll_ravine"] or not _integer(camp.get("treasure"),0,50):
 				return false
 	if not state.get("trips") is Array:
 		return false

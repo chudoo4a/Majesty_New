@@ -386,6 +386,25 @@ class Validator:
                     self.err(f"{card['id']}: lair_types ссылается на отсутствующее логово {lid}")
 
         guards = json.loads((BESTIARY / "guard_packs.json").read_text(encoding="utf-8"))
+        by_biome_guards = guards.get("by_biome", {})
+        if not isinstance(by_biome_guards, dict) or not by_biome_guards:
+            self.err("guard_packs.json: нет by_biome")
+        for biome, packs in by_biome_guards.items():
+            if biome not in GAME_BIOMES:
+                self.err(f"guard_packs.json: неизвестный биом {biome}")
+            if not isinstance(packs, dict) or "key" not in packs or "cage" not in packs:
+                self.err(f"guard_packs.json: {biome} должен содержать key и cage")
+                continue
+            for pack_kind, pack in packs.items():
+                if not isinstance(pack, list) or len(pack) < 2:
+                    self.err(f"guard_packs.json: {biome}.{pack_kind} должен быть списком >=2")
+                    continue
+                for t in pack:
+                    if t not in enum_to_card:
+                        self.err(f"guard_packs.json: неизвестный тип {t} в {biome}.{pack_kind}")
+                    elif enum_to_card[t]["status"] == "ready" and enum_to_card[t]["spawn"]["boss"]:
+                        self.err(f"guard_packs.json: босс {t} не должен быть стражем ({biome}.{pack_kind})")
+        # Совместимость со старой структурой (если останется в других ветках).
         for section in ("key_packs", "cage_packs"):
             for pack in guards.get(section, []):
                 for t in pack.get("types", []):

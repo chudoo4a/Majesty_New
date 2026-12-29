@@ -11,12 +11,22 @@ const LAIR_TEXTURES := {
 	"brute_den": preload("res://assets/textures/lairs/lair_brute_den.png"),
 	"destroyed": preload("res://assets/textures/lairs/lair_destroyed.png"),
 }
+## Этап C: у новых логов пока нет собственных текстур — временно используем
+## ближайшие по смыслу (до появления арта).
+const LAIR_TEXTURE_ALIASES := {
+	"rot_hollow": "rat_nest",
+	"bog_hollow": "rat_nest",
+	"ogre_cave": "brute_den",
+	"rot_grove": "rat_nest",
+	"troll_ravine": "brute_den",
+}
 
 func _draw() -> void:
 	if RunMetrics.data_only:
 		return
-	if LAIR_TEXTURES.has(poi_type):
-		var tex: Texture2D = LAIR_TEXTURES[poi_type]
+	var tex_key: String = str(LAIR_TEXTURE_ALIASES.get(poi_type, poi_type))
+	if LAIR_TEXTURES.has(tex_key):
+		var tex: Texture2D = LAIR_TEXTURES[tex_key]
 		if tex != null:
 			draw_texture_rect(tex, Rect2(-44, -56, 88, 88), false)
 			return

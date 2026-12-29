@@ -11,9 +11,9 @@
 | `schema.json` | JSON Schema карточки монстра |
 | `biomes.json` | Список биомов для навигации вики (порядок и русские названия) |
 | `json/<id>.json` | JSON-карточка монстра: описание, параметры, ИИ, спавн, ссылки на ассет и промпт (страницы — в `docs/wiki/bestiary/`) |
-| `pools.json` | Предложение tier-gated пулов волн по биомам (статус `proposal`) |
-| `lairs.json` | Предложение новых типов логов (статус `proposal`) |
-| `guard_packs.json` | Текущие составы охраны ключей/клеток из `scripts/expedition.gd` |
+| `pools.json` | Активные tier-gated пулы волн по биомам (`status: active`; читаются `scripts/wave_pools.gd`) |
+| `lairs.json` | Активные типы логов (3 базовых + 5 новых этапа C, `status: active`) |
+| `guard_packs.json` | Составы стражей экспедиции по биомам (`by_biome`, этап C, `scripts/expedition.gd`) |
 
 Всего карточек: **24** — 6 существующих якорей (`status: "anchor"`, `in_game: true`) и 18 новых монстров из `GK_Arts_Reserv` (`status: "ready"`, `in_game: false`, `enum_status: "planned_append_only"`).
 
@@ -24,7 +24,7 @@
   - `DMG = base_dmg + floor(strength / 2)`
   - `SPD = base_speed + agility`
   - `CD = base_cooldown − 0.02 × agility`
-- `ai` — желаемый профиль поведения (кайт, замедление, отступление/неотступление, предпочтение короля, реген, рывок). Часть хуков (H1–H8) ещё не реализована в `enemy.gd` — см. `docs/wiki/MonsterRoster.md` и отчёт по бестиарию.
+- `ai` — профиль поведения (кайт, замедление, отступление/неотступление, предпочтение короля, реген, рывок). Хуки H1 (кайт), H4 (отступление/never/stray), H6 (реген) и H7 (ranged-кап) реализованы в этапах B1/B2; остальные — по `docs/wiki/MonsterRoster.md`.
 - `spawn` — tier-gating и роли: `wave_slots`, `pressure_min/max`, `lair_types`, `guard_roles`, `biome_inhabitant`, `boss`. Валидатор запрещает T8+, нейтралов и призывателей в волнах.
 - `assets` — пути к листу/превью/мете относительно корня репозитория. У всех 24 монстров игровые ассеты в `assets/sprites/enemies/<id>/` (отслеживаются git); исходники новых — в `art/generated/incoming_gk_arts_reserv/sliced/<id>/`.
 - `prompt` — `file` + `anchor`: у новых монстров якорь в `docs/wiki/MonsterRosterPrompts.md`, у якорей — отдельный файл `docs/prompts/enemies/<id>.md`.

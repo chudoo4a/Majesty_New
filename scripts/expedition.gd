@@ -28,6 +28,29 @@ var key_guards: Array = [] # по индексу куска ключа: Array с
 var _guard_scale_timer: float = 0.0
 const GUARD_PACK_SIZE: int = 4
 const GUARD_MAX_LEVEL: int = 7
+## Этап C: составы стражей экспедиции по биому точки (уровень ceil(avg)+1 не меняется).
+const GUARD_PACKS_BY_BIOME := {
+	"meadow": {
+		"key": [Enemy.EnemyType.RAT, Enemy.EnemyType.FIELD_HARRIER, Enemy.EnemyType.ARCHER],
+		"cage": [Enemy.EnemyType.RAT, Enemy.EnemyType.FIELD_HARRIER, Enemy.EnemyType.ARCHER],
+	},
+	"old_road": {
+		"key": [Enemy.EnemyType.RAT, Enemy.EnemyType.ROAD_RAIDER, Enemy.EnemyType.ARCHER],
+		"cage": [Enemy.EnemyType.RAT, Enemy.EnemyType.ROAD_RAIDER, Enemy.EnemyType.ARCHER, Enemy.EnemyType.SICKLE_BANDIT],
+	},
+	"dark_forest": {
+		"key": [Enemy.EnemyType.RAT, Enemy.EnemyType.MUSHROOM_SPROUT, Enemy.EnemyType.FOREST_SPIDER, Enemy.EnemyType.ARCHER],
+		"cage": [Enemy.EnemyType.RAT, Enemy.EnemyType.FOREST_SPIDER, Enemy.EnemyType.BONE_SLIME, Enemy.EnemyType.ARCHER],
+	},
+	"bog": {
+		"key": [Enemy.EnemyType.RAT, Enemy.EnemyType.DROWNED_ONE, Enemy.EnemyType.MUSHROOM_SPROUT, Enemy.EnemyType.ARCHER],
+		"cage": [Enemy.EnemyType.RAT, Enemy.EnemyType.DROWNED_ONE, Enemy.EnemyType.FOREST_SPIDER, Enemy.EnemyType.ARCHER],
+	},
+	"rocky_ridge": {
+		"key": [Enemy.EnemyType.RAT, Enemy.EnemyType.ROAD_RAIDER, Enemy.EnemyType.ARCHER, Enemy.EnemyType.BRUTE],
+		"cage": [Enemy.EnemyType.RAT, Enemy.EnemyType.FOREST_SPIDER, Enemy.EnemyType.ARCHER, Enemy.EnemyType.BRUTE],
+	},
+}
 const GUARD_SCALE_FREEZE_RADIUS: float = 350.0
 const PRISONER_TYPE_WEIGHTS: Array = [3, 2, 2, 2, 1, 1] # peon, carrier, warrior, gatherer, archer, drummer
 
@@ -233,6 +256,15 @@ func _pack_meta(kind: String, index: int, types: Array, guard_lvl: int) -> Dicti
 		tnames.append(str(Enemy.EnemyType.keys()[int(tt)]))
 	return {"kind": kind, "index": index, "count": types.size(), "types": tnames, "level": guard_lvl}
 
+func _guard_types_for(kind: String, center: Vector2) -> Array:
+	# Этап C: состав стражи зависит от биома точки (мягко: неизвестный биом → луг).
+	var biome: String = "meadow"
+	if world != null and ("map" in world) and world.map != null and world.map.has_method("get_biome_at_world"):
+		biome = str(world.map.get_biome_at_world(center))
+	var packs: Dictionary = GUARD_PACKS_BY_BIOME.get(biome, GUARD_PACKS_BY_BIOME["meadow"])
+	var types: Array = packs.get(kind, packs.get("key", []))
+	return types.duplicate()
+
 func _spawn_key_guards() -> void:
 	if world == null or not world.has_method("_spawn_enemy_home"):
 		return
@@ -241,13 +273,7 @@ func _spawn_key_guards() -> void:
 	var packs_meta: Array = []
 	for ki in range(key_points.size()):
 		var center: Vector2 = key_points[ki]["pos"]
-		var types: Array = []
-		if ki == 0:
-			types = [Enemy.EnemyType.RAT, Enemy.EnemyType.ARCHER]
-		elif ki == 1:
-			types = [Enemy.EnemyType.RAT, Enemy.EnemyType.FOREST_SPIDER, Enemy.EnemyType.ARCHER]
-		else:
-			types = [Enemy.EnemyType.RAT, Enemy.EnemyType.ROAD_RAIDER, Enemy.EnemyType.ARCHER, Enemy.EnemyType.BRUTE]
+		var types: Array = _guard_types_for("key", center)
 		key_guards.append(_spawn_guard_pack(center, types, guard_lvl))
 		packs_meta.append(_pack_meta("key", ki, types, guard_lvl))
 	if world.has_method("record_world_event"):
@@ -261,14 +287,7 @@ func _spawn_guards() -> void:
 	var packs_meta: Array = []
 	for ci in range(cages.size()):
 		var center: Vector2 = cages[ci]["pos"]
-		# Стражи клетки: у стартовой (0) — 3 монстра, у дальних — 4 (с громилой); роль guard, уровень выше среднего.
-		var types: Array = []
-		if ci == 0:
-			types = [Enemy.EnemyType.RAT, Enemy.EnemyType.ROAD_RAIDER, Enemy.EnemyType.ARCHER]
-		elif ci == 1:
-			types = [Enemy.EnemyType.RAT, Enemy.EnemyType.FOREST_SPIDER, Enemy.EnemyType.ARCHER, Enemy.EnemyType.BRUTE]
-		else:
-			types = [Enemy.EnemyType.RAT, Enemy.EnemyType.ROAD_RAIDER, Enemy.EnemyType.ARCHER, Enemy.EnemyType.BRUTE]
+		var types: Array = _guard_types_for("cage", center)
 		cage_guards.append(_spawn_guard_pack(center, types, guard_lvl))
 		packs_meta.append(_pack_meta("cage", ci, types, guard_lvl))
 	if world.has_method("record_world_event"):

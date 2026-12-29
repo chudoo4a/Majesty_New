@@ -33,6 +33,7 @@ class StubWorld extends Node:
 	var make_enemy_on_spawn: bool = false
 	var spawned_enemies: Array = []
 	var guardian_ref: Node = null
+	var tile_size: int = 32
 	func get_guardian() -> Node:
 		return guardian_ref
 	func _spawn_goblin(t: int, _p: Vector2) -> void:
@@ -154,6 +155,25 @@ class StubSquadMap extends Node:
 		return Vector2(c.x * 32.0, c.y * 32.0)
 	func is_walkable(_c: Vector2i) -> bool:
 		return true
+
+class StubBiomeMap extends Node:
+	const tile_size: int = 32
+	func get_biome_at_world(p: Vector2) -> String:
+		if p.x < 200.0:
+			return "meadow"
+		if p.x < 400.0:
+			return "dark_forest"
+		return "bog"
+	func get_biome_at_cell(c: Vector2i) -> String:
+		return get_biome_at_world(Vector2(c.x * tile_size, c.y * tile_size))
+	func world_to_grid(p: Vector2) -> Vector2i:
+		return Vector2i(floori(p.x / 32.0), floori(p.y / 32.0))
+	func grid_to_world(c: Vector2i) -> Vector2:
+		return Vector2(c.x * 32.0, c.y * 32.0)
+	func is_walkable(_c: Vector2i) -> bool:
+		return true
+	func find_nearest_walkable(c: Vector2i, _max_radius: int = 18) -> Vector2i:
+		return c
 
 class StubNoPathSquadMap extends Node:
 	func get_path_world(_from: Vector2, _to: Vector2) -> PackedVector2Array:
@@ -380,6 +400,7 @@ func _init() -> void:
 	_test_stage9_world_facade()
 	_test_stage_b1_hooks()
 	_test_stage_b2_wave_pools()
+	_test_stage_c_lairs_guards_bosses()
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
@@ -5461,6 +5482,7 @@ func _test_survival_and_waves_p0() -> void:
 	# 6) Экспедиция: пачка стражей клетки сильнее среднего уровня отряда; события ключа/пленника содержат by/by_id.
 	var gstub = StubWorld.new()
 	gstub.make_enemy_on_spawn = true
+	gstub.map = StubBiomeMap.new()
 	exp.world = gstub
 	var squad_lvl1 = G.new()
 	squad_lvl1.alive = true
@@ -5473,15 +5495,15 @@ func _test_survival_and_waves_p0() -> void:
 		{"pos": Vector2(300, 100), "taken": false, "channel": 0.0, "by": null},
 		{"pos": Vector2(500, 100), "taken": false, "channel": 0.0, "by": null}]
 	exp._spawn_guards()
-	_assert(gstub.spawned_homes.size() == 11, "guards fix: packs 3/4/4 guards per cage (11 for 3 cages)")
+	_assert(gstub.spawned_homes.size() == 11, "stageC guards: packs 3/4/4 guards for 3 cages by biome (11)")
 	var all_guard: bool = true
 	for sh: Variant in gstub.spawned_homes:
 		if str((sh as Dictionary).get("role", "")) != "guard":
 			all_guard = false
 	_assert(all_guard, "guards fix: cage guards spawned with role=guard")
-	_assert(int(gstub.spawned_homes[0]["type"]) == int(EnemyS.EnemyType.RAT) and int(gstub.spawned_homes[1]["type"]) == int(EnemyS.EnemyType.ROAD_RAIDER) and int(gstub.spawned_homes[2]["type"]) == int(EnemyS.EnemyType.ARCHER), "guards fix: cage 0 pack is rat+road_raider+archer (3)")
-	_assert(int(gstub.spawned_homes[3]["type"]) == int(EnemyS.EnemyType.RAT) and int(gstub.spawned_homes[4]["type"]) == int(EnemyS.EnemyType.FOREST_SPIDER) and int(gstub.spawned_homes[5]["type"]) == int(EnemyS.EnemyType.ARCHER) and int(gstub.spawned_homes[6]["type"]) == int(EnemyS.EnemyType.BRUTE), "guards fix: cage 1 pack is rat+forest_spider+archer+brute (4)")
-	_assert(int(gstub.spawned_homes[7]["type"]) == int(EnemyS.EnemyType.RAT) and int(gstub.spawned_homes[8]["type"]) == int(EnemyS.EnemyType.ROAD_RAIDER) and int(gstub.spawned_homes[9]["type"]) == int(EnemyS.EnemyType.ARCHER) and int(gstub.spawned_homes[10]["type"]) == int(EnemyS.EnemyType.BRUTE), "guards fix: cage 2 pack is rat+road_raider+archer+brute (4)")
+	_assert(int(gstub.spawned_homes[0]["type"]) == int(EnemyS.EnemyType.RAT) and int(gstub.spawned_homes[1]["type"]) == int(EnemyS.EnemyType.FIELD_HARRIER) and int(gstub.spawned_homes[2]["type"]) == int(EnemyS.EnemyType.ARCHER), "stageC guards: meadow cage is rat+field_harrier+archer (3)")
+	_assert(int(gstub.spawned_homes[3]["type"]) == int(EnemyS.EnemyType.RAT) and int(gstub.spawned_homes[4]["type"]) == int(EnemyS.EnemyType.FOREST_SPIDER) and int(gstub.spawned_homes[5]["type"]) == int(EnemyS.EnemyType.BONE_SLIME) and int(gstub.spawned_homes[6]["type"]) == int(EnemyS.EnemyType.ARCHER), "stageC guards: dark_forest cage is rat+forest_spider+bone_slime+archer (4)")
+	_assert(int(gstub.spawned_homes[7]["type"]) == int(EnemyS.EnemyType.RAT) and int(gstub.spawned_homes[8]["type"]) == int(EnemyS.EnemyType.DROWNED_ONE) and int(gstub.spawned_homes[9]["type"]) == int(EnemyS.EnemyType.FOREST_SPIDER) and int(gstub.spawned_homes[10]["type"]) == int(EnemyS.EnemyType.ARCHER), "stageC guards: bog cage is rat+drowned_one+forest_spider+archer (4)")
 	var guard_lvls_ok: bool = gstub.spawned_enemies.size() == 11
 	for ge9: Variant in gstub.spawned_enemies:
 		if int(ge9.level) != 3 or int(ge9.hp) != int(ge9.max_hp):
@@ -5514,15 +5536,15 @@ func _test_survival_and_waves_p0() -> void:
 	squad_lvl3.global_position = Vector2.ZERO
 	gstub.spawned_homes.clear()
 	gstub.spawned_enemies.clear()
-	# Стражи ключей: пачки 2/3/4 (крыса+лучник; +паук; +разбойник+громила), уровень выше среднего.
+	# Стражи ключей: состав по биому (луг/тёмный лес/топь), уровень выше среднего.
 	gstub.goblins_list = [squad_lvl1, squad_lvl3]
 	exp.key_points = [{"pos": Vector2(120, 320), "taken": false}, {"pos": Vector2(320, 320), "taken": false}, {"pos": Vector2(520, 320), "taken": false}]
 	exp._spawn_key_guards()
-	_assert(gstub.spawned_homes.size() == 9, "guards fix: key guard packs 2/3/4 (9 guards for 3 keys)")
-	_assert(int(gstub.spawned_homes[0]["type"]) == int(EnemyS.EnemyType.RAT) and int(gstub.spawned_homes[1]["type"]) == int(EnemyS.EnemyType.ARCHER), "guards fix: key 0 guards are rat+archer")
-	_assert(int(gstub.spawned_homes[2]["type"]) == int(EnemyS.EnemyType.RAT) and int(gstub.spawned_homes[3]["type"]) == int(EnemyS.EnemyType.FOREST_SPIDER) and int(gstub.spawned_homes[4]["type"]) == int(EnemyS.EnemyType.ARCHER), "guards fix: key 1 guards are rat+forest_spider+archer")
-	_assert(int(gstub.spawned_homes[8]["type"]) == int(EnemyS.EnemyType.BRUTE), "guards fix: key 2 pack ends with brute")
-	var key_lvl_ok: bool = gstub.spawned_enemies.size() == 9
+	_assert(gstub.spawned_homes.size() == 11, "stageC guards: key guard packs 3/4/4 by biome (11 for 3 keys)")
+	_assert(int(gstub.spawned_homes[0]["type"]) == int(EnemyS.EnemyType.RAT) and int(gstub.spawned_homes[1]["type"]) == int(EnemyS.EnemyType.FIELD_HARRIER) and int(gstub.spawned_homes[2]["type"]) == int(EnemyS.EnemyType.ARCHER), "stageC guards: meadow key guards are rat+field_harrier+archer")
+	_assert(int(gstub.spawned_homes[3]["type"]) == int(EnemyS.EnemyType.RAT) and int(gstub.spawned_homes[4]["type"]) == int(EnemyS.EnemyType.MUSHROOM_SPROUT) and int(gstub.spawned_homes[5]["type"]) == int(EnemyS.EnemyType.FOREST_SPIDER) and int(gstub.spawned_homes[6]["type"]) == int(EnemyS.EnemyType.ARCHER), "stageC guards: dark_forest key guards are rat+mushroom_sprout+forest_spider+archer")
+	_assert(int(gstub.spawned_homes[7]["type"]) == int(EnemyS.EnemyType.RAT) and int(gstub.spawned_homes[8]["type"]) == int(EnemyS.EnemyType.DROWNED_ONE) and int(gstub.spawned_homes[9]["type"]) == int(EnemyS.EnemyType.MUSHROOM_SPROUT) and int(gstub.spawned_homes[10]["type"]) == int(EnemyS.EnemyType.ARCHER), "stageC guards: bog key guards are rat+drowned_one+mushroom_sprout+archer")
+	var key_lvl_ok: bool = gstub.spawned_enemies.size() == 11
 	for ge12: Variant in gstub.spawned_enemies:
 		if int(ge12.level) != 3 or str(ge12.role) != "guard":
 			key_lvl_ok = false
@@ -5570,6 +5592,8 @@ func _test_survival_and_waves_p0() -> void:
 	kg.free()
 	squad_lvl1.free()
 	squad_lvl3.free()
+	if gstub.map != null and is_instance_valid(gstub.map):
+		gstub.map.free()
 	gstub.free()
 
 	# 7) Страж (guard) не мигрирует/не уходит в падальщики.
@@ -6812,6 +6836,32 @@ func _test_stage8_map_320x240() -> void:
 		"stage8: villages 6-7 (got %d, skipped %d)" % [plan.villages.size(), plan.skipped.size()])
 	_assert(plan.lairs.size() >= 16 and plan.lairs.size() <= 18,
 		"stage8: lairs 16-18 (got %d)" % plan.lairs.size())
+	# Этап C: новые логова по t-окнам/биомам + валидные kind.
+	var LairS = load("res://scripts/lair.gd")
+	var all_lair_cfg: Dictionary = LairS.get_config_all()
+	var new_lair_kinds: Array = ["rot_hollow", "bog_hollow", "ogre_cave", "rot_grove", "troll_ravine"]
+	var seen_new_kinds: Dictionary = {}
+	var bad_lair_kind: bool = false
+	for site in plan.lairs:
+		if not all_lair_cfg.has(site.kind):
+			bad_lair_kind = true
+		if new_lair_kinds.has(site.kind):
+			seen_new_kinds[site.kind] = int(seen_new_kinds.get(site.kind, 0)) + 1
+	_assert(not bad_lair_kind, "stageC: все логова плана есть в Lair.CONFIG")
+	_assert(not seen_new_kinds.is_empty(), "stageC: новые логова этапа C встречаются на карте 320x240")
+	var early_types: Array = []
+	for d: Dictionary in plan._eligible_lair_defs(0.10):
+		early_types.append(d["type"])
+	_assert(not early_types.has("rot_hollow") and not early_types.has("rot_grove") and not early_types.has("troll_ravine"),
+		"stageC: ранний t не содержит поздних логов")
+	var mid_types: Array = []
+	for d: Dictionary in plan._eligible_lair_defs(0.30):
+		mid_types.append(d["type"])
+	_assert(mid_types.has("rot_hollow") and mid_types.has("bog_hollow"), "stageC: t=0.30 открывает rot_hollow и bog_hollow")
+	var late_types: Array = []
+	for d: Dictionary in plan._eligible_lair_defs(0.80):
+		late_types.append(d["type"])
+	_assert(late_types.has("rot_grove") and late_types.has("troll_ravine"), "stageC: t=0.80 открывает rot_grove и troll_ravine")
 	_assert(plan.bosses.size() >= 2 and plan.bosses.size() <= 3,
 		"stage8: bosses 2-3 (got %d)" % plan.bosses.size())
 	for b: Dictionary in plan.bosses:
@@ -7067,3 +7117,44 @@ func _test_stage_b2_wave_pools() -> void:
 	_assert(not bool(v_ranged.get("ok", true)) and str(v_ranged.get("errors", [])).contains("type_ranged_not_listed"), "stageB2: ranged-тип вне ranged_types отвергается")
 	_assert(WP.DEFAULT_RULES.has("ranged_cap_total"), "stageB2: DEFAULT_RULES для fallback заданы")
 	print("[TEST] stage_b2_wave_pools done")
+
+func _test_stage_c_lairs_guards_bosses() -> void:
+	# Этап «Монстры C»: 5 новых логов, стражи экспедиции по биому, награда боссов-POI.
+	var L = load("res://scripts/lair.gd")
+	var ECat = load("res://scripts/enemy_catalog.gd")
+	var Exp = load("res://scripts/expedition.gd")
+	var MainScript = load("res://scripts/main.gd")
+	var expected: Dictionary = {
+		"rot_hollow": "BONE_SLIME",
+		"bog_hollow": "DROWNED_ONE",
+		"ogre_cave": "OGRE_FLAME",
+		"rot_grove": "ROT_SAPLING",
+		"troll_ravine": "MOSS_TROLL",
+	}
+	for lid: String in expected.keys():
+		var cfg: Dictionary = L.get_config(lid)
+		_assert(not cfg.is_empty(), "stageC: логово %s есть в Lair.CONFIG" % lid)
+		var et_name: String = str(ECat.def_for(int(cfg.get("enemy_type", -1))).get("enum_name", ""))
+		_assert(et_name == expected[lid], "stageC: %s -> %s (got %s)" % [lid, expected[lid], et_name])
+		_assert(int(cfg.get("max_hp", 0)) >= 180 and int(cfg.get("bound_cap", 0)) >= 2, "stageC: %s hp/bound_cap разумны" % lid)
+		_assert(float(cfg.get("retreat_hp_ratio", 0.0)) >= 0.24, "stageC: %s sally отступает" % lid)
+		_assert(str(cfg.get("name_ru", "")) != "", "stageC: у %s есть имя_ru" % lid)
+	for b: String in ["meadow", "dark_forest", "bog", "rocky_ridge", "old_road"]:
+		var pack: Dictionary = Exp.GUARD_PACKS_BY_BIOME.get(b, {})
+		_assert(not pack.is_empty(), "stageC: стражи биома %s заданы" % b)
+		for kind: String in ["key", "cage"]:
+			var types: Array = pack.get(kind, [])
+			_assert(types.size() >= 2 and types.size() <= 4, "stageC: %s.%s 2-4 стража" % [b, kind])
+			var bad_guard: bool = false
+			for ti: Variant in types:
+				if bool(ECat.def_for(int(ti)).get("is_boss", false)):
+					bad_guard = true
+			_assert(not bad_guard, "stageC: в стражах %s нет боссов" % b)
+	_assert(Exp.GUARD_MAX_LEVEL == 7, "stageC: GUARD_MAX_LEVEL не изменён")
+	_assert(int(MainScript.boss_kill_reward(18).get("gold", 0)) == 40 and int(MainScript.boss_kill_reward(18).get("exp", 0)) == 35,
+		"stageC: босс 18 даёт 40 зол./35 XP")
+	_assert(int(MainScript.boss_kill_reward(22).get("gold", 0)) == 40 and int(MainScript.boss_kill_reward(23).get("exp", 0)) == 35,
+		"stageC: боссы 22/23 дают 40 зол./35 XP")
+	_assert(MainScript.boss_kill_reward(ECat.enum_index("RAT")).is_empty(), "stageC: обычный враг без босс-награды")
+	_assert(MainScript.boss_kill_reward(-1).is_empty(), "stageC: некорректный тип без награды")
+	print("[TEST] stage_c_lairs_guards_bosses done")

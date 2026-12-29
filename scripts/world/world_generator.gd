@@ -6,6 +6,24 @@ const State = preload("res://scripts/world/world_state.gd")
 const Profile = preload("res://scripts/map_profile.gd")
 const Goal = preload("res://scripts/campaign_definition.gd").Goal
 
+## Этап C (Монстры): типы логов с t-окнами вдоль маршрута (≈ pressure_min/50)
+## и весами для взвешенной ротации; базовые 3 типа доступны на всём маршруте.
+const LAIR_DEFS := [
+	{"type": "rat_nest", "biomes": ["meadow", "old_road"], "t_min": 0.0, "t_max": 1.0, "weight": 2.0},
+	{"type": "bandit_camp", "biomes": ["dark_forest", "old_road"], "t_min": 0.0, "t_max": 1.0, "weight": 2.0},
+	{"type": "brute_den", "biomes": ["rocky_ridge"], "t_min": 0.0, "t_max": 1.0, "weight": 1.5},
+	{"type": "rot_hollow", "biomes": ["dark_forest"], "t_min": 0.20, "t_max": 0.45, "weight": 2.0},
+	{"type": "bog_hollow", "biomes": ["bog"], "t_min": 0.25, "t_max": 0.55, "weight": 2.0},
+	{"type": "ogre_cave", "biomes": ["rocky_ridge"], "t_min": 0.35, "t_max": 0.70, "weight": 2.0},
+	{"type": "rot_grove", "biomes": ["dark_forest"], "t_min": 0.55, "t_max": 0.88, "weight": 2.0},
+	{"type": "troll_ravine", "biomes": ["meadow"], "t_min": 0.55, "t_max": 0.88, "weight": 2.0},
+]
+const BOSS_SPOTS := [
+	{"t": 0.32, "type": 18, "biomes": ["dark_forest", "old_road"]},
+	{"t": 0.62, "type": 22, "biomes": ["dark_forest", "rocky_ridge"]},
+	{"t": 0.88, "type": 23, "biomes": ["bog", "old_road"]},
+]
+
 var map: Terrain
 var tile_size: int
 var title: String
@@ -58,43 +76,84 @@ func initial_state() -> State.Region:
 
 func generate() -> void:
 	_spawn_villages()
-	var lair_defs: Array = [
-		{"type": "rat_nest", "biomes": ["meadow", "old_road"]},
-		{"type": "bandit_camp", "biomes": ["dark_forest", "old_road"]},
-		{"type": "brute_den", "biomes": ["rocky_ridge"]},
-	]
 	var count: int = mini(11, 5 + int(round((_world_scale() - 1.0) * 5.0)))
 	# Этап 8 (320×240, sc≥4): инвариант 16–18 логов (кап 11 старой формулы на
 	# малых картах не достигается — поведение ≤160×120 не меняется).
 	if _world_scale() >= 4.0:
 		count = clampi(int(round(float(map.map_width * map.map_height) / 4500.0)), 16, 18)
+	# Этап C: взвешенная ротация типов логов по t-окнам и биомам. Для каждой
+	# позиции пробуем все подходящие типы (их биом-фильтр — в _find_poi_spot),
+	# затем взвешенно выбираем один с штрафом за уже поставленные.
+	var used_counts: Dictionary = {}
 	for i in range(count):
 		var t: float = 0.20 + 0.68 * (float(i) / float(maxi(1, count - 1)))
-		var def: Dictionary = lair_defs[i % lair_defs.size()]
-		var p: Vector2 = _find_poi_spot(t, i, def["biomes"])
-		if p == Vector2.ZERO:
+		var eligible: Array = _eligible_lair_defs(t)
+		var choices: Array = []
+		for def: Dictionary in eligible:
+			var cand_p: Vector2 = _find_poi_spot(t, i, def["biomes"])
+			if cand_p != Vector2.ZERO:
+				choices.append({"def": def, "pos": cand_p})
+		var chosen_def: Dictionary = {}
+		var p: Vector2 = Vector2.ZERO
+		if not choices.is_empty():
+			var pick_rng := RandomNumberGenerator.new()
+			pick_rng.seed = map.map_seed * 131 + i * 7919 + int(t * 10000.0)
+			var chosen: Dictionary = _weighted_lair_choice(choices, used_counts, pick_rng)
+			chosen_def = chosen["def"]
+			p = chosen["pos"]
+		else:
+			# Фолбэк: любой биом, как в прежней генерации.
+			chosen_def = eligible[0]
 			p = _find_poi_spot(t, i, [])
 		if p != Vector2.ZERO:
-			var camp := State.LairData.new(lairs.size()+1, _snap_world_pos(p), def.type)
+			var camp := State.LairData.new(lairs.size()+1, _snap_world_pos(p), str(chosen_def["type"]))
 			lairs.append(camp)
+			used_counts[camp.kind] = int(used_counts.get(camp.kind, 0)) + 1
 			map.reserve_site("lair:" + camp.kind, map.world_to_grid(camp.pos), 4)
 	# Этап 8: 2–3 босса-POI (T7+) у тракта, дальше логов (400–700×sc px).
 	# Уникальные POI: не в волнах и не в логовах (инвариант). Расстановка идёт
 	# последней и на ≤160×120 (sc<4) не выполняется — старые карты не меняются.
+	# Этап C: мягкая биом-привязка (предпочтительные биомы; при неудаче — любой).
 	# Типы по возрастанию силы к порталу; enum EnemyType: 18=FALLEN_DRUID,
 	# 22=CROWNED_SPIDER, 23=BOG_KRAKEN (статы каталога, без правок).
 	if _world_scale() >= 4.0:
-		var boss_spots: Array = [
-			{"t": 0.32, "type": 18},
-			{"t": 0.62, "type": 22},
-			{"t": 0.88, "type": 23},
-		]
-		for spot: Dictionary in boss_spots:
-			var bp: Vector2 = _find_poi_spot(float(spot["t"]), 500 + bosses.size(), [], 400.0, 700.0)
+		for spot: Dictionary in BOSS_SPOTS:
+			var biomes: Array = spot.get("biomes", [])
+			var bp: Vector2 = _find_poi_spot(float(spot["t"]), 500 + bosses.size(), biomes, 400.0, 700.0)
+			if bp == Vector2.ZERO and not biomes.is_empty():
+				bp = _find_poi_spot(float(spot["t"]), 500 + bosses.size(), [], 400.0, 700.0)
 			if bp == Vector2.ZERO:
 				continue
 			bosses.append({"type": int(spot["type"]), "pos": bp})
 			map.reserve_site("boss_poi", map.world_to_grid(bp), 5)
+
+func _eligible_lair_defs(t: float) -> Array:
+	var out: Array = []
+	for def: Dictionary in LAIR_DEFS:
+		if t >= float(def.get("t_min", 0.0)) and t <= float(def.get("t_max", 1.0)):
+			out.append(def)
+	if out.is_empty():
+		out.append(LAIR_DEFS[0])
+	return out
+
+func _weighted_lair_choice(choices: Array, used_counts: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	var weights: Array = []
+	var total: float = 0.0
+	for ch: Dictionary in choices:
+		var def: Dictionary = ch["def"]
+		var base_w: float = float(def.get("weight", 1.0))
+		var used: int = int(used_counts.get(str(def["type"]), 0))
+		var w: float = base_w / (1.0 + float(used) * 0.75)
+		weights.append(w)
+		total += w
+	if total <= 0.0:
+		return choices[0]
+	var roll: float = rng.randf() * total
+	for ci in range(choices.size()):
+		roll -= float(weights[ci])
+		if roll <= 0.0:
+			return choices[ci]
+	return choices[choices.size() - 1]
 
 func footprint_clear(pos: Vector2) -> bool:
 	# Текстура логова — 88×88 (Rect2(-44,-56,88,88)): центр и соседние клетки

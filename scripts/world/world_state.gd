@@ -2,7 +2,16 @@ extends RefCounted
 ## В памяти логово определяется номером в регионе. Координаты нужны для карты и старых сохранений.
 const PERIOD := 30.0
 const RULES = preload("res://data/balance/world_balance.tres")
-const CAMP_NAMES := {"rat_nest":"Гнездо крыс", "bandit_camp":"Лагерь лучников", "brute_den":"Логово громилы"}
+const CAMP_NAMES := {
+	"rat_nest":"Гнездо крыс",
+	"bandit_camp":"Лагерь лучников",
+	"brute_den":"Логово громилы",
+	"rot_hollow":"Гнилая лощина",
+	"bog_hollow":"Топяная низина",
+	"ogre_cave":"Пещера огров",
+	"rot_grove":"Гнилая роща",
+	"troll_ravine":"Ущелье троллей",
+}
 const BUILDINGS := {"tower":"дозор", "house":"жилой двор", "barn":"амбар"}
 
 class VillageData:
