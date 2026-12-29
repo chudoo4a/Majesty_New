@@ -31,6 +31,8 @@ for d in "${dests[@]}"; do
     mkdir -p "$d/assets/ui/backgrounds"
     rsync -a "$ROOT/assets/ui/backgrounds/" "$d/assets/ui/backgrounds/"
     cp "$ROOT/assets/ui/ui_manifest.json" "$d/assets/ui/ui_manifest.json"
+    mkdir -p "$d/assets/sprites/biome_objects"
+    rsync -a --delete "$ROOT/assets/sprites/biome_objects/" "$d/assets/sprites/biome_objects/"
     rsync -a --delete "$ROOT/docs/wiki/" "$d/docs/wiki/"
     rsync -a "$ROOT/docs/prompts/" "$d/docs/prompts/"
     cp "$ROOT/AGENTS.md" "$d/AGENTS.md"

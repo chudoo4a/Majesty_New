@@ -7489,8 +7489,15 @@ func _test_stage_world_balance_fixes() -> void:
 		"biome_objects: catalog valid with 9 planned objects")
 	_assert((bcat.get("objects", {}) as Dictionary).has("forest_thicket") and str((bcat.get("objects", {}) as Dictionary)["forest_thicket"].get("biome", "")) == "dark_forest",
 		"biome_objects: forest_thicket is dark_forest cover")
-	_assert(BO.texture_for_id("forest_thicket", bcat) == null, "biome_objects: missing asset returns null fallback")
-	_assert(BO.missing_assets(bcat).size() == 9, "biome_objects: all 9 assets listed as missing until art added")
+	_assert(BO.texture_for_id("forest_thicket", bcat) != null, "biome_objects: forest_thicket texture loads from assets")
+	_assert(BO.missing_assets(bcat).is_empty(), "biome_objects: all 9 asset PNGs are present")
+	var bo_all_ok: bool = true
+	for bo_id: Variant in (bcat.get("order", []) as Array):
+		if BO.texture_for_id(str(bo_id), bcat) == null:
+			bo_all_ok = false
+	_assert(bo_all_ok, "biome_objects: every catalog object resolves to a Texture2D")
+	_assert(BO.texture_for_def({"asset": "res://assets/sprites/biome_objects/__missing__.png"}) == null,
+		"biome_objects: missing asset still returns null fallback")
 	_assert(not bool(BO.validate_catalog({"schema_version": 1, "objects": []}).get("ok", true)),
 		"biome_objects: empty catalog rejected")
 	print("[TEST] stage_world_balance_fixes done")
