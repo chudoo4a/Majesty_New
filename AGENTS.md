@@ -80,6 +80,9 @@ scripts/
   goblin_combat_planner.gd оценка силы, пороги атаки, выбор цели/логова
   goblin_actions.gd     исполнение выбранного действия (прежний match best_action)
   goblin_world_api.gd   фасад goblin→world: контракт обращений к миру (этап 9)
+  main_live_run.gd      вынесено из main: запись/финализация live-прогонов
+  main_punitive.gd      вынесено из main: карательный отряд короля людей
+  main_lairs.gd         вынесено из main: POI/логова/вылазки/стоянка/тревога
   enemy.gd              монстры: статы, LOD, состояния, логова/вылазки, жизнь
   enemy_catalog.gd      автоген из data/bestiary (24 типа врагов)
   tactical/enemy_spawner.gd  спавн врагов логова/волн с уровнем и капом
@@ -106,7 +109,7 @@ scripts/
   run_metrics.gd        schema=2, data_only, osc-метрики, git sha
   map_generator.gd      процедурная карта, AStarGrid2D, биомы, чанки/текстуры
 tests/
-  run_tests.gd          основной набор (сейчас ~1990 проверок); _test_all_scripts_load
+  run_tests.gd          основной набор (сейчас 2097 проверок); _test_all_scripts_load
   living_world.gd, living_series.gd, campaign_maps.gd, journey.gd
   ui.gd                 интерфейс/ввод/раскладка/окна/Esc/команды
   campaign_player.gd, bot_autoplay.gd  бот кампании и сценарии
@@ -174,7 +177,7 @@ python3 tools/bestiary/validate_bestiary.py
 python3 tools/bestiary/generate_wiki.py
 ```
 
-- Ожидаемые результаты: `tests/run_tests.gd` — `[TEST] Done. passed=... failed=0` (сейчас 1989/0); `tests/ui.gd` — `[UI] failures=0`; `living_world.gd` — `[LIVING] failures=0`; `campaign_maps.gd` — `[MAPS] failures=0`. В `tests/journey.gd` есть 4 известных предсуществующих провала (`wrong revive`, `stale revive binding` ×2) — не путать с новыми регрессиями.
+- Ожидаемые результаты: `tests/run_tests.gd` — `[TEST] Done. passed=... failed=0` (сейчас 2097/0); `tests/ui.gd` — `[UI] failures=0`; `living_world.gd` — `[LIVING] failures=0`; `campaign_maps.gd` — `[MAPS] failures=0`. В `tests/journey.gd` есть 4 известных предсуществующих провала (`wrong revive`, `stale revive binding` ×2) — не путать с новыми регрессиями.
 - В WSL Windows-Godot запускается напрямую; путь к проекту передаётся как Windows-путь (`C:\...`), а не `/mnt/c/...`.
 - После изменения `project.godot`/ассетов нужен `--import` (или `tools/check`).
 

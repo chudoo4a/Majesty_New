@@ -27,6 +27,9 @@ const GameInputScript = preload("res://scripts/game_input.gd")
 const MeatDropsScript = preload("res://scripts/meat_drops.gd")
 const WorldIndexScript = preload("res://scripts/world_index.gd")
 const LiveRunWriterScript = preload("res://scripts/live_run_writer.gd")
+const MainLiveRunScript = preload("res://scripts/main_live_run.gd")
+const MainPunitiveScript = preload("res://scripts/main_punitive.gd")
+const MainLairsScript = preload("res://scripts/main_lairs.gd")
 const Mission = preload("res://scripts/mission.gd")
 const Result = preload("res://scripts/mission_result.gd")
 const Expedition = preload("res://scripts/expedition.gd")
@@ -495,192 +498,22 @@ func record_world_event(event: String, meta: Dictionary = {}) -> void:
 	telemetry_log.add_world_event(event, meta, _world_time)
 
 func _init_live_session() -> void:
-	_live_elapsed = 0.0
-	_live_sample_acc = 0.0
-	_live_checkpoint_acc = 0.0
-	_live_state_counts = {"goblin": {}, "enemy": {}}
-	_live_timeline.clear()
-	_live_finalized = false
-	_live_reason = ""
-	_live_git_sha = ""
-	_live_godot_version = ""
-	_live_started_at = Time.get_datetime_string_from_system(true)
-	var stamp: String = _live_started_at.replace(":", "").replace("-", "").replace("T", "_").replace(" ", "_")
-	var map_ok: bool = map != null and is_instance_valid(map)
-	var seed_val: int = int(map.map_seed) if map_ok else int(start_seed)
-	_live_session_id = "live_%s_seed%d_%d" % [stamp, seed_val, int(Time.get_ticks_msec()) % 1000]
+	MainLiveRunScript.init_live_session(self)
 
 func _resolve_live_runs_dir() -> String:
-	var dir_abs: String = ProjectSettings.globalize_path(live_runs_dir)
-	DirAccess.make_dir_recursive_absolute(dir_abs)
-	if DirAccess.dir_exists_absolute(dir_abs):
-		return dir_abs
-	var user_abs: String = ProjectSettings.globalize_path("user://live_runs")
-	DirAccess.make_dir_recursive_absolute(user_abs)
-	return user_abs
+	return MainLiveRunScript.resolve_live_runs_dir(self)
 
 func _sample_live_state() -> void:
-	var g_states: Dictionary = {}
-	var e_states: Dictionary = {}
-	var gs: Array = get_goblins()
-	for g: Variant in gs:
-		if not is_instance_valid(g):
-			continue
-		var gk: String = str(g.state) if "state" in g else "?"
-		g_states[gk] = int(g_states.get(gk, 0)) + 1
-		_live_state_counts["goblin"][gk] = int(_live_state_counts["goblin"].get(gk, 0)) + 1
-	var es: Array = get_enemies()
-	for e: Variant in es:
-		if not is_instance_valid(e):
-			continue
-		var ek: String = str(e.state) if "state" in e else "?"
-		e_states[ek] = int(e_states.get(ek, 0)) + 1
-		_live_state_counts["enemy"][ek] = int(_live_state_counts["enemy"].get(ek, 0)) + 1
-	_live_timeline.append({
-		"t": snappedf(_live_elapsed, 0.1),
-		"g": g_states,
-		"e": e_states,
-		"g_alive": gs.size(),
-		"e_alive": es.size(),
-	})
-	if _live_timeline.size() > 7200:
-		_live_timeline = _live_timeline.slice(_live_timeline.size() - 7200, _live_timeline.size())
+	MainLiveRunScript.sample_live_state(self)
 
 func _build_live_payload(is_final: bool, reason: String) -> Dictionary:
-	var goblin_rows: Array = []
-	for g: Variant in get_goblins():
-		if not is_instance_valid(g):
-			continue
-		var g_type: String = str(g.type_name_ru()) if g.has_method("type_name_ru") else ""
-		var g_spec: String = str(g.specialization) if "specialization" in g else ""
-		goblin_rows.append({
-			"name": str(g.goblin_name),
-			"level": int(g.level),
-			"hp": int(g.hp),
-			"max_hp": int(g.max_hp),
-			"motivation": float(g.carry_motivation),
-			"personal_gold": int(g.personal_gold),
-			"state": str(g.state),
-			"talents": g.talents.size() if "talents" in g else 0,
-			"talent_branch": str(g.talent_branch) if "talent_branch" in g else "",
-			"type": g_type,
-			"specialization": g_spec,
-			"strength": int(g.strength) if "strength" in g else 0,
-			"agility": int(g.agility) if "agility" in g else 0,
-			"str_growth": int(g.str_growth) if "str_growth" in g else 0,
-			"agi_growth": int(g.agi_growth) if "agi_growth" in g else 0,
-			"aptitude": (g.aptitude as Dictionary).duplicate(true) if "aptitude" in g else {},
-			"tree_learned": int(g.tree_learned_count()) if g.has_method("tree_learned_count") else 0,
-			"tree_learned_total": int(g.tree_total_learned_count()) if g.has_method("tree_total_learned_count") else 0,
-			"tree_total_nodes": int(TalentTreesScript.total_nodes(int(g.goblin_type))) if "goblin_type" in g else 0,
-			"tree_maxed": bool(g.tree_maxed()) if g.has_method("tree_maxed") else false,
-			"talent_tree": (g.talent_tree as Dictionary).keys() if "talent_tree" in g else [],
-			"exp_points": int(g.exp_points) if "exp_points" in g else 0,
-			"exp_to_next": int(g.exp_to_next) if "exp_to_next" in g else 0,
-		})
-	var map_ok: bool = map != null and is_instance_valid(map)
-	var seed_val: int = int(map.map_seed) if map_ok else int(start_seed)
-	if _live_git_sha == "":
-		_live_git_sha = RunMetrics.read_git_short_sha()
-	if _live_godot_version == "":
-		_live_godot_version = RunMetrics.godot_version_string()
-	var osc_metrics: Dictionary = RunMetrics.compute_osc_metrics(decision_log)
-	var config: Dictionary = {
-		"sim_seconds": snappedf(_live_elapsed, 0.1),
-		"scenario": "live_play",
-		"seed": seed_val,
-		"engine": "godot4",
-		"godot_version": _live_godot_version,
-		"git_sha": _live_git_sha,
-		"telemetry_schema": RunMetrics.TELEMETRY_SCHEMA_VERSION,
-		"build": "live_gameplay",
-		"run_source": "manual",
-		"is_live": true,
-		"is_final": is_final,
-		"session_id": _live_session_id,
-		"started_at": _live_started_at,
-		"saved_at": Time.get_datetime_string_from_system(true),
-		"map_width": int(map.map_width) if map_ok else 0,
-		"map_height": int(map.map_height) if map_ok else 0,
-		"decisions_total": telemetry_log.decisions_total,
-		"decisions_exported": telemetry_log.decisions_exported(),
-		"decisions_truncated": telemetry_log.decisions_truncated(),
-		"world_events_total": telemetry_log.events_total,
-		"world_events_exported": telemetry_log.world_events_exported(),
-		"world_events_truncated": telemetry_log.world_events_truncated(),
-	}
-	if has_method("get_ai_config"):
-		config["world"] = get_ai_config()
-	return {
-		"scenario": "live_play",
-		"source": "live_gameplay",
-		"tags": ["live", "manual", "gameplay"],
-		"is_live": true,
-		"is_final": is_final,
-		"session_id": _live_session_id,
-		"seed": seed_val,
-		"seconds": snappedf(_live_elapsed, 0.1),
-		"goblins_alive": get_goblins().size(),
-		"enemies_alive": get_enemies().size(),
-		"gold": int(gold),
-		"king_hp": int(king.hp) if king != null and is_instance_valid(king) else 0,
-		"king_max_hp": int(king.max_hp) if king != null and is_instance_valid(king) and "max_hp" in king else 0,
-		"world_pressure_level": int(world_pressure_level),
-		"phase": str(phase),
-		"final_reason": reason,
-		"counters": sim_stats.duplicate(true),
-		"state_samples": {
-			"goblin": (_live_state_counts["goblin"] as Dictionary).duplicate(true),
-			"enemy": (_live_state_counts["enemy"] as Dictionary).duplicate(true),
-		},
-		"goblins": goblin_rows,
-		"decisions": decision_log.duplicate(true),
-		"osc_metrics": osc_metrics,
-		"timeline": _live_timeline.duplicate(true),
-		"world_events": world_event_log.duplicate(true),
-		"config": config,
-	}
+	return MainLiveRunScript.build_live_payload(self, is_final, reason)
 
 func _write_live_run(is_final: bool, reason: String) -> bool:
-	if run_source != "manual" or _live_session_id == "":
-		return false
-	var dir_abs: String = _resolve_live_runs_dir()
-	var prefix: String = "" if is_final else "_partial_"
-	var path: String = "%s/%s%s%s" % [dir_abs, prefix, _live_session_id, LIVE_RUN_SUFFIX]
-	var payload: Dictionary = _build_live_payload(is_final, reason)
-	# Финализация обязана дождаться записи до выхода; чекпоинт уходит в фон,
-	# чтобы JSON+gzip+диск не давали кадровый хик каждые 15 с.
-	var ok: bool = _live_writer.write_sync(payload, path) if is_final else _live_writer.write_async(payload, path)
-	if not ok:
-		if is_final:
-			push_warning("LIVE run save failed: %s (dir %s)" % [path, dir_abs])
-		return false
-	if is_final:
-		var partial_path: String = "%s/_partial_%s%s" % [dir_abs, _live_session_id, LIVE_RUN_SUFFIX]
-		if FileAccess.file_exists(partial_path):
-			DirAccess.remove_absolute(partial_path)
-		print("[LIVE] saved manual run %s (%s, %.1fs, seed %d) -> %s" % [_live_session_id, reason, _live_elapsed, int(map.map_seed) if (map != null and is_instance_valid(map)) else int(start_seed), path])
-		record_world_event("live_run_saved", {"session_id": _live_session_id, "reason": reason, "seconds": snappedf(_live_elapsed, 0.1), "file": path})
-	return true
+	return MainLiveRunScript.write_live_run(self, is_final, reason)
 
 func _finalize_live_run(reason: String) -> void:
-	if run_source != "manual" or _live_finalized:
-		# Даже без финальной записи нужно дождаться уже поставленного чекпоинта.
-		_live_writer.wait_idle()
-		return
-	var keep: bool = _live_elapsed >= LIVE_MIN_SECONDS or reason in ["win", "loss"]
-	if keep:
-		if not _write_live_run(true, reason):
-			_live_writer.wait_idle()
-			return
-	else:
-		var dir_abs: String = _resolve_live_runs_dir()
-		var partial_path: String = "%s/_partial_%s%s" % [dir_abs, _live_session_id, LIVE_RUN_SUFFIX]
-		if FileAccess.file_exists(partial_path):
-			DirAccess.remove_absolute(partial_path)
-	_live_finalized = true
-	_live_reason = reason
-	_live_writer.wait_idle()
+	MainLiveRunScript.finalize_live_run(self, reason)
 
 func _exit_tree() -> void:
 	if run_source == "manual":
@@ -1379,241 +1212,40 @@ func _place_village_raid_marker(v: Node) -> bool:
 
 
 func _clear_punitive_marker() -> void:
-	if _punitive_marker != null and is_instance_valid(_punitive_marker):
-		_punitive_marker.queue_free()
-	_punitive_marker = null
+	MainPunitiveScript.clear_punitive_marker(self)
 
 func _update_punitive(delta: float) -> void:
-	_punitive_cooldown = maxf(0.0, _punitive_cooldown - delta)
-	if _punitive_squad != null and not is_instance_valid(_punitive_squad):
-		_punitive_squad = null
-	if _punitive_squad != null:
-		return
-	if _punitive_warning_timer > 0.0:
-		_punitive_warning_timer -= delta
-		if _punitive_marker != null and is_instance_valid(_punitive_marker) and _punitive_marker.has_method("update_timer"):
-			_punitive_marker.update_timer(delta, maxf(0.0, _punitive_warning_timer))
-		if _punitive_warning_timer <= 0.0:
-			_spawn_punitive_expedition()
-		return
-	if _punitive_cooldown <= 0.0 and human_anger >= PUNITIVE_ANGER_THRESHOLD:
-		_begin_punitive_alert()
+	MainPunitiveScript.update_punitive(self, delta)
 
 func _edge_name_ru(edge: String) -> String:
-	match edge:
-		"W": return "запад"
-		"E": return "восток"
-		"N": return "север"
-		"S": return "юг"
-	return edge
+	return MainPunitiveScript.edge_name_ru(edge)
 
 func _pick_punitive_entry(target_pos: Vector2) -> Dictionary:
-	if map == null:
-		return {}
-	var w: int = map.map_width
-	var h: int = map.map_height
-	var c: Vector2i = map.world_to_grid(target_pos)
-	var min_x: int = 3
-	var max_x: int = w - 4
-	var min_y: int = 3
-	var max_y: int = h - 4
-	var cx: int = clampi(c.x, min_x, max_x)
-	var cy: int = clampi(c.y, min_y, max_y)
-	var candidates: Array = [
-		{"edge": "W", "cell": Vector2i(min_x, cy)},
-		{"edge": "E", "cell": Vector2i(max_x, cy)},
-		{"edge": "N", "cell": Vector2i(cx, min_y)},
-		{"edge": "S", "cell": Vector2i(cx, max_y)},
-	]
-	var sc: Vector2i = map.start_cell
-	var start_edges: Array = []
-	if float(sc.x) < float(w) * 0.3:
-		start_edges.append("W")
-	elif float(sc.x) > float(w) * 0.7:
-		start_edges.append("E")
-	if float(sc.y) < float(h) * 0.3:
-		start_edges.append("N")
-	elif float(sc.y) > float(h) * 0.7:
-		start_edges.append("S")
-	var best: Dictionary = {}
-	var best_score: float = 1e12
-	var best_connected: Dictionary = {}
-	var best_connected_score: float = 1e12
-	var best_target_connected: Dictionary = {}
-	var best_target_connected_score: float = 1e12
-	var king_pos: Vector2 = Vector2.ZERO
-	var have_king: bool = king != null and is_instance_valid(king)
-	if have_king:
-		king_pos = (king as Node2D).global_position
-	var can_path: bool = map.has_method("get_path_world")
-	for cand: Variant in candidates:
-		var cd: Dictionary = cand
-		var cell: Vector2i = map.find_nearest_walkable(cd["cell"], 28)
-		if cell.x < 0:
-			continue
-		var pos: Vector2 = map.grid_to_world(cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
-		var score: float = target_pos.distance_to(pos)
-		if start_edges.has(str(cd["edge"])):
-			score *= 1.8
-		var to_target_ok: bool = true
-		var to_main_ok: bool = true
-		if can_path:
-			to_target_ok = not map.get_path_world(pos, target_pos).is_empty()
-			if have_king:
-				to_main_ok = not map.get_path_world(pos, king_pos).is_empty()
-			else:
-				to_main_ok = to_target_ok
-		if score < best_score:
-			best_score = score
-			best = {"edge": str(cd["edge"]), "pos": pos}
-		if to_main_ok:
-			if score < best_connected_score:
-				best_connected_score = score
-				best_connected = {"edge": str(cd["edge"]), "pos": pos}
-			if to_target_ok and score < best_target_connected_score:
-				best_target_connected_score = score
-				best_target_connected = {"edge": str(cd["edge"]), "pos": pos}
-	# Вход должен быть связан с основной частью карты (где король/маршрут),
-	# чтобы отряд не появлялся в изолированной области. Если цель недостижима,
-	# всё равно выбираем связанный с королём вход — цель обработается как недоступная.
-	if not best_target_connected.is_empty():
-		return best_target_connected
-	if not best_connected.is_empty():
-		return best_connected
-	return best
+	return MainPunitiveScript.pick_punitive_entry(self, target_pos)
 
 func _nearest_edge_point(pos: Vector2) -> Vector2:
-	if map == null:
-		return pos
-	var w: int = map.map_width
-	var h: int = map.map_height
-	var c: Vector2i = map.world_to_grid(pos)
-	var min_x: int = 3
-	var max_x: int = w - 4
-	var min_y: int = 3
-	var max_y: int = h - 4
-	var cx: int = clampi(c.x, min_x, max_x)
-	var cy: int = clampi(c.y, min_y, max_y)
-	var cells: Array = [Vector2i(min_x, cy), Vector2i(max_x, cy), Vector2i(cx, min_y), Vector2i(cx, max_y)]
-	var best: Vector2 = pos
-	var best_d: float = 1e12
-	for cell0: Variant in cells:
-		var cell: Vector2i = map.find_nearest_walkable(cell0, 28)
-		if cell.x < 0:
-			continue
-		var ep: Vector2 = map.grid_to_world(cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
-		var d: float = pos.distance_to(ep)
-		if d < best_d:
-			best_d = d
-			best = ep
-	return best
+	return MainPunitiveScript.nearest_edge_point(self, pos)
 
 func pick_punitive_exit_point(pos: Vector2) -> Vector2:
-	return _nearest_edge_point(pos)
+	return MainPunitiveScript.pick_punitive_exit_point(self, pos)
 
 func _begin_punitive_alert() -> void:
-	if _punitive_warning_timer > 0.0 or _punitive_marker != null:
-		return
-	var target_pos: Vector2 = _last_looted_village_pos
-	if target_pos == Vector2.ZERO and king != null and is_instance_valid(king):
-		target_pos = king.global_position
-	var entry: Dictionary = _pick_punitive_entry(target_pos)
-	if entry.is_empty():
-		_punitive_cooldown = 5.0
-		return
-	_punitive_entry_pos = entry.get("pos", Vector2.ZERO)
-	_punitive_entry_edge = str(entry.get("edge", ""))
-	_punitive_warning_timer = PUNITIVE_WARNING_TIME
-	_clear_punitive_marker()
-	_punitive_marker = PunitiveMarkerScript.new()
-	_punitive_marker.name = "PunitiveWarningMarker"
-	add_child(_punitive_marker)
-	_punitive_marker.setup(_punitive_entry_pos, _punitive_entry_edge, PUNITIVE_WARNING_TIME)
-	inc_stat("punitive_squad_approaching")
-	record_world_event("punitive_squad_approaching", {
-		"wave": _punitive_wave + 1, "edge": _punitive_entry_edge,
-		"x": _punitive_entry_pos.x, "y": _punitive_entry_pos.y,
-		"delay": PUNITIVE_WARNING_TIME, "anger": human_anger,
-	})
-	_show_note("Король людей шлёт карательный отряд! Край: %s, через %d с." % [_edge_name_ru(_punitive_entry_edge), int(PUNITIVE_WARNING_TIME)])
+	MainPunitiveScript.begin_punitive_alert(self)
 
 func get_punitive_search_goals() -> Array:
-	var goals: Array = []
-	if _last_looted_village_pos != Vector2.ZERO:
-		goals.append(_last_looted_village_pos)
-	for v: Variant in get_villages():
-		if not is_instance_valid(v):
-			continue
-		if int(v.looted_cycles) > 0 and (v as Node2D).global_position.distance_to(_last_looted_village_pos) > 40.0:
-			goals.append((v as Node2D).global_position)
-	if camp != null and is_instance_valid(camp) and ("active" in camp) and bool(camp.active):
-		goals.append((camp as Node2D).global_position)
-	if king != null and is_instance_valid(king):
-		goals.append(king.global_position)
-	if goals.is_empty() and king != null and is_instance_valid(king):
-		goals.append(king.global_position)
-	return goals
+	return MainPunitiveScript.get_punitive_search_goals(self)
 
 func _spawn_punitive_expedition() -> void:
-	_clear_punitive_marker()
-	if map == null or _punitive_entry_pos == Vector2.ZERO:
-		_punitive_cooldown = 5.0
-		return
-	var next_wave: int = _punitive_wave + 1
-	var squad: HumanSquad = HumanSquadScript.new()
-	squad.name = "PunitiveSquad_%d" % next_wave
-	add_child(squad)
-	squad.setup(self, map, king, next_wave, get_punitive_search_goals(), _punitive_entry_pos)
-	_punitive_squad = squad
-	_punitive_wave = next_wave
-	_punitive_warning_timer = 0.0
-	_punitive_entry_pos = Vector2.ZERO
-	_punitive_entry_edge = ""
-	_mark_hostile_cache_dirty()
-	inc_stat("punitive_squad_called")
-	record_world_event("punitive_squad_called", {
-		"wave": next_wave, "units": squad.units.size(), "x": squad.global_position.x, "y": squad.global_position.y,
-		"anger": human_anger, "leadership_level": int(squad.units[0].level) if not squad.units.is_empty() else 0,
-	})
-	_show_note("Карательный отряд короля людей вошёл на карту! (волна %d)" % next_wave)
+	MainPunitiveScript.spawn_punitive_expedition(self)
 
 func notify_punitive_squad_ended(squad: Node, result: String) -> void:
-	if squad == null or not is_instance_valid(squad):
-		return
-	_mark_hostile_cache_dirty()
-	var wave_n: int = int(squad.wave) if "wave" in squad else _punitive_wave
-	if result == "defeated":
-		inc_stat("punitive_squad_defeated")
-		add_gold(PUNITIVE_REWARD_GOLD)
-		for g: Variant in get_goblins():
-			if is_instance_valid(g) and g.has_method("gain_exp") and g.global_position.distance_to(squad.global_position) <= 520.0:
-				g.gain_exp(PUNITIVE_XP_REWARD)
-		add_human_anger(-50, "punitive_squad_defeated")
-		_show_note("Карательный отряд разбит! +%d зол. в казну, злость людей снижена." % PUNITIVE_REWARD_GOLD)
-	else:
-		inc_stat("punitive_squad_withdrew")
-		add_human_anger(-25, "punitive_squad_withdrew")
-		_show_note("Карательный отряд ушёл ни с чем. Люди остывают.")
-	_punitive_cooldown = PUNITIVE_COOLDOWN
-	# Ссылку не обнуляем: отряд ещё отступает и должен быть очищен миром или
-	# уведомить через notify_punitive_squad_finished после фактического удаления.
-	record_world_event("punitive_squad_ended", {"wave": wave_n, "result": result, "anger": human_anger, "cooldown": PUNITIVE_COOLDOWN})
+	MainPunitiveScript.notify_punitive_squad_ended(self, squad, result)
 
 func notify_punitive_squad_finished(squad: Node) -> void:
-	if _punitive_squad == squad:
-		_punitive_squad = null
-	_mark_hostile_cache_dirty()
+	MainPunitiveScript.notify_punitive_squad_finished(self, squad)
 
 func _punitive_status_text() -> String:
-	if _punitive_squad != null and is_instance_valid(_punitive_squad):
-		if _punitive_squad.has_method("is_combat_active") and not bool(_punitive_squad.is_combat_active()):
-			return "отряд отступает"
-		return "отряд на карте"
-	if _punitive_warning_timer > 0.0:
-		return "подход через %d с (край: %s)" % [int(ceil(_punitive_warning_timer)), _edge_name_ru(_punitive_entry_edge)]
-	if _punitive_cooldown > 0.0 and human_anger >= PUNITIVE_ANGER_THRESHOLD:
-		return "люди остывают (%d с)" % int(ceil(_punitive_cooldown))
-	return "—"
+	return MainPunitiveScript.punitive_status_text(self)
 
 func pressure_hp_mult(level: int) -> float:
 	if level <= 0:
@@ -3836,408 +3468,70 @@ func _tick_float_texts(delta: float) -> void:
 
 
 func _set_poi_spawn_mode(mode: String) -> void:
-	poi_spawn_mode = mode
-	if lair_mode_label != null:
-		if mode == "":
-			lair_mode_label.text = "Спавн логова (клик по карте):"
-		else:
-			lair_mode_label.text = "Режим: " + mode + " (кликни по карте)"
+	MainLairsScript.set_poi_spawn_mode(self, mode)
 
 func _spawn_poi_at(world_pos: Vector2, poi_type: String) -> void:
-	var pos: Vector2 = _snap_world_pos(world_pos)
-	var plan := Generator.new(map)
-	if not plan.footprint_clear(pos):
-		pos = plan.clear_pos_near(pos, 10)
-	_place_poi(poi_type, pos)
+	MainLairsScript.spawn_poi_at(self, world_pos, poi_type)
 
 func _snap_world_pos(world_pos: Vector2) -> Vector2:
-	var cell: Vector2i = map.world_to_grid(world_pos)
-	var tc: Vector2i = cell if map.is_walkable(cell) else map.find_nearest_walkable(cell)
-	if tc == Vector2i(-1,-1):
-		# fallback to king/start
-		if king != null and is_instance_valid(king):
-			return king.global_position
-		return world_pos
-	return map.grid_to_world(tc) + Vector2(tile_size/2.0, tile_size/2.0)
+	return MainLairsScript.snap_world_pos(self, world_pos)
 
 func _place_poi(poi_type: String, center: Vector2, site_id := -1, camp = null) -> void:
-	var safe_center := _snap_world_pos(center)
-	var lair := Lair.new()
-	lair.poi_type = poi_type
-	lair.global_position = safe_center
-	if site_id < 0:
-		site_id = _lair_id_seq
-		_lair_id_seq += 1
-		map.reserve_site("lair:" + poi_type, map.world_to_grid(safe_center), 4)
-	lair.lair_id = site_id
-	add_child(lair)
-	lairs.append(lair)
-	_invalidate_world_index()
-	lair.setup(map, king, self, safe_center, site_id, map.map_seed + site_id * 97)
-	lair.bind_campaign(camp)
-	var cfg: Dictionary = Lair.get_config(poi_type)
-	var et: int = int(cfg.get("enemy_type", Enemy.EnemyType.RAT))
-	# P1: логова стартуют заполненными, чтобы первый ранний выход (36-85с) сразу уходил в вылазку.
-	for _i in range(int(lair.effective_bound_cap())):
-		spawn_lair_enemy(lair, et, "resident", false)
-	match poi_type:
-		"rat_nest":
-			_spawn_gold_stash(safe_center + Vector2(12, -10), 6)
-		"brute_den":
-			_spawn_gold_stash(safe_center + Vector2(-14, -10), 8)
-		"bandit_camp":
-			_spawn_gold_stash(safe_center + Vector2(0, 18), 12)
-	record_world_event("lair_populated", {"lair_id": lair.lair_id, "type": poi_type, "bound": lair.get_bound_count(), "cap": lair.effective_bound_cap()})
+	MainLairsScript.place_poi(self, poi_type, center, site_id, camp)
 
 func _spawn_enemy_home(type: Enemy.EnemyType, pos: Vector2, home: Vector2, patrol: Array[Vector2], smart: bool = false, lair: Node = null, role: String = "stray") -> Enemy:
-	return EnemySpawner.at_home(self, type, pos, home, patrol, smart, lair, role)
+	return MainLairsScript.spawn_enemy_home(self, type, pos, home, patrol, smart, lair, role)
 
 func spawn_lair_enemy(lair: Node, type: int, role: String, is_sally: bool, attacker: Node = null) -> Node:
-	return EnemySpawner.from_lair(self, lair, type, role, is_sally, attacker)
+	return MainLairsScript.spawn_lair_enemy(self, lair, type, role, is_sally, attacker)
 
 func free_sally_slots(lair: Node, mode: String = "promote") -> int:
-	# P0: ограничение активных вылазок одного логова (не более 2, для мести — 3).
-	var active_sallies: int = 0
-	for e: Variant in get_enemies():
-		if not is_instance_valid(e):
-			continue
-		if not ("lair_id" in e) or int(e.lair_id) != int(lair.lair_id):
-			continue
-		if ("role" in e) and str(e.role) == "sally" and ("alive" in e) and bool(e.alive):
-			active_sallies += 1
-	var active_limit: int = 3 if mode == "revenge" else 2
-	if world_pressure_level >= 30:
-		active_limit += 1
-	return maxi(0, active_limit - active_sallies)
+	return MainLairsScript.free_sally_slots(self, lair, mode)
 
 func promote_lair_sally(lair: Node, min_count: int = 0, mode: String = "promote") -> bool:
-	if lair == null or not is_instance_valid(lair) or not lair.alive:
-		return false
-	var leader: Node = lair.get_leader() if lair.has_method("get_leader") else null
-	var candidates: Array = []
-	for e: Variant in get_enemies():
-		if not is_instance_valid(e): continue
-		if not ("lair_id" in e) or int(e.lair_id) != int(lair.lair_id):
-			continue
-		if ("role" in e) and str(e.role) != "resident":
-			continue
-		if not ("state" in e): continue
-		# Только спокойные жители у логова уходят в вылазку.
-		if e.state in [Enemy.EnemyState.HOME_IDLE, Enemy.EnemyState.WANDER_HOME, Enemy.EnemyState.PATROL, Enemy.EnemyState.GUARD, Enemy.EnemyState.SLEEP]:
-			if e == leader:
-				candidates.push_front(e)
-			else:
-				candidates.append(e)
-	var free_slots := free_sally_slots(lair, mode)
-	if free_slots <= 0:
-		return false
-	var want: int = maxi(3 if lair.get_bound_count() >= 4 else 2, min_count)
-	want = mini(want, 5)
-	want = mini(want, free_slots)
-	var promoted: int = 0
-	for e: Variant in candidates:
-		if promoted >= want:
-			break
-		e.role = "sally"
-		e._roam_timer = float(lair.sally_duration)
-		# Этап 8: на 320×240 (sc≥4) фланг вылазок шире (1.6); на ≤160×120 — прежний пин 1.25.
-		e.roam_radius = float(lair.roam_radius) * minf(_world_scale(), 1.6 if _world_scale() >= 4.0 else 1.25)
-		e.retreat_hp_ratio = float(lair.retreat_hp_ratio)
-		inc_stat("lair_sally")
-		record_world_event("lair_sally", {"lair_id": lair.lair_id, "type": str(e.enemy_type), "enemy": e.name, "bound": lair.get_bound_count(), "cap": lair.effective_bound_cap(), "mode": mode, "leader": e == leader, "paired": want > 1})
-		e._enter_state(Enemy.EnemyState.ROAM)
-		e._pick_roam_target()
-		promoted += 1
-	return promoted > 0
-
+	return MainLairsScript.promote_lair_sally(self, lair, min_count, mode)
 
 func spawn_drum_call(pos: Vector2, source: Node = null) -> bool:
-	if phase != GamePhase.PLAYING:
-		return false
-	if _count_active_stimuli(Stimulus.StimulusType.DRUM) >= int(stim_max_active.get(Stimulus.StimulusType.DRUM, 2)):
-		return false
-	var snapped: Vector2 = _snap_world_pos(pos)
-	var s: Stimulus = Stimulus.new()
-	s.stimulus_type = Stimulus.StimulusType.DRUM
-	s.global_position = snapped
-	s.lifetime = 12.0
-	s.radius = 260.0
-	s.name = "DrumCall_%d" % _stim_id_seq
-	_stim_id_seq += 1
-	add_child(s)
-	stimuli.append(s)
-	record_noise(snapped, 350.0, "drum_call")
-	inc_stat("drum_calls")
-	record_world_event("drum_call", {"x": snapped.x, "y": snapped.y, "by": str(source.goblin_name) if source != null and is_instance_valid(source) and ("goblin_name" in source) else ""})
-	return true
+	return MainLairsScript.spawn_drum_call(self, pos, source)
 
 func on_lair_alarm(lair: Node, attacker: Node) -> void:
-	if lair == null or not is_instance_valid(lair) or not lair.alive:
-		return
-	if float(lair._alarm_cd) > 0.0:
-		return
-	lair._alarm_cd = 12.0
-	if lair.has_method("trigger_alarm_visual"):
-		lair.trigger_alarm_visual()
-	inc_stat("lair_alarm")
-	record_world_event("lair_alarm", {"lair_id": lair.lair_id, "type": lair.poi_type, "hp": lair.hp, "attacker": str(attacker.goblin_name) if attacker != null and is_instance_valid(attacker) and ("goblin_name" in attacker) else ""})
-	# По тревоге поднимается весь гарнизон логова; временные защитники — отдельным пулом сверх жителей.
-	alert_enemies_near(lair.global_position, 280.0, attacker, int(lair.lair_id))
-	var active_defenders: int = 0
-	for en: Variant in enemies:
-		if not is_instance_valid(en) or ("alive" in en and not en.alive):
-			continue
-		if ("lair_id" in en) and int(en.lair_id) == int(lair.lair_id) and ("role" in en) and str(en.role) == "defender":
-			active_defenders += 1
-	var max_defenders: int = int(lair.effective_defense_allowance()) if lair.has_method("effective_defense_allowance") else int(lair.defense_allowance)
-	var room: int = maxi(0, max_defenders - active_defenders)
-	for _i in range(room):
-		if not _can_auto_spawn_enemy():
-			break
-		spawn_lair_enemy(lair, int(lair.exit_enemy_type), "defender", false, attacker)
-	if not headless_data_only:
-		lair.queue_redraw()
-	_show_note("Логово «%s» атаковано! Выходят защитники" % str(lair.lair_name_ru))
-	_poke_goblins()
+	MainLairsScript.on_lair_alarm(self, lair, attacker)
 
 func on_lair_destroyed(lair: Node, attacker: Node) -> void:
-	if lair == null or not is_instance_valid(lair):
-		return
-	if lair.destroyed_rewarded:
-		return
-	lair.destroyed_rewarded = true
-	if lair.campaign != null:
-		lair.campaign.alive = false
-		mission.local.record(mission.result.living.turn, "destroyed", "Разрушено логово «%s»" % lair.lair_name_ru, lair.lair_id)
-	var lid: int = int(lair.lair_id)
-	var lname: String = str(lair.lair_name_ru)
-	inc_stat("lair_destroyed")
-	var treasure_bonus: int = mini(int(lair.treasure), 30) if ("treasure" in lair) else 0
-	var total_gold: int = int(lair.destroy_gold) + treasure_bonus
-	record_noise(lair.global_position, 450.0, "lair_destroyed")
-	record_world_event("lair_destroyed", {
-		"lair_id": lid, "type": lair.poi_type, "name": lname,
-		"by": str(attacker.goblin_name) if attacker != null and is_instance_valid(attacker) and ("goblin_name" in attacker) else "",
-		"gold": total_gold, "exp": int(lair.destroy_exp), "treasure_bonus": treasure_bonus,
-		"x": lair.global_position.x, "y": lair.global_position.y,
-	})
-	_spawn_gold_stash(lair.global_position + Vector2(0, 16), total_gold)
-	_show_note("Логово «%s» разрушено! +%d зол." % [lname, total_gold])
-	spawn_float_text(lair.global_position + Vector2(0, -30), "Логово разрушено! +%d зол." % total_gold, Color(1.0, 0.8, 0.3))
-	var parts: Array = _lair_participants(lair, attacker)
-	if not parts.is_empty():
-		var personal_gold: int = maxi(3, int(ceil(float(total_gold) * 0.3)))
-		_split_reward(parts, personal_gold, int(lair.destroy_exp), "lair")
-	_claim_lair_bounty(lair, attacker)
-	# Оставшиеся монстры логова становятся бродячими, их можно добить обычной наградой
-	for e: Variant in get_enemies():
-		if "lair_id" in e and int(e.lair_id) == lid:
-			e.lair = null
-			e.lair_id = -1
-			e.role = "stray"
-			e.retreat_hp_ratio = 0.0
-			e.home_pos = e.global_position
-			e.leash_radius = 340.0
-			if "state" in e and e.state in [Enemy.EnemyState.ROAM, Enemy.EnemyState.RETREAT]:
-				e._enter_state(Enemy.EnemyState.HOME_IDLE)
-	if not headless_data_only:
-		lair.queue_redraw()
+	MainLairsScript.on_lair_destroyed(self, lair, attacker)
 
 func _claim_lair_bounty(lair: Node, killer: Node) -> void:
-	if lair == null or not is_instance_valid(lair):
-		return
-	for s: Variant in stimuli:
-		if not is_instance_valid(s): continue
-		if "taken" in s and s.taken: continue
-		if not ("stimulus_type" in s): continue
-		if int(s.stimulus_type) != int(Stimulus.StimulusType.BOUNTY): continue
-		if not ("target_lair" in s) or int(s.target_lair) != int(lair.lair_id): continue
-		var rg: int = int(s.reward_gold) if "reward_gold" in s else 0
-		var re: int = int(s.reward_exp) if "reward_exp" in s else 0
-		var parts: Array = _lair_participants(lair, killer)
-		var can_pay: bool = not parts.is_empty()
-		if not can_pay:
-			_cancel_reward_marker(s)
-			record_world_event("bounty_lair_cancelled", {
-				"lair_id": int(lair.lair_id),
-				"reason": "no_killer",
-				"gold": rg, "exp": re, "stim_id": str(s.name),
-			})
-			return
-		var taken_ok := true
-		if s.has_method("take"):
-			taken_ok = s.take()
-		else:
-			s.queue_free()
-		if taken_ok and can_pay:
-			_split_reward(parts, rg, re, "lair")
-			spawn_float_text((killer as Node2D).global_position + Vector2(0, -28) if killer != null and is_instance_valid(killer) else Vector2.ZERO, "+%d зол. +%d опыта" % [rg, re], Color(1.0, 0.9, 0.3))
-			inc_stat("bounty_lair_claimed")
-			record_world_event("bounty_claimed_lair", {
-				"lair_id": int(lair.lair_id),
-				"by": str(killer.goblin_name) if ("goblin_name" in killer) else str(killer),
-				"gold": rg, "exp": re, "participants": parts.size(), "stim_id": str(s.name),
-			})
-		elif taken_ok:
-			record_world_event("bounty_lair_cancelled", {
-				"lair_id": int(lair.lair_id),
-				"reason": "no_killer",
-				"gold": rg, "exp": re, "stim_id": str(s.name),
-			})
-		return
+	MainLairsScript.claim_lair_bounty(self, lair, killer)
 
 func _find_lair_near_point(world_pos: Vector2, radius: float = 30.0) -> Node:
-	var best: Node = null
-	var best_d: float = radius
-	for l: Variant in lairs:
-		if not is_instance_valid(l) or not l.alive: continue
-		var d: float = world_pos.distance_to(l.global_position)
-		if d < best_d:
-			best_d = d
-			best = l
-	return best
+	return MainLairsScript.find_lair_near_point(self, world_pos, radius)
 
 func get_lairs() -> Array:
-	if not is_inside_tree():
-		return lairs.filter(func(l): return is_instance_valid(l))
-	return _world_index.lairs(goblins, enemies, lairs, villages)
+	return MainLairsScript.get_lairs(self)
 
 func _clear_lairs() -> void:
-	for l: Variant in lairs:
-		if is_instance_valid(l):
-			l.queue_free()
-	lairs.clear()
-	_invalidate_world_index()
-	_lair_id_seq = 1
+	MainLairsScript.clear_lairs(self)
 
 func _update_camp(delta: float) -> void:
-	if king == null or not is_instance_valid(king):
-		return
-	# Стоянка появляется, когда король стоит на месте без цели переноски.
-	var moved: float = king.global_position.distance_to(_camp_anchor_pos)
-	if moved > 10.0:
-		_camp_anchor_pos = king.global_position
-		_camp_distance_ref = 0.0
-	if camp != null and is_instance_valid(camp):
-		# Король двинулся достаточно далеко — стоянка разбирается.
-		if moved > Camp.radius_cfg(self, "break_dist") or king.has_target:
-			_break_camp("king_moved")
-		else:
-			camp.tick(delta)
-		return
-	# Не ставим лагерь при активной цели переноса или пока король уже едет.
-	if king.has_target:
-		_camp_distance_ref = 0.0
-		_camp_anchor_pos = king.global_position
-		return
-	_camp_distance_ref += delta
-	if _camp_distance_ref >= float(Camp.CONFIG["idle_to_form"]):
-		_form_camp()
+	MainLairsScript.update_camp(self, delta)
 
 func _form_camp() -> void:
-	if camp != null and is_instance_valid(camp):
-		return
-	camp = Camp.new()
-	camp.global_position = king.global_position
-	add_child(camp)
-	camp.setup(self, map, king.global_position, _camp_id_seq)
-	_camp_id_seq += 1
-	inc_stat("camp_formed")
-	_show_note("Король разбил стоянку: палатки лечения и... мусор")
+	MainLairsScript.form_camp(self)
 
 func _break_camp(reason: String) -> void:
-	if camp != null and is_instance_valid(camp):
-		camp.break_camp(reason)
-	camp = null
-	_camp_distance_ref = 0.0
-	_camp_anchor_pos = king.global_position if king != null and is_instance_valid(king) else _camp_anchor_pos
+	MainLairsScript.break_camp(self, reason)
 
 func get_camp() -> Node:
-	if camp != null and is_instance_valid(camp):
-		return camp
-	return null
+	return MainLairsScript.get_camp(self)
 
 func spawn_camp_rat(camp_node: Node, pile_pos: Vector2) -> Node:
-	if not _can_auto_spawn_enemy():
-		inc_stat("global_cap_blocked")
-		return null
-	sim_stats["enemy_spawned"] = int(sim_stats.get("enemy_spawned", 0)) + 1
-	var e: Enemy = Enemy.new()
-	e.enemy_type = Enemy.EnemyType.RAT
-	add_child(e)
-	var pos: Vector2 = _snap_world_pos(pile_pos + Vector2(randf_range(-18.0, 18.0), randf_range(-18.0, 18.0)))
-	e.global_position = pos
-	e.setup(map, king, self, _snap_world_pos(pile_pos), [])
-	e.is_camp_vermin = true
-	e.camp_id = int(camp_node.camp_id) if camp_node != null and ("camp_id" in camp_node) else -1
-	e.role = "camp_rat"
-	# Множители сохраняются при level-up; кап крыс стоянки — строго 2.
-	e.hp_mult = 0.75
-	e.dmg_mult = 0.75
-	e._recalc_stats()
-	e.hp = e.max_hp
-	e.aggro_range = 210.0
-	e.leash_radius = 240.0
-	e.roam_radius = 180.0
-	e.sally_duration = 9999.0
-	EnemySpawner.configure(self, e, 10)
-	e.level_cap = int(Camp.CONFIG.get("rat_level_cap", 2))
-	# Крысы лагеря сразу «бродят» вокруг кучи, но без награды.
-	e._enter_state(Enemy.EnemyState.ROAM)
-	e._pick_roam_target()
-	enemies.append(e)
-	_invalidate_world_index()
-	_mark_hostile_cache_dirty()
-	inc_stat("camp_rat_spawned")
-	record_world_event("camp_rat_spawned", {"camp_id": e.camp_id, "enemy": e.name, "x": pos.x, "y": pos.y})
-	return e
+	return MainLairsScript.spawn_camp_rat(self, camp_node, pile_pos)
 
 func _clear_camp() -> void:
-	if camp != null and is_instance_valid(camp):
-		camp.queue_free()
-	camp = null
-	_camp_distance_ref = 0.0
-	_camp_id_seq = 1
+	MainLairsScript.clear_camp(self)
 
 func _spawn_gold_stash(pos: Vector2, amount: int) -> void:
-	var s: Stimulus = Stimulus.new()
-	s.stimulus_type = Stimulus.StimulusType.GOLD
-	s.global_position = _snap_world_pos(pos)
-	s.amount = amount
-	s.lifetime = -1.0
-	s.radius = 220.0
-	s.is_loot = true
-	add_child(s)
-	stimuli.append(s)
+	MainLairsScript.spawn_gold_stash(self, pos, amount)
 
 func alert_enemies_near(pos: Vector2, radius: float, target: Node2D = null, lair_id: int = -1) -> void:
-	for e: Variant in enemies:
-		if not is_instance_valid(e): continue
-		if "alive" in e and not e.alive: continue
-		var same_lair: bool = lair_id >= 0 and ("lair_id" in e) and int(e.lair_id) == lair_id
-		var d_pos: float = (e as Node2D).global_position.distance_to(pos)
-		if lair_id >= 0 and not same_lair and d_pos > radius:
-			continue
-		var call_radius: float = maxf(radius, 900.0) if same_lair else radius
-		if d_pos > call_radius:
-			continue
-		if "state" in e and "last_seen_pos" in e:
-			# Раненая вылазка в RETREAT продолжает отход в логово, а не бросается в бой.
-			if e.state == Enemy.EnemyState.RETREAT:
-				continue
-			e.last_seen_pos = target.global_position if target != null and is_instance_valid(target) else pos
-			if target != null and is_instance_valid(target):
-				e._target = target
-			# P0: тревога запоминается, чтобы первый _think() не стёр цель.
-			if "_target_memory_timer" in e:
-				e._target_memory_timer = maxf(float(e._target_memory_timer), 8.0)
-			var defendable: bool = e.state in [Enemy.EnemyState.HOME_IDLE, Enemy.EnemyState.WANDER_HOME, Enemy.EnemyState.SLEEP, Enemy.EnemyState.PATROL, Enemy.EnemyState.GUARD, Enemy.EnemyState.RETURN_HOME, Enemy.EnemyState.ROAM]
-			if defendable:
-				if e.has_method("_enter_state"):
-					e._enter_state(Enemy.EnemyState.ALERT)
-				else:
-					e.state = Enemy.EnemyState.ALERT
-					e.idle_timer = 0.6
-					e.search_timer = 6.0
-				if "search_timer" in e:
-					e.search_timer = maxf(float(e.search_timer), 6.0)
+	MainLairsScript.alert_enemies_near(self, pos, radius, target, lair_id)
