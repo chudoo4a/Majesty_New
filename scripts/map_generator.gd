@@ -22,6 +22,11 @@ var crossing := Vector2i(-1, -1)
 var grid: Array = [] # 2D: 0 = floor, 1 = wall
 var biome_grid: Array = [] # 2D: String biome id
 var astar: AStarGrid2D
+const PATH_CACHE_MAX := 512
+var _path_cache: Dictionary = {}
+var _path_cache_order: Array = []
+var path_cache_hits: int = 0
+var path_cache_misses: int = 0
 var start_cell: Vector2i = Vector2i(2, 2)
 var finish_cell: Vector2i = Vector2i(157, 117)
 var debug_draw: bool = false
@@ -1512,6 +1517,8 @@ func _carve_line_y(cur: Vector2i, target_y: int, x: int, radius: int) -> Vector2
 	return Vector2i(x, target_y)
 
 func _build_astar() -> void:
+	_path_cache.clear()
+	_path_cache_order.clear()
 	astar = AStarGrid2D.new()
 	astar.region = Rect2i(0, 0, map_width, map_height)
 	astar.cell_size = Vector2(tile_size, tile_size)
@@ -1535,6 +1542,10 @@ func world_to_grid(pos: Vector2) -> Vector2i:
 func grid_to_world(cell: Vector2i) -> Vector2:
 	return Vector2(cell.x * tile_size, cell.y * tile_size)
 
+func _path_cache_key(from_cell: Vector2i, to_cell: Vector2i) -> int:
+	return (from_cell.y * map_width + from_cell.x) * (map_width * map_height) + (to_cell.y * map_width + to_cell.x)
+
+
 func get_path_world(from_world: Vector2, to_world: Vector2) -> PackedVector2Array:
 	var from_cell := world_to_grid(from_world)
 	var to_cell := world_to_grid(to_world)
@@ -1545,10 +1556,20 @@ func get_path_world(from_world: Vector2, to_world: Vector2) -> PackedVector2Arra
 		from_cell = find_nearest_walkable(from_cell, 4)
 	if to_cell == Vector2i(-1, -1) or from_cell == Vector2i(-1, -1) or not is_walkable(from_cell):
 		return PackedVector2Array()
+	var key: int = _path_cache_key(from_cell, to_cell)
+	if _path_cache.has(key):
+		path_cache_hits += 1
+		return _path_cache[key]
+	path_cache_misses += 1
 	var id_path := astar.get_id_path(from_cell, to_cell)
 	var world_path := PackedVector2Array()
 	for c: Vector2i in id_path:
 		world_path.append(grid_to_world(c) + Vector2(tile_size / 2.0, tile_size / 2.0))
+	if _path_cache_order.size() >= PATH_CACHE_MAX:
+		var old_key: Variant = _path_cache_order.pop_front()
+		_path_cache.erase(old_key)
+	_path_cache[key] = world_path
+	_path_cache_order.append(key)
 	return world_path
 
 # P0: компоненты связности проходимых клеток (BFS один раз, дёшево для 112x84).

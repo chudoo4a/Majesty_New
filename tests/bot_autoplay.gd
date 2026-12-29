@@ -1470,20 +1470,12 @@ func _print_report(main_node: Node) -> void:
 			"agi_growth": int(g.agi_growth) if "agi_growth" in g else 0,
 			"aptitude": (g.aptitude as Dictionary).duplicate(true) if "aptitude" in g else {},
 		})
-	var decisions: Array = []
-	var all_decisions: Array = []
-	if "decision_log" in main_node:
-		for d: Variant in main_node.decision_log:
-			all_decisions.append(d)
-			decisions.append(d)
-		if decisions.size() > 1500:
-			decisions = decisions.slice(decisions.size() - 1500, decisions.size())
-	var osc_metrics: Dictionary = RunMetrics.compute_osc_metrics(all_decisions)
-	var world_events: Array = []
-	if "world_event_log" in main_node:
-		for we: Variant in main_node.world_event_log:
-			world_events.append(we)
-	var dec_total: int = int(main_node.total_decisions_recorded) if "total_decisions_recorded" in main_node else all_decisions.size()
+	var src_decisions: Array = main_node.decision_log if "decision_log" in main_node else []
+	# Экспортируем не более 1500 последних решений; osc считаем по полному журналу без копирования.
+	var decisions: Array = src_decisions if src_decisions.size() <= 1500 else src_decisions.slice(src_decisions.size() - 1500, src_decisions.size())
+	var osc_metrics: Dictionary = RunMetrics.compute_osc_metrics(src_decisions)
+	var world_events: Array = main_node.world_event_log if "world_event_log" in main_node else []
+	var dec_total: int = int(main_node.total_decisions_recorded) if "total_decisions_recorded" in main_node else src_decisions.size()
 	var we_total: int = int(main_node.total_world_events_recorded) if "total_world_events_recorded" in main_node else world_events.size()
 	var counters: Dictionary = {}
 	if "sim_stats" in main_node:

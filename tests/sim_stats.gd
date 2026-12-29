@@ -525,22 +525,13 @@ func _print_report(main: Node, elapsed: float) -> void:
 			"exp_points": int(g.exp_points) if "exp_points" in g else 0,
 			"exp_to_next": int(g.exp_to_next) if "exp_to_next" in g else 0,
 		})
-	var decisions: Array = []
-	var all_decisions: Array = []
-	if "decision_log" in main:
-		for d in main.decision_log:
-			all_decisions.append(d)
-			decisions.append(d)
-		# keep payload reasonable
-		if decisions.size() > 1500:
-			decisions = decisions.slice(decisions.size()-1500, decisions.size())
-	var osc_metrics: Dictionary = _compute_osc_metrics(all_decisions)
+	var src_decisions: Array = main.decision_log if "decision_log" in main else []
+	# Экспортируем не более 1500 последних решений; osc считаем по полному журналу без копирования.
+	var decisions: Array = src_decisions if src_decisions.size() <= 1500 else src_decisions.slice(src_decisions.size()-1500, src_decisions.size())
+	var osc_metrics: Dictionary = _compute_osc_metrics(src_decisions)
 	print("[SIM] osc: " + JSON.stringify(osc_metrics))
-	var world_events: Array = []
-	if "world_event_log" in main:
-		for we in main.world_event_log:
-			world_events.append(we)
-	var dec_total: int = int(main.total_decisions_recorded) if "total_decisions_recorded" in main else all_decisions.size()
+	var world_events: Array = main.world_event_log if "world_event_log" in main else []
+	var dec_total: int = int(main.total_decisions_recorded) if "total_decisions_recorded" in main else src_decisions.size()
 	var we_total: int = int(main.total_world_events_recorded) if "total_world_events_recorded" in main else world_events.size()
 	var config := {
 		"sim_seconds": sim_seconds,

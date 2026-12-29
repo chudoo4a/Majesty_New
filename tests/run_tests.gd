@@ -373,6 +373,7 @@ func _init() -> void:
 	_test_stage5_simulation_resilience()
 	_test_stage6_fixes()
 	_test_stage7a_optimizations()
+	_test_stage7b_optimizations()
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
@@ -5839,6 +5840,28 @@ class StubNoPathMapGen extends MapGenerator:
 	func get_path_world(_from_p: Vector2, _to_p: Vector2) -> PackedVector2Array:
 		return PackedVector2Array()
 
+class StubCountingWorld extends StubWorld:
+	var enemy_calls: int = 0
+	var goblin_calls: int = 0
+	var stimulus_calls: int = 0
+	var lair_calls: int = 0
+	var human_calls: int = 0
+	func get_enemies() -> Array:
+		enemy_calls += 1
+		return enemies_list
+	func get_goblins() -> Array:
+		goblin_calls += 1
+		return goblins_list
+	func get_stimuli(kind: String = "") -> Array:
+		stimulus_calls += 1
+		return stimuli_list
+	func get_lairs() -> Array:
+		lair_calls += 1
+		return lairs_list
+	func get_human_combatants() -> Array:
+		human_calls += 1
+		return []
+
 class StubEnemyPathMap extends Node:
 	const tile_size: int = 32
 	var calls: int = 0
@@ -6183,6 +6206,78 @@ func _test_stage6_fixes() -> void:
 	_assert(m.lairs.size() == 1 and m.lairs[0] == l1, "stage6: in-place lair cleanup removes freed entries")
 	l1.free()
 	ne.free(); king.free(); pm.free(); m.free()
+
+func _test_stage7b_optimizations() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var CP = load("res://scripts/goblin_combat_planner.gd")
+	var DC = load("res://scripts/decision_context.gd")
+	var MapGen = load("res://scripts/map_generator.gd")
+	# 1) Кэш A*/LRU: повторный запрос тех же клеток не вызывает AStar, регенерация сбрасывает кэш.
+	var map = MapGen.new()
+	map.map_width = 24; map.map_height = 18; map.map_seed = 777
+	map.generate_data()
+	var from_w: Vector2 = map.grid_to_world(map.start_cell) + Vector2(16, 16)
+	var to_w: Vector2 = map.grid_to_world(map.finish_cell) + Vector2(16, 16)
+	var hits0: int = map.path_cache_hits
+	var miss0: int = map.path_cache_misses
+	var p1: PackedVector2Array = map.get_path_world(from_w, to_w)
+	var p2: PackedVector2Array = map.get_path_world(from_w, to_w)
+	_assert(p1 == p2 and map.path_cache_misses == miss0 + 1 and map.path_cache_hits == hits0 + 1, "stage7b: path cache hit without AStar recompute")
+	map.map_seed = 778
+	map.generate_data()
+	_assert(map._path_cache.is_empty() and map._path_cache_order.is_empty(), "stage7b: map regenerate clears path cache")
+	map.free()
+	# 2) DecisionContext: один запрос к мирам/стимулам на решение + кэш планов атаки.
+	var sw = StubCountingWorld.new()
+	var g = G.new()
+	g.alive = true
+	g.goblin_type = G.GoblinType.WARRIOR
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	g.world = sw
+	g.global_position = Vector2.ZERO
+	var dummy = DummyTarget.new()
+	dummy.global_position = Vector2(40, 0)
+	dummy.hp = 10; dummy.max_hp = 10
+	sw.enemies_list = [dummy]
+	sw.goblins_list = [g]
+	var ctx = DC.new()
+	ctx.begin()
+	var h1: Array = ctx.hostile_targets(g)
+	var h2: Array = ctx.hostile_targets(g)
+	_assert(h1 == h2 and sw.enemy_calls == 1, "stage7b: context caches hostile targets per decision")
+	var gl1: Array = ctx.goblins(g)
+	var gl2: Array = ctx.goblins(g)
+	_assert(gl1 == gl2 and sw.goblin_calls == 1, "stage7b: context caches goblin list")
+	var st1: Array = ctx.stimuli(g, "bounty")
+	var st2: Array = ctx.stimuli(g, "bounty")
+	_assert(st1 == st2 and sw.stimulus_calls == 1, "stage7b: context caches stimuli by kind")
+	var ap1: Dictionary = ctx.attack_plan(g, false, CP)
+	var ap2: Dictionary = ctx.attack_plan(g, false, CP)
+	_assert(ap1 == ap2 and ctx.attack_plan_builds == 1, "stage7b: attack plan computed once per decision")
+	var ap3: Dictionary = ctx.attack_plan(g, true, CP)
+	_assert(ctx.attack_plan_builds == 2 and ap3 != null, "stage7b: defend/attack plans cached separately")
+	ctx.end()
+	_assert(not ctx.active, "stage7b: context ends after decision")
+	# 3) Пространственные корзины пачки дают ту же сумму силы, что и полный перебор.
+	var sw2 = StubWorld.new()
+	var g2 = G.new()
+	g2.alive = true
+	g2.goblin_type = G.GoblinType.WARRIOR
+	g2._apply_type_base_stats()
+	g2._recalc_stats()
+	g2.world = sw2
+	g2.global_position = Vector2.ZERO
+	var t1 = DummyTarget.new(); t1.global_position = Vector2(50, 0); t1.hp = 12; t1.max_hp = 12
+	var t2 = DummyTarget.new(); t2.global_position = Vector2(75, 10); t2.hp = 18; t2.max_hp = 18
+	var t3 = DummyTarget.new(); t3.global_position = Vector2(600, 0); t3.hp = 25; t3.max_hp = 25
+	sw2.enemies_list = [t1, t2, t3]
+	sw2.goblins_list = [g2]
+	var plan_b: Dictionary = CP.best_attack_plan(g2, false)
+	var expected_power: float = CP.power(g2, t1, g2) + CP.power(g2, t2, g2)
+	_assert(plan_b.get("target", null) == t1 and absf(float(plan_b.get("enemy_power", 0.0)) - expected_power) < 0.001, "stage7b: pack buckets keep exact pack power")
+	t1.free(); t2.free(); t3.free(); g2.free(); sw2.free()
+	dummy.free(); g.free(); sw.free()
 
 func _test_stage7a_optimizations() -> void:
 	var MainScript = load("res://scripts/main.gd")

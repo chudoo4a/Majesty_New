@@ -41,12 +41,17 @@ static func power(_g: Variant, att: Node, def: Node) -> float:
 		target_dist = att.global_position.distance_to(def.global_position)
 	return calc_power_from_stats(att_dmg, att_cd, att_hp, att_armor, att_range, def_armor, target_dist)
 
-static func bounty_bonus_for_target(g: Variant, target: Node) -> float:
+static func bounty_bonus_for_target(g: Variant, target: Node, ctx: RefCounted = null) -> float:
 	if target == null or not is_instance_valid(target):
 		return 0.0
-	if g.world == null or not g.world.has_method("get_stimuli"):
+	var stims: Array = []
+	if ctx != null and ctx.active:
+		stims = ctx.stimuli(g, "bounty")
+	elif g.world != null and g.world.has_method("get_stimuli"):
+		stims = g.world.get_stimuli("bounty")
+	else:
 		return 0.0
-	return bounty_bonus_for_target_list(g, target, g.world.get_stimuli("bounty"))
+	return bounty_bonus_for_target_list(g, target, stims)
 
 static func bounty_bonus_for_target_list(g: Variant, target: Node, bounty_stims: Array) -> float:
 	if target == null or not is_instance_valid(target):
@@ -77,10 +82,17 @@ static func bounty_bonus_for_target_list(g: Variant, target: Node, bounty_stims:
 			return b
 	return 0.0
 
-static func has_lair_bounty(g: Variant, lair_id: int = -1) -> bool:
-	if lair_id == -2 or g.world == null or not g.world.has_method("get_stimuli"):
+static func has_lair_bounty(g: Variant, lair_id: int = -1, ctx: RefCounted = null) -> bool:
+	if lair_id == -2 or g.world == null:
 		return false
-	for s: Variant in g.world.get_stimuli("bounty"):
+	var stims: Array = []
+	if ctx != null and ctx.active:
+		stims = ctx.stimuli(g, "bounty")
+	elif g.world.has_method("get_stimuli"):
+		stims = g.world.get_stimuli("bounty")
+	else:
+		return false
+	for s: Variant in stims:
 		if not is_instance_valid(s) or ("taken" in s and s.taken):
 			continue
 		if s.has_meta("pack_raid") and bool(s.get_meta("pack_raid")):
@@ -95,15 +107,19 @@ static func has_lair_bounty(g: Variant, lair_id: int = -1) -> bool:
 			return true
 	return false
 
-static func best_lair_attack_plan(g: Variant) -> Dictionary:
+static func best_lair_attack_plan(g: Variant, ctx: RefCounted = null) -> Dictionary:
 	if g.world == null or not g.world.has_method("get_lairs"):
 		return {}
 	var g_pos: Vector2 = g.global_position
 	var king_pos: Vector2 = g.king.global_position if g.king != null and is_instance_valid(g.king) else g_pos
 	var best: Dictionary = {}
 	var best_rejected: Dictionary = {}
-	var bounty_stims: Array = g.world.get_stimuli("bounty") if g.world.has_method("get_stimuli") else []
-	for l: Variant in g.world.get_lairs():
+	var use_ctx: bool = ctx != null and ctx.active
+	var bounty_stims: Array = ctx.stimuli(g, "bounty") if use_ctx else (g.world.get_stimuli("bounty") if g.world.has_method("get_stimuli") else [])
+	var all_enemies: Array = ctx.enemies(g) if use_ctx else g.world.get_enemies()
+	var all_goblins: Array = ctx.goblins(g) if use_ctx else g.world.get_goblins()
+	var all_lairs: Array = ctx.lairs(g) if use_ctx else g.world.get_lairs()
+	for l: Variant in all_lairs:
 		if not is_instance_valid(l) or not l.alive: continue
 		if g._unreachable_stimuli.has(int(l.get_instance_id())): continue
 		if g.map != null and g.map.has_method("same_component") and not g.map.same_component(g_pos, l.global_position) and not g.map.same_component(king_pos, l.global_position):
@@ -117,7 +133,7 @@ static func best_lair_attack_plan(g: Variant) -> Dictionary:
 		# Сила логова: привязанные/временные защитники вокруг + прочность и укрепление логова.
 		var reinforcement_bonus: float = float(int(l.get("reinforcement"))) * 12.0 if ("reinforcement" in l) else 0.0
 		var enemy_power: float = maxf(18.0, float(l.hp) * 0.20) + reinforcement_bonus
-		for e: Variant in g.world.get_enemies():
+		for e: Variant in all_enemies:
 			if not is_instance_valid(e): continue
 			if "alive" in e and not e.alive: continue
 			if ("state" in e) and int(e.state) in [7, 9]:
@@ -126,7 +142,7 @@ static func best_lair_attack_plan(g: Variant) -> Dictionary:
 				enemy_power += power(g, e, g)
 		var ally_power: float = power(g, g, l)
 		var ally_count: int = 0
-		for ally: Variant in g.world.get_goblins():
+		for ally: Variant in all_goblins:
 			if ally_count >= g.MAX_ALLY_COUNT: break
 			if not g._ally_ready(ally): continue
 			if ally.global_position.distance_to(g_pos) > g.ALLY_JOIN_RADIUS:
@@ -154,13 +170,14 @@ static func _enemy_power(g: Node, enemy: Node, cache: Dictionary) -> float:
 		cache[enemy] = power(g, enemy, g)
 	return cache[enemy]
 
-static func best_attack_plan(g: Variant, defend_king: bool) -> Dictionary:
+static func best_attack_plan(g: Variant, defend_king: bool, ctx: RefCounted = null) -> Dictionary:
 	var best: Dictionary = {}
 	var best_score: float = -999.0
 	var best_rejected: Dictionary = {}
 	if g.world == null:
 		return best
-	var all_targets: Array = g._hostile_targets()
+	var use_ctx: bool = ctx != null and ctx.active
+	var all_targets: Array = ctx.hostile_targets(g) if use_ctx else g._hostile_targets()
 	if all_targets.is_empty():
 		return best
 	var g_pos: Vector2 = g.global_position
@@ -194,15 +211,34 @@ static func best_attack_plan(g: Variant, defend_king: bool) -> Dictionary:
 	if candidates.is_empty():
 		return best
 	var allies: Array = []
-	if g.world.has_method("get_goblins"):
+	if use_ctx:
+		for ally: Variant in ctx.goblins(g):
+			if allies.size() >= g.MAX_ALLY_COUNT:
+				break
+			if g._ally_ready(ally) and ally.global_position.distance_to(g_pos) <= g.ALLY_JOIN_RADIUS:
+				allies.append(ally)
+	elif g.world.has_method("get_goblins"):
 		for ally: Variant in g.world.get_goblins():
 			if allies.size() >= g.MAX_ALLY_COUNT:
 				break
 			if g._ally_ready(ally) and ally.global_position.distance_to(g_pos) <= g.ALLY_JOIN_RADIUS:
 				allies.append(ally)
 	var ally_count := allies.size()
-	var bounty_stims: Array = g.world.get_stimuli("bounty") if g.world.has_method("get_stimuli") else []
+	var bounty_stims: Array = ctx.stimuli(g, "bounty") if use_ctx else (g.world.get_stimuli("bounty") if g.world.has_method("get_stimuli") else [])
 	var pack_r2: float = g.PACK_RADIUS * g.PACK_RADIUS
+	var pack_cell: float = maxf(1.0, float(g.PACK_RADIUS))
+	# Пространственные корзины для силы пачки: вместо O(T²) проверяем только 3×3 соседних ячеек,
+	# но индексы суммируем в исходном порядке alive_targets, чтобы сохранить порядок сложения.
+	var pack_buckets: Dictionary = {}
+	for ti in range(alive_targets.size()):
+		var at: Variant = alive_targets[ti]
+		if not is_instance_valid(at):
+			continue
+		var ap: Vector2 = (at as Node2D).global_position
+		var bc := Vector2i(floori(ap.x / pack_cell), floori(ap.y / pack_cell))
+		if not pack_buckets.has(bc):
+			pack_buckets[bc] = []
+		(pack_buckets[bc] as Array).append(ti)
 	# Сила зависит от конкретного гоблина и текущих HP. Кэш живёт одно решение.
 	var power_cache := {}
 	for e: Variant in candidates:
@@ -216,10 +252,23 @@ static func best_attack_plan(g: Variant, defend_king: bool) -> Dictionary:
 		# enemy pack (count all enemies near target)
 		var epos: Vector2 = (e as Node2D).global_position
 		var enemy_power := _enemy_power(g, e, power_cache)
-		for other: Variant in alive_targets:
-			if other == e: continue
-			if epos.distance_squared_to((other as Node2D).global_position) <= pack_r2:
-				enemy_power += _enemy_power(g, other, power_cache)
+		var ecx: int = floori(epos.x / pack_cell)
+		var ecy: int = floori(epos.y / pack_cell)
+		var near_idx: Array = []
+		for dx: int in [-1, 0, 1]:
+			for dy: int in [-1, 0, 1]:
+				var bucket: Variant = pack_buckets.get(Vector2i(ecx + dx, ecy + dy), null)
+				if bucket == null:
+					continue
+				for oi: Variant in (bucket as Array):
+					var other: Variant = alive_targets[int(oi)]
+					if other == e or not is_instance_valid(other):
+						continue
+					if epos.distance_squared_to((other as Node2D).global_position) <= pack_r2:
+						near_idx.append(int(oi))
+		near_idx.sort()
+		for oi: Variant in near_idx:
+			enemy_power += _enemy_power(g, alive_targets[int(oi)], power_cache)
 		# allies
 		var ally_power: float = power(g, g, e)
 		for ally: Variant in allies:

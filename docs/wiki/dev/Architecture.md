@@ -135,6 +135,9 @@ flowchart TD
 | `Inventory` (`scripts/inventory.gd`) | Слоты предметов (правая/левая рука, броня), двуручный лук, бонусы без двойного счёта, стаки зелий, атомарные покупка/продажа/использование, валидация и миграция снимков; HUD, гоблин и `Journey` используют один модуль | Внедрено (этап 3 ревью) |
 | `WorldIndex` (`scripts/world_index.gd`) | Кэш живых срезов гоблинов/врагов/логов/деревень для `main.get_*`; пересборка по инвалидации/изменению состава вместо per-frame `filter` | Внедрено (этап 7A) |
 | `Navigation.step_along_path_into` | Шаг по пути без аллокации словаря (`_nav_step` на агента); старый API — обёртка | Внедрено (этап 7A) |
+| `DecisionContext` (`scripts/decision_context.gd`) | Кэш одного решения гоблина: враждебные цели, списки мира, стимулы по `kind`, планы атаки/логова; `goblin._decide()` — обёртка `begin()/end()` вокруг `_decide_impl()` | Внедрено (этап 7B) |
+| `GoblinCombatPlanner.*` с `ctx` | Необязательный контекст в `best_attack_plan`/`best_lair_attack_plan`/`has_lair_bounty`/`bounty_bonus_for_target`; без `ctx` — прежнее прямое обращение к миру | Внедрено (этап 7B) |
+| `map_generator` LRU-кэш путей | `get_path_world` по паре клеток, `PATH_CACHE_MAX=512`, сброс в `_build_astar()`; счётчики `path_cache_hits/misses` | Внедрено (этап 7B) |
 
 Правило для каждого шага: сначала тест на ошибочный сценарий/инвариант, затем перенос кода, затем сверка `tests/run_tests.gd` (751+), `mixed` 60 с, `village_raid` 120 с и `punitive_expedition` 300 с на фиксированных сидах.
 

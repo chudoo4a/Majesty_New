@@ -12,6 +12,7 @@ const MeatDropsScript = preload("res://scripts/meat_drops.gd")
 const TalentTreesScript = preload("res://scripts/talent_trees.gd")
 const CampShopScript = preload("res://scripts/camp_shop.gd")
 const InventoryScript = preload("res://scripts/inventory.gd")
+const DecisionContextScript = preload("res://scripts/decision_context.gd")
 
 enum GoblinType { PEON, CARRIER, WARRIOR, GATHERER, ARCHER, DRUMMER }
 enum State { IDLE, WANDER, MOVE_TO_TARGET, CARRYING, GATHERING, GUARDING, ATTACKING, FLEEING, HEALING, LOOTING }
@@ -409,6 +410,8 @@ var policy_action: String = ""
 var policy_path: String = ""
 var policy_attack_plan_cache: Dictionary = {}
 var policy_lair_plan_cache: Dictionary = {}
+var _decision_ctx = DecisionContextScript.new()
+var _decision_depth: int = 0
 var _last_logged_reason: String = ""
 var _last_logged_score: float = 0.0
 var _last_logged_target: String = ""
@@ -2095,6 +2098,16 @@ func _note_king_defended(enemy: Variant, mode: String) -> void:
 		})
 
 func _decide() -> void:
+	_decision_depth += 1
+	if _decision_depth == 1:
+		_decision_ctx.begin()
+	_decide_impl()
+	_decision_depth -= 1
+	if _decision_depth == 0:
+		_decision_ctx.end()
+
+
+func _decide_impl() -> void:
 	if king == null or map == null:
 		return
 	if state == State.FLEEING:
@@ -4747,7 +4760,8 @@ func _find_nearest_stimulus(kind: String) -> Node2D:
 	var best: Node2D = null
 	var best_d: float = 999999.0
 	var check_path := map != null and map.has_method("same_component")
-	for s: Variant in world.get_stimuli(kind):
+	var stim_list: Array = _decision_ctx.stimuli(self, kind) if _decision_ctx.active else world.get_stimuli(kind)
+	for s: Variant in stim_list:
 		if not is_instance_valid(s):
 			continue
 		if _unreachable_stimuli.has(int(s.get_instance_id())):
@@ -5325,15 +5339,23 @@ func _begin_roam() -> bool:
 	return true
 
 func _bounty_bonus_for_target(target: Node) -> float:
+	if _decision_ctx.active:
+		return GoblinCombatPlannerScript.bounty_bonus_for_target_list(self, target, _decision_ctx.stimuli(self, "bounty"))
 	return GoblinCombatPlannerScript.bounty_bonus_for_target(self, target)
 
 func _has_lair_bounty(lair_id: int = -1) -> bool:
+	if _decision_ctx.active:
+		return GoblinCombatPlannerScript.has_lair_bounty(self, lair_id, _decision_ctx)
 	return GoblinCombatPlannerScript.has_lair_bounty(self, lair_id)
 
 func _best_lair_attack_plan() -> Dictionary:
+	if _decision_ctx.active:
+		return _decision_ctx.lair_attack_plan(self, GoblinCombatPlannerScript)
 	return GoblinCombatPlannerScript.best_lair_attack_plan(self)
 
 func _best_attack_plan(defend_king: bool) -> Dictionary:
+	if _decision_ctx.active:
+		return _decision_ctx.attack_plan(self, defend_king, GoblinCombatPlannerScript)
 	return GoblinCombatPlannerScript.best_attack_plan(self, defend_king)
 
 func _is_debug_draw() -> bool:
