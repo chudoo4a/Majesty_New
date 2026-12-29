@@ -19,7 +19,9 @@ for d in "${dests[@]}"; do
     [ -d "$d" ] || { echo "Нет каталога: $d" >&2; exit 1; }
     rsync -a --delete "$ROOT/scripts/" "$d/scripts/"
     rsync -a --delete "$ROOT/tests/" "$d/tests/"
-    rsync -a --delete --exclude '__pycache__' --exclude 'last_results.json' "$ROOT/tools/" "$d/tools/"
+    rsync -a --delete --exclude '__pycache__' --exclude 'last_results.json' \
+        --exclude 'sim_dashboard/data/live_runs/***' --exclude 'sim_dashboard/data/stats.db' \
+        "$ROOT/tools/" "$d/tools/"
     rsync -a --delete "$ROOT/data/bestiary/" "$d/data/bestiary/"
     rsync -a --delete "$ROOT/docs/wiki/" "$d/docs/wiki/"
     cp "$ROOT/AGENTS.md" "$d/AGENTS.md"
