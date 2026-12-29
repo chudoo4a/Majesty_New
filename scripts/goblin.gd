@@ -9,6 +9,7 @@ const GoblinBrainScript = preload("res://scripts/goblin_brain.gd")
 const GoblinProgressionScript = preload("res://scripts/goblin_progression.gd")
 const GoblinCombatPlannerScript = preload("res://scripts/goblin_combat_planner.gd")
 const GoblinActionsScript = preload("res://scripts/goblin_actions.gd")
+const GWApi = preload("res://scripts/goblin_world_api.gd")
 const MeatDropsScript = preload("res://scripts/meat_drops.gd")
 const TalentTreesScript = preload("res://scripts/talent_trees.gd")
 const CampShopScript = preload("res://scripts/camp_shop.gd")
@@ -985,11 +986,11 @@ func learn_tree_talent(node_id: String) -> bool:
 	var old_max: int = max_hp
 	_recalc_stats()
 	hp = mini(max_hp, hp + maxi(0, max_hp - old_max))
-	if world != null and world.has_method("inc_stat"):
-		world.inc_stat("talent_tree_learned")
-		world.inc_stat("skill_points_spent", cost)
-	if world != null and world.has_method("record_world_event"):
-		world.record_world_event("talent_tree_learned", {
+	if GWApi.world_has_method(world, "inc_stat"):
+		GWApi.inc_stat(world, "talent_tree_learned")
+		GWApi.inc_stat(world, "skill_points_spent", cost)
+	if GWApi.world_has_method(world, "record_world_event"):
+		GWApi.record_world_event(world, "talent_tree_learned", {
 			"goblin": goblin_name, "type": talent_tree_key(), "talent": node_id,
 			"name": str(n.get("name", node_id)), "cost": cost, "level": level, "personal_gold_left": personal_gold,
 		})
@@ -1012,10 +1013,10 @@ func reset_talent_tree(cost_gold: int = 10) -> bool:
 		talent_tree.erase(id_v2)
 	_recalc_stats()
 	hp = mini(hp, max_hp)
-	if world != null and world.has_method("inc_stat"):
-		world.inc_stat("talent_tree_reset")
-	if world != null and world.has_method("record_world_event"):
-		world.record_world_event("talent_tree_reset", {"goblin": goblin_name, "gold_cost": cost_gold})
+	if GWApi.world_has_method(world, "inc_stat"):
+		GWApi.inc_stat(world, "talent_tree_reset")
+	if GWApi.world_has_method(world, "record_world_event"):
+		GWApi.record_world_event(world, "talent_tree_reset", {"goblin": goblin_name, "gold_cost": cost_gold})
 	return true
 
 func tree_available_nodes() -> Array:
@@ -1237,11 +1238,11 @@ const CARRIER_EVOLUTION_PARTY_CAP_MIN_PARTY := 12
 
 ## Мягкий потолок доли барабанщиков в живом отряде (~20%, максимум 4): защищает от «пяти барабанщиков из одного сопровождения».
 func _drummer_cap_available() -> bool:
-	if world == null or not world.has_method("get_goblins"):
+	if world == null or not GWApi.world_has_method(world, "get_goblins"):
 		return true
 	var total: int = 0
 	var drums: int = 0
-	for o: Variant in world.get_goblins():
+	for o: Variant in GWApi.get_goblins(world):
 		if not is_instance_valid(o) or not ("goblin_type" in o):
 			continue
 		if ("alive" in o) and not bool(o.alive):
@@ -1255,11 +1256,11 @@ func _drummer_cap_available() -> bool:
 func _carrier_cap_available() -> bool:
 	# Мягкий потолок носильщиков (~25%, не менее 4) действует только в больших отрядах (>=12),
 	# чтобы ранние 9 пеонов могли свободно закрыть 4 ручки короля.
-	if world == null or not world.has_method("get_goblins"):
+	if world == null or not GWApi.world_has_method(world, "get_goblins"):
 		return true
 	var total: int = 0
 	var carriers: int = 0
-	for o: Variant in world.get_goblins():
+	for o: Variant in GWApi.get_goblins(world):
 		if not is_instance_valid(o) or not ("goblin_type" in o):
 			continue
 		if ("alive" in o) and not bool(o.alive):
@@ -1300,8 +1301,8 @@ func _is_safe_to_evolve() -> bool:
 	if e != null and is_instance_valid(e) and global_position.distance_to(e.global_position) < 220.0:
 		return false
 	var near_camp: bool = false
-	if world != null and world.has_method("get_camp"):
-		var c: Variant = world.get_camp()
+	if GWApi.world_has_method(world, "get_camp"):
+		var c: Variant = GWApi.get_camp(world)
 		if c != null and is_instance_valid(c) and ("active" in c) and bool(c.active):
 			near_camp = global_position.distance_to((c as Node2D).global_position) <= 240.0
 	if near_camp:
@@ -1364,8 +1365,8 @@ func _evolve_to(target_key: String) -> bool:
 		_think_timer = 0.0
 	_stat("goblin_evolved")
 	_stat("evolution_peon_to_" + target_key)
-	if world != null and world.has_method("record_world_event"):
-		world.record_world_event("goblin_evolved", {
+	if GWApi.world_has_method(world, "record_world_event"):
+		GWApi.record_world_event(world, "goblin_evolved", {
 			"name": goblin_name, "level": level, "from": _type_name_for_id(old_type),
 			"to": target_key, "class_ru": _type_name_for_id(new_type),
 			"strength": strength, "agility": agility, "str_growth": str_growth, "agi_growth": agi_growth,
@@ -1373,10 +1374,10 @@ func _evolve_to(target_key: String) -> bool:
 		})
 	if _logs_enabled():
 		_log("EVOLVE %s -> %s lv=%d pot=%.2f str_growth=%d agi_growth=%d" % [_type_name_for_id(old_type), _type_name_for_id(new_type), level, pot_now, str_growth, agi_growth])
-	if world != null and world.has_method("_show_note"):
-		world._show_note("%s становится: %s!" % [goblin_name, _type_name_for_id(new_type)])
-	if world != null and world.has_method("spawn_float_text"):
-		world.spawn_float_text(global_position + Vector2(0, -34), "→ %s!" % _type_name_for_id(new_type), Color(1.0, 0.86, 0.3))
+	if GWApi.world_has_method(world, "_show_note"):
+		GWApi._show_note(world, "%s становится: %s!" % [goblin_name, _type_name_for_id(new_type)])
+	if GWApi.world_has_method(world, "spawn_float_text"):
+		GWApi.spawn_float_text(world, global_position + Vector2(0, -34), "→ %s!" % _type_name_for_id(new_type), Color(1.0, 0.86, 0.3))
 	_maybe_specialize()
 	return true
 
@@ -1398,12 +1399,12 @@ func _maybe_specialize() -> bool:
 	hp = mini(max_hp, hp + maxi(0, max_hp - old_max))
 	_stat("goblin_specialized")
 	_stat("specialization_" + pick)
-	if world != null and world.has_method("record_world_event"):
-		world.record_world_event("goblin_specialized", {"name": goblin_name, "type": _spec_key_for_type(goblin_type), "spec": pick, "spec_name": specialization_name_ru(), "level": level, "str_growth": str_growth, "agi_growth": agi_growth})
+	if GWApi.world_has_method(world, "record_world_event"):
+		GWApi.record_world_event(world, "goblin_specialized", {"name": goblin_name, "type": _spec_key_for_type(goblin_type), "spec": pick, "spec_name": specialization_name_ru(), "level": level, "str_growth": str_growth, "agi_growth": agi_growth})
 	if _logs_enabled():
 		_log("SPECIALIZE %s %s lv=%d str_growth=%d agi_growth=%d" % [_spec_key_for_type(goblin_type), pick, level, str_growth, agi_growth])
-	if world != null and world.has_method("_show_note"):
-		world._show_note("%s — новая ветка: %s!" % [goblin_name, specialization_name_ru()])
+	if GWApi.world_has_method(world, "_show_note"):
+		GWApi._show_note(world, "%s — новая ветка: %s!" % [goblin_name, specialization_name_ru()])
 	return true
 
 func _type_name_for_id(t: int) -> String:
@@ -1615,9 +1616,9 @@ func _talent_names_ru() -> String:
 
 func _xp_level_factor() -> float:
 	# P0/P1: анти-оверлевел для всех источников XP. Уровни <=5 и P<6 не затрагиваются.
-	if level <= 5 or world == null or not ("world_pressure_level" in world):
+	if level <= 5 or world == null or not (GWApi.has_prop(world, "world_pressure_level")):
 		return 1.0
-	var p_lvl: int = int(world.world_pressure_level)
+	var p_lvl: int = int(GWApi.world_pressure_level(world))
 	if p_lvl < 6:
 		return 1.0
 	var frontier: int = 5 + int((p_lvl - 6) / 8)
@@ -1633,14 +1634,14 @@ func gain_exp(amount: int, source: String = "") -> void:
 		_xp_frac = maxf(0.0, _xp_frac - float(whole))
 		amount = whole
 		if amount <= 0:
-			if source != "" and world != null and world.has_method("inc_stat"):
-				world.inc_stat("goblin_xp_overlevel_cut", int(round(raw)))
+			if source != "" and GWApi.world_has_method(world, "inc_stat"):
+				GWApi.inc_stat(world, "goblin_xp_overlevel_cut", int(round(raw)))
 			return
-		if raw < float(amount) and source != "" and world != null and world.has_method("inc_stat"):
-			world.inc_stat("goblin_xp_overlevel_cut", 0)
+		if raw < float(amount) and source != "" and GWApi.world_has_method(world, "inc_stat"):
+			GWApi.inc_stat(world, "goblin_xp_overlevel_cut", 0)
 	exp_points += amount
-	if source != "" and world != null and world.has_method("inc_stat"):
-		world.inc_stat("goblin_xp_" + source, amount)
+	if source != "" and GWApi.world_has_method(world, "inc_stat"):
+		GWApi.inc_stat(world, "goblin_xp_" + source, amount)
 	while exp_points >= exp_to_next:
 		exp_points -= exp_to_next
 		level_up(source)
@@ -1686,10 +1687,10 @@ func level_up(source: String = "") -> void:
 	hp = min(max_hp, hp + (max_hp - old_max))
 	_maybe_specialize()
 	if world != null:
-		if world.has_method("inc_stat"):
-			world.inc_stat("goblin_level_up_count")
-		if world.has_method("record_world_event"):
-			world.record_world_event("goblin_level_up", {"name": goblin_name, "type": talent_tree_key(), "level": level, "source": source})
+		if GWApi.world_has_method(world, "inc_stat"):
+			GWApi.inc_stat(world, "goblin_level_up_count")
+		if GWApi.world_has_method(world, "record_world_event"):
+			GWApi.record_world_event(world, "goblin_level_up", {"name": goblin_name, "type": talent_tree_key(), "level": level, "source": source})
 
 func _process(delta: float) -> void:
 	if not alive:
@@ -1701,7 +1702,7 @@ func _process(delta: float) -> void:
 				_death_anim_active = false
 				queue_free()
 		return
-	if world != null and world.has_method("is_sim_active") and not world.is_sim_active():
+	if GWApi.world_has_method(world, "is_sim_active") and not GWApi.is_sim_active(world):
 		return
 	_bob_t += delta
 	_update_lod(delta)
@@ -1761,10 +1762,10 @@ func _process(delta: float) -> void:
 	_request_redraw()
 
 func _count_allies_in_radius(radius: float, limit: int = 2147483647) -> int:
-	if world == null or not world.has_method("get_goblins"):
+	if world == null or not GWApi.world_has_method(world, "get_goblins"):
 		return 0
 	var n: int = 0
-	var allies: Array = world.goblins if "goblins" in world else world.get_goblins()
+	var allies: Array = GWApi.goblins(world) if GWApi.has_prop(world, "goblins") else GWApi.get_goblins(world)
 	for g: Variant in allies:
 		if not is_instance_valid(g) or g == self:
 			continue
@@ -1814,11 +1815,11 @@ func _update_drives(delta: float) -> void:
 
 func _pick_assigned_warrior() -> void:
 	_assigned_warrior = null
-	if world == null or not world.has_method("get_goblins"):
+	if world == null or not GWApi.world_has_method(world, "get_goblins"):
 		return
 	var best: Node = null
 	var best_score: float = -9999.0
-	for g: Variant in world.get_goblins():
+	for g: Variant in GWApi.get_goblins(world):
 		if not is_instance_valid(g) or g == self:
 			continue
 		if _unreachable_stimuli.has(int(g.get_instance_id())):
@@ -1842,11 +1843,11 @@ func _pick_assigned_warrior() -> void:
 
 func _pick_pack_leader() -> void:
 	_pack_leader = null
-	if world == null or not world.has_method("get_goblins"):
+	if world == null or not GWApi.world_has_method(world, "get_goblins"):
 		return
 	var best: Node = null
 	var best_score: float = -9999.0
-	for g: Variant in world.get_goblins():
+	for g: Variant in GWApi.get_goblins(world):
 		if not is_instance_valid(g) or g == self:
 			continue
 		if _unreachable_stimuli.has(int(g.get_instance_id())):
@@ -1885,8 +1886,8 @@ func _update_social_roles(delta: float) -> void:
 		_drum_call_timer -= delta
 		if _drum_call_timer <= 0.0:
 			_drum_call_timer = 25.0
-			if world != null and world.has_method("spawn_drum_call"):
-				world.spawn_drum_call(global_position, self)
+			if GWApi.world_has_method(world, "spawn_drum_call"):
+				GWApi.spawn_drum_call(world, global_position, self)
 				_add_aptitude("support", 2.0)
 	if goblin_type != GoblinType.ARCHER and goblin_type != GoblinType.DRUMMER:
 		_pack_leader_timer -= delta
@@ -1895,11 +1896,11 @@ func _update_social_roles(delta: float) -> void:
 			_pick_pack_leader()
 
 func _find_nearest_ally(max_dist: float = 260.0) -> Node2D:
-	if world == null or not world.has_method("get_goblins"):
+	if world == null or not GWApi.world_has_method(world, "get_goblins"):
 		return null
 	var best: Node2D = null
 	var best_d: float = max_dist
-	for g: Variant in world.get_goblins():
+	for g: Variant in GWApi.get_goblins(world):
 		if not is_instance_valid(g) or g == self:
 			continue
 		if "alive" in g and not g.alive:
@@ -1974,8 +1975,8 @@ func _update_carry_motivation(delta: float) -> void:
 	# Drains only when actually moving the stretcher (full crew carrying).
 	if state == State.CARRYING and king != null and is_instance_valid(king) and king.can_move():
 		var drain_mult: float = 1.0
-		if world != null and world.has_method("get_carry_drain_multiplier"):
-			drain_mult = world.get_carry_drain_multiplier()
+		if GWApi.world_has_method(world, "get_carry_drain_multiplier"):
+			drain_mult = GWApi.get_carry_drain_multiplier(world)
 		drain_mult *= maxf(0.1, 1.0 + tree_fx("carry_drain_mult"))
 		drain_mult *= maxf(0.1, 1.0 + _gear_bonus_sum("carry_drain"))
 		carry_motivation -= delta * CARRY_DRAIN_PER_SEC * drain_mult
@@ -1996,8 +1997,8 @@ func _food_gain_for(food_node: Variant) -> float:
 	# Вариант A: аппетит растёт с уровнем; «Сытная похлёбка» умножает базовую сытость до деления.
 	var base: float = MeatDropsScript.food_base_nutrition(food_node)
 	var upgrade_mult: float = 1.0
-	if world != null and world.has_method("get_food_upgrade_multiplier"):
-		upgrade_mult = float(world.get_food_upgrade_multiplier())
+	if GWApi.world_has_method(world, "get_food_upgrade_multiplier"):
+		upgrade_mult = float(GWApi.get_food_upgrade_multiplier(world))
 	return MeatDropsScript.food_gain(base, level, upgrade_mult)
 
 func consume_food_node(food_node: Variant) -> float:
@@ -2016,14 +2017,14 @@ func consume_food_node(food_node: Variant) -> float:
 		food_node.take()
 	else:
 		food_node.queue_free()
-	if world != null and world.has_method("on_food_eaten"):
-		world.on_food_eaten(self, kind, base_nutrition, gain, source_type)
-	elif world != null and world.has_method("inc_stat"):
-		world.inc_stat("food_eaten")
+	if GWApi.world_has_method(world, "on_food_eaten"):
+		GWApi.on_food_eaten(world, self, kind, base_nutrition, gain, source_type)
+	elif GWApi.world_has_method(world, "inc_stat"):
+		GWApi.inc_stat(world, "food_eaten")
 	if _logs_enabled():
 		_log("EAT_FOOD kind=%s base=%.0f gain=%.1f lv=%d appet=%.2f motiv=%.0f" % [kind, base_nutrition, gain, level, MeatDropsScript.appetite_mult(level), carry_motivation])
-	if kind == "meat" and world != null and world.has_method("spawn_float_text") and world is Node and (world as Node).is_inside_tree():
-		world.spawn_float_text(pos + Vector2(0, -20), "+%d мотивации (мясо)" % int(round(gain)), Color(1.0, 0.62, 0.48))
+	if kind == "meat" and GWApi.world_has_method(world, "spawn_float_text") and world is Node and (world as Node).is_inside_tree():
+		GWApi.spawn_float_text(world, pos + Vector2(0, -20), "+%d мотивации (мясо)" % int(round(gain)), Color(1.0, 0.62, 0.48))
 	return gain
 
 func _maybe_eat_food() -> void:
@@ -2032,9 +2033,9 @@ func _maybe_eat_food() -> void:
 		return
 	if state in [State.FLEEING, State.HEALING]:
 		return
-	if world == null or not world.has_method("get_stimuli"):
+	if world == null or not GWApi.world_has_method(world, "get_stimuli"):
 		return
-	for s: Variant in world.get_stimuli("food"):
+	for s: Variant in GWApi.get_stimuli(world, "food"):
 		if not is_instance_valid(s):
 			continue
 		var d: float = global_position.distance_to(s.global_position)
@@ -2045,7 +2046,7 @@ func _maybe_eat_food() -> void:
 			break
 
 func _policy_tree_active() -> bool:
-	return world != null and ("policy_tree_enabled" in world) and bool(world.policy_tree_enabled)
+	return world != null and (GWApi.has_prop(world, "policy_tree_enabled")) and bool(GWApi.policy_tree_enabled(world))
 
 func _is_needs_commit_action(action: String) -> bool:
 	return brain.is_needs_commit_action(action)
@@ -2089,12 +2090,12 @@ func _note_king_defended(enemy: Variant, mode: String) -> void:
 	if _king_defend_notice_cd > 0.0 or world == null:
 		return
 	_king_defend_notice_cd = 20.0
-	if world.has_method("inc_stat"):
-		world.inc_stat("king_defended")
-	if world.has_method("note_king_defense_incident"):
-		world.note_king_defense_incident()
-	if world.has_method("record_world_event"):
-		world.record_world_event("king_defended", {
+	if GWApi.world_has_method(world, "inc_stat"):
+		GWApi.inc_stat(world, "king_defended")
+	if GWApi.world_has_method(world, "note_king_defense_incident"):
+		GWApi.note_king_defense_incident(world)
+	if GWApi.world_has_method(world, "record_world_event"):
+		GWApi.record_world_event(world, "king_defended", {
 			"by": goblin_name, "by_id": str(get_instance_id()), "mode": mode,
 			"enemy": _entity_name(enemy), "x": global_position.x, "y": global_position.y,
 		})
@@ -2598,7 +2599,7 @@ func _carry_need_factor() -> float:
 	return need * (0.5 + 0.5 * dist_factor)
 
 func _apply_drummer_aura(delta: float) -> void:
-	if world == null or not world.has_method("get_goblins"):
+	if world == null or not GWApi.world_has_method(world, "get_goblins"):
 		return
 	var aura_radius: float = DRUMMER_AURA_RADIUS * spec_aura_radius_mult * (1.0 + tree_fx("aura_radius_mult"))
 	if goblin_type == GoblinType.DRUMMER:
@@ -2608,7 +2609,7 @@ func _apply_drummer_aura(delta: float) -> void:
 	var tree_power: float = 1.0 + tree_fx("aura_power_mult")
 	var tree_motiv: float = 1.0 + tree_fx("aura_motiv_mult")
 	var affected: int = 0
-	for g: Variant in world.get_goblins():
+	for g: Variant in GWApi.get_goblins(world):
 		if not is_instance_valid(g): continue
 		if g == self: continue
 		var d: float = global_position.distance_to((g as Node2D).global_position)
@@ -2632,18 +2633,18 @@ func _stimulus_influence(kind: String) -> float:
 	# Исторический id "whip" — это сборный флаг: влияния страха/мотивации у него больше нет.
 	if kind == "whip":
 		return 0.0
-	if world == null or not world.has_method("get_stimuli"):
+	if world == null or not GWApi.world_has_method(world, "get_stimuli"):
 		return 0.0
 	var best: float = 0.0
-	for s: Variant in world.get_stimuli(kind):
+	for s: Variant in GWApi.get_stimuli(world, kind):
 		if not is_instance_valid(s):
 			continue
 		var d: float = global_position.distance_to(s.global_position)
 		var r: float = s.radius if "radius" in s else 180.0
 		var pval: float = s.power if "power" in s else 1.0
-		if kind == "drum" and world != null and world.has_method("get_drum_radius_bonus"):
-			r *= world.get_drum_radius_bonus()
-			pval *= world.get_drum_power_bonus()
+		if kind == "drum" and GWApi.world_has_method(world, "get_drum_radius_bonus"):
+			r *= GWApi.get_drum_radius_bonus(world)
+			pval *= GWApi.get_drum_power_bonus(world)
 		var t: float = 1.0 - clampf(d / maxf(r, 1.0), 0.0, 1.0)
 		# quadratic falloff: farther from source = much less motivation
 		var inf: float = pval * t * t
@@ -2685,8 +2686,8 @@ func _try_attach_to_king() -> bool:
 		_log("CARRY attached slot=%d motiv=%.1f" % [slot, carry_motivation])
 	_stat("carry_attached")
 	_record_decision("carry_attach", "at_stretcher", carry_motivation, king, {"slot": slot, "king_target": str(king.target_position) if king != null else "", "chain": "carry_start"})
-	if world != null and world.has_method("record_world_event"):
-		world.record_world_event("carry_attach", {"by": goblin_name, "by_id": str(get_instance_id()), "slot": slot, "king_target": str(king.target_position) if king != null else ""})
+	if GWApi.world_has_method(world, "record_world_event"):
+		GWApi.record_world_event(world, "carry_attach", {"by": goblin_name, "by_id": str(get_instance_id()), "slot": slot, "king_target": str(king.target_position) if king != null else ""})
 	return true
 
 func _start_carry() -> void:
@@ -2711,8 +2712,8 @@ func _start_flee(policy_extra: Dictionary = {}) -> void:
 		return
 	_shop_trip_kind = ""
 	_shop_service_t = 0.0
-	if _flee_exit_cooldown > 0.0 and world != null and world.has_method("inc_stat"):
-		world.inc_stat("flee_reenter_count")
+	if _flee_exit_cooldown > 0.0 and GWApi.world_has_method(world, "inc_stat"):
+		GWApi.inc_stat(world, "flee_reenter_count")
 	_needs_commit_action = ""
 	_needs_commit_cd = 0.0
 	_current_choice = "flee"
@@ -2739,10 +2740,10 @@ func _start_flee(policy_extra: Dictionary = {}) -> void:
 	_go_to(p)
 
 func _keep_expedition_intent() -> bool:
-	if world == null or not ("expedition" in world):
+	if world == null or not (GWApi.has_prop(world, "expedition")):
 		_exp_goal_kind = ""
 		return false
-	var exp: Variant = world.expedition
+	var exp: Variant = GWApi.expedition(world)
 	if exp == null or not is_instance_valid(exp) or not ("key_points" in exp) or not ("cages" in exp):
 		_exp_goal_kind = ""
 		return false
@@ -2805,9 +2806,9 @@ func _king_guard_point() -> Vector2:
 func _royal_banner_mult() -> float:
 	if king == null or not is_instance_valid(king):
 		return 1.0
-	if world == null or not world.has_method("has_king_upgrade"):
+	if world == null or not GWApi.world_has_method(world, "has_king_upgrade"):
 		return 1.0
-	if not bool(world.has_king_upgrade("royal_banner")):
+	if not bool(GWApi.has_king_upgrade(world, "royal_banner")):
 		return 1.0
 	if global_position.distance_to(king.global_position) > ROYAL_BANNER_RADIUS:
 		return 1.0
@@ -3018,8 +3019,8 @@ func _use_potion(kind: String) -> bool:
 	potion_cds[kind] = float(res.get("cooldown", 0.0))
 	potion_global_cd = CampShopScript.POTION_GLOBAL_CD
 	_stat("potion_used")
-	if world != null and world.has_method("record_world_event"):
-		world.record_world_event("potion_used", {"goblin": goblin_name, "potion": kind, "tier": tier, "value": val, "hp": hp, "state": str(state)})
+	if GWApi.world_has_method(world, "record_world_event"):
+		GWApi.record_world_event(world, "potion_used", {"goblin": goblin_name, "potion": kind, "tier": tier, "value": val, "hp": hp, "state": str(state)})
 	_record_decision("use_potion", "camp_shop", val, null, {"potion": kind, "tier": tier})
 	return true
 
@@ -3080,8 +3081,8 @@ func _shop_pick_potion(camp: Node) -> Dictionary:
 	var budget: int = personal_gold - _shop_reserve()
 	if budget <= 0:
 		return {}
-	var max_slots: int = int(world.max_potion_slots())
-	var mult: float = float(world.goblin_shop_price_mult())
+	var max_slots: int = int(GWApi.max_potion_slots(world))
+	var mult: float = float(GWApi.goblin_shop_price_mult(world))
 	var prefs: Array = _potion_preference()
 	var all_kinds: Array = []
 	for k: Variant in prefs:
@@ -3099,7 +3100,7 @@ func _shop_pick_potion(camp: Node) -> Dictionary:
 				continue
 			var cur_tier: int = InventoryScript.potion_tier(potion_slots, kind)
 			for tier: int in [3, 2, 1]:
-				if tier < cur_tier or not bool(world.potion_tier_unlocked(tier)):
+				if tier < cur_tier or not bool(GWApi.potion_tier_unlocked(world, tier)):
 					continue
 				# Стоимость с учётом апгрейда всего стака (разница за все имеющиеся зелья + новое).
 				var full_cost: int = InventoryScript.potion_purchase_cost(potion_slots, kind, tier, mult)
@@ -3111,7 +3112,7 @@ func _shop_pick_potion(camp: Node) -> Dictionary:
 			if potion_slots.size() >= max_slots:
 				continue
 			for tier2: int in [3, 2, 1]:
-				if not bool(world.potion_tier_unlocked(tier2)):
+				if not bool(GWApi.potion_tier_unlocked(world, tier2)):
 					continue
 				var c2: int = CampShopScript.potion_price(kind, tier2, mult)
 				if c2 <= budget:
@@ -3143,9 +3144,9 @@ func _gear_option_for(id: String, tier: int, mult: float) -> Dictionary:
 			if not it4.is_empty() and str(it4.get("id", "")) == id:
 				cur = int(it4.get("tier", 0))
 	var next_t: int = cur + 1
-	if next_t > 3 or not bool(world.gear_tier_unlocked(next_t)):
+	if next_t > 3 or not bool(GWApi.gear_tier_unlocked(world, next_t)):
 		return {}
-	if not bool(world.gear_tier_unlocked(next_t)):
+	if not bool(GWApi.gear_tier_unlocked(world, next_t)):
 		return {}
 	var full: int = CampShopScript.item_price(id, next_t, mult)
 	var trade: int = CampShopScript.item_price(id, cur, mult) if cur > 0 else 0
@@ -3159,7 +3160,7 @@ func _shop_pick_gear(camp: Node) -> Dictionary:
 	var budget: int = personal_gold - _shop_reserve()
 	if budget <= 0:
 		return {}
-	var mult: float = float(world.goblin_shop_price_mult())
+	var mult: float = float(GWApi.goblin_shop_price_mult(world))
 	var order: Array = []
 	var default_id: String = CampShopScript.item_for_class_default(int(goblin_type))
 	if CampShopScript.item_allowed(int(goblin_type), default_id):
@@ -3202,7 +3203,7 @@ func _shop_trip_candidate(camp: Node) -> Dictionary:
 
 
 func _maybe_start_shop_trip() -> void:
-	if not alive or world == null or not world.has_method("get_active_camp"):
+	if not alive or world == null or not GWApi.world_has_method(world, "get_active_camp"):
 		return
 	if shopping_cd > 0.0:
 		return
@@ -3210,7 +3211,7 @@ func _maybe_start_shop_trip() -> void:
 		return
 	if bool(get_meta("want_carry", false)) or bool(get_meta("want_loot", false)):
 		return
-	var camp: Node = world.get_active_camp()
+	var camp: Node = GWApi.get_active_camp(world)
 	if camp == null or not is_instance_valid(camp) or not bool(camp.active):
 		return
 	var cand: Dictionary = _shop_trip_candidate(camp)
@@ -3221,8 +3222,8 @@ func _maybe_start_shop_trip() -> void:
 		return
 	var trip_kind: String = str(cand.get("trip", "shop"))
 	var pos: Vector2 = camp.shop_world_pos() if trip_kind == "shop" else camp.forge_world_pos()
-	if world.has_method("get_goblins"):
-		for o: Variant in world.get_goblins():
+	if GWApi.world_has_method(world, "get_goblins"):
+		for o: Variant in GWApi.get_goblins(world):
 			if o == self or not is_instance_valid(o):
 				continue
 			if ("_shop_trip_kind" in o) and str(o._shop_trip_kind) != "" and (o as Node2D).global_position.distance_to(pos) < 70.0:
@@ -3244,10 +3245,10 @@ func _maybe_start_shop_trip() -> void:
 func _shop_trip_continues() -> bool:
 	if _shop_trip_kind == "":
 		return false
-	if world == null or not world.has_method("get_active_camp"):
+	if world == null or not GWApi.world_has_method(world, "get_active_camp"):
 		_cancel_shop_trip()
 		return false
-	var camp: Node = world.get_active_camp()
+	var camp: Node = GWApi.get_active_camp(world)
 	if camp == null or not is_instance_valid(camp) or not bool(camp.active) \
 			or (_shop_trip_kind == "shop" and not bool(camp.shop_open)) \
 			or (_shop_trip_kind == "forge" and not bool(camp.forge_open)):
@@ -3296,15 +3297,15 @@ func _sell_item_half(slot: String, mult: float) -> int:
 
 
 func _shop_complete_purchase(trip_kind: String) -> bool:
-	var camp: Node = world.get_active_camp() if world != null and world.has_method("get_active_camp") else null
+	var camp: Node = GWApi.get_active_camp(world) if GWApi.world_has_method(world, "get_active_camp") else null
 	if camp == null or not is_instance_valid(camp):
 		return false
-	var mult: float = float(world.goblin_shop_price_mult())
+	var mult: float = float(GWApi.goblin_shop_price_mult(world))
 	if trip_kind == "shop":
 		var cand: Dictionary = _shop_pick_potion(camp)
 		if cand.is_empty():
 			return false
-		var max_slots: int = int(world.max_potion_slots()) if world != null and world.has_method("max_potion_slots") else 2
+		var max_slots: int = int(GWApi.max_potion_slots(world)) if GWApi.world_has_method(world, "max_potion_slots") else 2
 		var pres: Dictionary = InventoryScript.apply_potion_purchase(potion_slots, personal_gold, cand, max_slots)
 		if not bool(pres.get("ok", false)):
 			return false
@@ -3316,8 +3317,8 @@ func _shop_complete_purchase(trip_kind: String) -> bool:
 		_stat("potion_bought")
 		_stat("personal_gold_spent_shop", cost)
 		if world != null:
-			if world.has_method("record_world_event"):
-				world.record_world_event("shop_purchase", {"goblin": goblin_name, "item": pid, "tier": ptier, "cost": cost, "count": after_count, "personal_gold_after": personal_gold, "camp_id": int(camp.camp_id)})
+			if GWApi.world_has_method(world, "record_world_event"):
+				GWApi.record_world_event(world, "shop_purchase", {"goblin": goblin_name, "item": pid, "tier": ptier, "cost": cost, "count": after_count, "personal_gold_after": personal_gold, "camp_id": int(camp.camp_id)})
 		_record_decision("buy_potion", "camp_shop", float(cost), camp, {"item": pid, "tier": ptier, "count": after_count, "personal_gold_after": personal_gold})
 		return true
 	var gear: Dictionary = _shop_pick_gear(camp)
@@ -3343,11 +3344,11 @@ func _shop_complete_purchase(trip_kind: String) -> bool:
 	_stat("gear_upgraded" if bool(gres.get("upgraded", false)) else "gear_bought")
 	_stat("personal_gold_spent_forge", maxi(0, g_cost - refund))
 	if world != null:
-		if world.has_method("record_world_event"):
-			world.record_world_event("gear_equipped", {"goblin": goblin_name, "item": gid, "slot": str(gres.get("slot", ggear_slot_for_event(gid))), "tier": g_tier, "cost": g_cost, "refund": refund, "personal_gold_after": personal_gold, "camp_id": int(camp.camp_id)})
+		if GWApi.world_has_method(world, "record_world_event"):
+			GWApi.record_world_event(world, "gear_equipped", {"goblin": goblin_name, "item": gid, "slot": str(gres.get("slot", ggear_slot_for_event(gid))), "tier": g_tier, "cost": g_cost, "refund": refund, "personal_gold_after": personal_gold, "camp_id": int(camp.camp_id)})
 	_record_decision("buy_gear", "camp_shop", float(g_cost), camp, {"item": gid, "tier": g_tier, "slot": str(gres.get("slot", gslots[0] if not gslots.is_empty() else "")), "personal_gold_after": personal_gold})
-	if world != null and world.has_method("_show_note"):
-		world._show_note("%s: %s (−%dg)" % [goblin_name, CampShopScript.item_name(gid, g_tier), g_cost - refund])
+	if GWApi.world_has_method(world, "_show_note"):
+		GWApi._show_note(world, "%s: %s (−%dg)" % [goblin_name, CampShopScript.item_name(gid, g_tier), g_cost - refund])
 	return true
 
 
@@ -3379,7 +3380,7 @@ func _cancel_shop_trip() -> void:
 func _logs_enabled() -> bool:
 	if not RunMetrics.data_only:
 		return true
-	return world != null and ("verbose_logs" in world) and bool(world.verbose_logs)
+	return world != null and (GWApi.has_prop(world, "verbose_logs")) and bool(GWApi.verbose_logs(world))
 
 
 # Полосы перерисовки гоблина: внутри экрана рисуем каждый кадр,
@@ -3399,9 +3400,9 @@ var _lod_level: int = 0
 var _lod_recalc_acc: float = 0.0
 
 func _redraw_band() -> int:
-	if world == null or not ("camera" in world):
+	if world == null or not (GWApi.has_prop(world, "camera")):
 		return 0
-	var cam: Variant = world.camera
+	var cam: Variant = GWApi.camera(world)
 	if cam == null or not is_instance_valid(cam) or not (cam is Camera2D):
 		return 0
 	var vp := get_viewport()
@@ -3433,8 +3434,8 @@ func _update_lod(delta: float) -> void:
 	var anchor: Variant = null
 	if is_instance_valid(king):
 		anchor = king
-	elif world != null and "camera" in world and is_instance_valid(world.camera):
-		anchor = world.camera
+	elif world != null and GWApi.has_prop(world, "camera") and is_instance_valid(GWApi.camera(world)):
+		anchor = GWApi.camera(world)
 	if anchor == null or not (anchor is Node2D):
 		_lod_level = 0
 		return
@@ -3471,14 +3472,14 @@ func _log(msg: String) -> void:
 	if not _logs_enabled():
 		return
 	var prefix := "[Goblin:%s]" % goblin_name
-	if world != null and world.has_method("log_event"):
-		world.log_event(prefix + " " + msg)
+	if GWApi.world_has_method(world, "log_event"):
+		GWApi.log_event(world, prefix + " " + msg)
 	else:
 		print(prefix + " " + msg)
 
 func _stat(name: String, v: int = 1) -> void:
-	if world != null and world.has_method("inc_stat"):
-		world.inc_stat(name, v)
+	if GWApi.world_has_method(world, "inc_stat"):
+		GWApi.inc_stat(world, name, v)
 
 func _entity_id(node: Variant) -> String:
 	if node == null or not is_instance_valid(node):
@@ -3506,7 +3507,7 @@ func _entity_name(node: Variant) -> String:
 	return str(node)
 
 func _record_decision(action: String, reason: String, score: float, target: Variant = null, extra: Dictionary = {}, alts: Array = []) -> void:
-	if world == null or not world.has_method("record_decision"):
+	if world == null or not GWApi.world_has_method(world, "record_decision"):
 		return
 	var target_name := _entity_name(target)
 	var target_id := _entity_id(target)
@@ -3572,7 +3573,7 @@ func _record_decision(action: String, reason: String, score: float, target: Vari
 		for c in extra["all_candidates"]:
 			parts.append(str(c.get("action","")) + ":" + str(snappedf(float(c.get("score",0.0)), 0.01)) + "(" + str(c.get("reason","")) + ")")
 		_last_candidates_summary = " | ".join(parts)
-	world.record_decision(d)
+	GWApi.record_decision(world, d)
 
 func _on_arrived() -> void:
 	# Экспедиция: пришли на ключ/клетку — стоим и держим точку (канал ведёт Expedition._process).
@@ -3668,8 +3669,8 @@ func _on_arrived() -> void:
 					_stat("reward_claimed")
 					_stat("explore_claimed")
 					var stim_id := str(_gather_target.name) if _gather_target != null and is_instance_valid(_gather_target) else ""
-					if world != null and world.has_method("record_world_event"):
-						world.record_world_event("explore_claimed", {"by": goblin_name, "gold": rg, "exp": re, "stim_id": stim_id})
+					if GWApi.world_has_method(world, "record_world_event"):
+						GWApi.record_world_event(world, "explore_claimed", {"by": goblin_name, "gold": rg, "exp": re, "stim_id": stim_id})
 					_record_decision("claim_explore", "reward_taken", float(rg), _gather_target, {"stim_id": stim_id, "exp": re})
 				_gather_target = null
 				state = State.WANDER
@@ -3722,11 +3723,11 @@ func _on_arrived() -> void:
 			if taken_ok:
 				if is_gold_lure:
 					# Приманка игрока (G): только отвлекает/приманивает, без золота в казну, опыта и склонности.
-					if world != null and world.has_method("inc_stat"):
-						world.inc_stat("gold_lure_taken")
+					if GWApi.world_has_method(world, "inc_stat"):
+						GWApi.inc_stat(world, "gold_lure_taken")
 					_record_decision("pickup_gold", "gold_lure_taken", 0.0, null, {"gold": 0, "lure": true, "stim_id": stim_id, "stim_uid": stim_uid})
-					if world != null and world.has_method("record_world_event"):
-						world.record_world_event("pickup_gold", {"by": goblin_name, "by_id": str(get_instance_id()), "stim_id": stim_id, "gold": 0, "lure": true, "personal_share": 0})
+					if GWApi.world_has_method(world, "record_world_event"):
+						GWApi.record_world_event(world, "pickup_gold", {"by": goblin_name, "by_id": str(get_instance_id()), "stim_id": stim_id, "gold": 0, "lure": true, "personal_share": 0})
 				else:
 					if specialization == "treasure_hunter":
 						gold_amount = int(ceil(float(gold_amount) * spec_gold_mult))
@@ -3734,16 +3735,16 @@ func _on_arrived() -> void:
 					var personal_share: int = clampi(int(floor(float(gold_amount) * 0.20)), 0, gold_amount)
 					if personal_share > 0:
 						personal_gold += personal_share
-					if world != null and world.has_method("add_gold"):
-						world.add_gold(gold_amount - personal_share)
+					if GWApi.world_has_method(world, "add_gold"):
+						GWApi.add_gold(world, gold_amount - personal_share)
 					_add_aptitude("gather", GATHER_GOLD_APTITUDE)
 					gain_exp(int(round(8.0 * (1.0 + tree_fx("gold_pickup_exp_mult")))), "gold")
 					_stat("gold_picked")
 					if personal_share > 0:
 						_stat("gold_personal_share", personal_share)
 					_record_decision("pickup_gold", "gold_taken", float(gold_amount), gold_target, {"gold": gold_amount, "personal_share": personal_share, "stim_id": stim_id, "stim_uid": stim_uid})
-					if world != null and world.has_method("record_world_event"):
-						world.record_world_event("pickup_gold", {"by": goblin_name, "by_id": str(get_instance_id()), "stim_id": stim_id, "gold": gold_amount, "lure": false, "personal_share": personal_share})
+					if GWApi.world_has_method(world, "record_world_event"):
+						GWApi.record_world_event(world, "pickup_gold", {"by": goblin_name, "by_id": str(get_instance_id()), "stim_id": stim_id, "gold": gold_amount, "lure": false, "personal_share": personal_share})
 			_gather_target = null
 			state = State.WANDER
 			_pick_wander_target()
@@ -3788,12 +3789,12 @@ func _calc_outgoing_damage(target: Variant, base_dmg: int) -> int:
 	return maxi(1, int(round(dmg)))
 
 func _tree_aura_dmg_bonus() -> float:
-	if world == null or not world.has_method("get_goblins"):
+	if world == null or not GWApi.world_has_method(world, "get_goblins"):
 		return 0.0
 	if tree_fx("aura_dmg_mult") > 0.0 and goblin_type == GoblinType.DRUMMER:
 		return tree_fx("aura_dmg_mult")
 	var best_bonus: float = 0.0
-	for g: Variant in world.get_goblins():
+	for g: Variant in GWApi.get_goblins(world):
 		if not is_instance_valid(g) or g == self:
 			continue
 		if not ("goblin_type" in g) or int(g.goblin_type) != int(GoblinType.DRUMMER):
@@ -3837,8 +3838,8 @@ func _start_loot(v: Node, target: Dictionary) -> void:
 	# Недостижимая деревня/цель: не начинаем рейд, если AStar не построил путь.
 	if not _go_to(pos):
 		_raid_cooldown = maxf(_raid_cooldown, LOOT_ABORT_COOLDOWN)
-		if world != null and world.has_method("record_world_event"):
-			world.record_world_event("village_raid_failed", {"by": goblin_name, "village_id": int(v.village_id) if "village_id" in v else -1, "reason": "unreachable", "x": pos.x, "y": pos.y})
+		if GWApi.world_has_method(world, "record_world_event"):
+			GWApi.record_world_event(world, "village_raid_failed", {"by": goblin_name, "village_id": int(v.village_id) if "village_id" in v else -1, "reason": "unreachable", "x": pos.x, "y": pos.y})
 		_record_decision("loot_abort", "unreachable", 0.0, v, {"kind": str(target.get("kind", "")), "loot_index": int(target.get("index", 0))})
 		if _logs_enabled():
 			_log("RAID unreachable village=%s kind=%s dist=%.0f" % [str(v.village_id) if "village_id" in v else "?", str(target.get("kind", "")), global_position.distance_to(pos)])
@@ -3869,9 +3870,9 @@ func _abort_loot(blocked: bool = true) -> void:
 			_log("LOOT abort blocked=%s" % str(blocked))
 
 func _village_by_id(vid: int) -> Node:
-	if vid < 0 or world == null or not world.has_method("get_villages"):
+	if vid < 0 or world == null or not GWApi.world_has_method(world, "get_villages"):
 		return null
-	for v: Variant in world.get_villages():
+	for v: Variant in GWApi.get_villages(world):
 		if is_instance_valid(v) and int(v.village_id) == vid:
 			return v
 	return null
@@ -3916,9 +3917,9 @@ func _raid_power_ratio(v: Node) -> float:
 	enemy_power = maxf(enemy_power, 1.0)
 	var target_pos: Vector2 = (v as Node2D).global_position
 	var ally_power: float = _power(self, v)
-	if world != null and world.has_method("get_goblins"):
+	if GWApi.world_has_method(world, "get_goblins"):
 		var counted: int = 0
-		for g: Variant in world.get_goblins():
+		for g: Variant in GWApi.get_goblins(world):
 			if counted >= 8:
 				break
 			if not is_instance_valid(g) or g == self:
@@ -3937,7 +3938,7 @@ func _raid_power_ratio(v: Node) -> float:
 
 func _find_raid_candidate() -> Dictionary:
 	var out: Dictionary = {}
-	if _raid_cooldown > 0.0 or world == null or not world.has_method("get_villages"):
+	if _raid_cooldown > 0.0 or world == null or not GWApi.world_has_method(world, "get_villages"):
 		return out
 	if _under_attack_now():
 		return out
@@ -3951,7 +3952,7 @@ func _find_raid_candidate() -> Dictionary:
 	if not marked and personality != "greedy" and greed < 0.45:
 		return out
 	var best_score: float = 0.0
-	for v: Variant in world.get_villages():
+	for v: Variant in GWApi.get_villages(world):
 		if not is_instance_valid(v) or not v.has_method("lootable_targets"):
 			continue
 		if marked and int(v.village_id) != marked_vid:
@@ -4103,10 +4104,10 @@ func _tree_on_kill() -> void:
 	_tree_kill_timer = 10.0
 
 func _tree_cleave(center: Vector2, base_dmg: int, radius: float, ratio: float) -> void:
-	if world == null or not world.has_method("get_enemies"):
+	if world == null or not GWApi.world_has_method(world, "get_enemies"):
 		return
 	var splash: int = maxi(1, int(round(float(base_dmg) * ratio)))
-	for e: Variant in world.get_enemies():
+	for e: Variant in GWApi.get_enemies(world):
 		if not is_instance_valid(e) or e == _attack_target:
 			continue
 		if ("alive" in e) and not bool(e.alive):
@@ -4173,8 +4174,8 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 	var main_node := get_parent()
 	if main_node != null and main_node.has_method("spawn_damage_number"):
 		main_node.spawn_damage_number(global_position + Vector2(0, -18), reduced, Color(1.0,0.5,0.3))
-	if world != null and world.has_method("record_decision"):
-		world.record_decision({
+	if GWApi.world_has_method(world, "record_decision"):
+		GWApi.record_decision(world, {
 			"unit_name": goblin_name,
 			"unit_type": str(goblin_type),
 			"team": "goblin",
@@ -4191,15 +4192,15 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 			"extra": {"damage": reduced, "by": str(_attacker.name) if _attacker != null and is_instance_valid(_attacker) else ""}
 		})
 	if hp <= 0:
-		if state == State.FLEEING and world != null and world.has_method("inc_stat"):
-			world.inc_stat("goblin_died_fleeing")
+		if state == State.FLEEING and GWApi.world_has_method(world, "inc_stat"):
+			GWApi.inc_stat(world, "goblin_died_fleeing")
 		alive = false
 		if _logs_enabled():
 			_log("DEAD hp=%d" % hp)
 		_record_decision("dead", "killed", 0.0, _attacker, {"by": str(_attacker.name) if _attacker != null and is_instance_valid(_attacker) else ""})
 		_detach_from_king()
-		if world != null and world.has_method("on_goblin_died"):
-			world.on_goblin_died(self, _attacker)
+		if GWApi.world_has_method(world, "on_goblin_died"):
+			GWApi.on_goblin_died(world, self, _attacker)
 		if _warrior_ai_ready and _warrior_ai_frames.has("death"):
 			_warrior_anim = "death"
 			_death_anim_t = 0.0
@@ -4230,8 +4231,8 @@ func _detach_from_king(wander_away: bool = true) -> void:
 		if _logs_enabled():
 			_log("DETACH carry_motivation=%.1f hp=%d/%d" % [carry_motivation, hp, max_hp])
 		_stat("carry_detached")
-		if world != null and world.has_method("record_world_event"):
-			world.record_world_event("carry_detach", {"by": goblin_name, "by_id": str(get_instance_id()), "motivation": carry_motivation, "hp": hp, "wander_away": wander_away})
+		if GWApi.world_has_method(world, "record_world_event"):
+			GWApi.record_world_event(world, "carry_detach", {"by": goblin_name, "by_id": str(get_instance_id()), "motivation": carry_motivation, "hp": hp, "wander_away": wander_away})
 
 func _go_to(pos: Vector2) -> bool:
 	target_pos = pos
@@ -4261,8 +4262,8 @@ func _pick_wander_target(away_from_king: bool = false) -> void:
 	if dist_home > leash * 1.8:
 		if not _far_zone_flag:
 			_far_zone_flag = true
-			if world != null and world.has_method("inc_stat"):
-				world.inc_stat("return_to_king")
+			if GWApi.world_has_method(world, "inc_stat"):
+				GWApi.inc_stat(world, "return_to_king")
 		center = home
 		radius = maxf(40.0, leash * 0.5)
 		if _roam_timer > 0.0:
@@ -4327,8 +4328,8 @@ func _flag_node_unsafe(pos: Vector2) -> bool:
 		var r: float = maxf(200.0, _danger_radius(e as Node) + 70.0)
 		if pos.distance_to((e as Node2D).global_position) < r:
 			return true
-	if world != null and world.has_method("get_lairs"):
-		for l: Variant in world.get_lairs():
+	if GWApi.world_has_method(world, "get_lairs"):
+		for l: Variant in GWApi.get_lairs(world):
 			if is_instance_valid(l) and ("alive" in l) and bool(l.alive) and (l is Node2D):
 				if pos.distance_to((l as Node2D).global_position) < 185.0:
 					return true
@@ -4343,8 +4344,8 @@ func _flag_route_threats() -> Array:
 			continue
 		var clear_r: float = maxf(120.0, _danger_radius(e as Node) + 45.0)
 		out.append({"pos": (e as Node2D).global_position, "r": clear_r})
-	if world != null and world.has_method("get_lairs"):
-		for l: Variant in world.get_lairs():
+	if GWApi.world_has_method(world, "get_lairs"):
+		for l: Variant in GWApi.get_lairs(world):
 			if is_instance_valid(l) and ("alive" in l) and bool(l.alive) and (l is Node2D):
 				out.append({"pos": (l as Node2D).global_position, "r": 155.0})
 	return out
@@ -4584,8 +4585,8 @@ func _try_unstuck_teleport() -> bool:
 		return false
 	_unstuck_guard = true
 	var ally: Node2D = _find_nearest_ally(900.0)
-	if ally == null and world != null and ("king" in world) and world.king != null and is_instance_valid(world.king):
-		ally = world.king
+	if ally == null and world != null and (GWApi.has_prop(world, "king")) and GWApi.king(world) != null and is_instance_valid(GWApi.king(world)):
+		ally = GWApi.king(world)
 	if ally == null:
 		_unstuck_guard = false
 		return false
@@ -4621,8 +4622,8 @@ func _try_unstuck_teleport() -> bool:
 	_stuck_last_pos = global_position
 	_path_fail_cd = maxf(_path_fail_cd, 1.0)
 	_stat("goblin_unstuck_teleport")
-	if world != null and world.has_method("record_world_event"):
-		world.record_world_event("goblin_unstuck", {"goblin": goblin_name, "to_x": chosen.x, "to_y": chosen.y, "ally": str(ally.name), "state": str(state)})
+	if GWApi.world_has_method(world, "record_world_event"):
+		GWApi.record_world_event(world, "goblin_unstuck", {"goblin": goblin_name, "to_x": chosen.x, "to_y": chosen.y, "ally": str(ally.name), "state": str(state)})
 	_unstuck_guard = false
 	return true
 
@@ -4679,12 +4680,12 @@ func _arrived_at_target() -> bool:
 	return NavigationScript.arrived(path, path_index, global_position, target_pos, 6.0)
 
 func _find_nearest_stimulus(kind: String) -> Node2D:
-	if world == null or not world.has_method("get_stimuli"):
+	if world == null or not GWApi.world_has_method(world, "get_stimuli"):
 		return null
 	var best: Node2D = null
 	var best_d: float = 999999.0
 	var check_path := map != null and map.has_method("same_component")
-	var stim_list: Array = _decision_ctx.stimuli(self, kind) if _decision_ctx.active else world.get_stimuli(kind)
+	var stim_list: Array = _decision_ctx.stimuli(self, kind) if _decision_ctx.active else GWApi.get_stimuli(world, kind)
 	for s: Variant in stim_list:
 		if not is_instance_valid(s):
 			continue
@@ -4713,18 +4714,18 @@ func _hostile_targets() -> Array:
 	# Все, кого гоблин считает боевой угрозой: монстры/логова-защитники + ополчение деревень.
 	# Нейтральные звери (напр. кабан) не считаются угрозой, пока не спровоцированы.
 	# В реальном мире берём общий кэш (без аллокации на каждый вызов); в заглушках тестов — старый путь.
-	if world != null and world.has_method("get_hostile_targets_cached"):
-		return world.get_hostile_targets_cached()
+	if GWApi.world_has_method(world, "get_hostile_targets_cached"):
+		return GWApi.get_hostile_targets_cached(world)
 	var out: Array = []
-	if world != null and world.has_method("get_enemies"):
-		for e: Variant in world.get_enemies():
+	if GWApi.world_has_method(world, "get_enemies"):
+		for e: Variant in GWApi.get_enemies(world):
 			if not is_instance_valid(e) or (("alive" in e) and not bool(e.alive)):
 				continue
 			if ("neutral" in e) and bool(e.neutral) and not (("provoked" in e) and bool(e.provoked)):
 				continue
 			out.append(e)
-	if world != null and world.has_method("get_human_combatants"):
-		for h: Variant in world.get_human_combatants():
+	if GWApi.world_has_method(world, "get_human_combatants"):
+		for h: Variant in GWApi.get_human_combatants(world):
 			if is_instance_valid(h) and (not ("alive" in h) or bool(h.alive)):
 				out.append(h)
 	return out
@@ -4761,10 +4762,10 @@ func _find_enemy_near_king(any_threat: bool = false) -> Node2D:
 func _find_nearest_enemy() -> Node2D:
 	# В реальном мире кэшируем ближайшего врага в пределах 0.1 с игрового времени.
 	# В заглушках без _world_time (юнит-тесты) всегда считаем заново — поведение как раньше.
-	var use_cache: bool = world != null and ("_world_time" in world)
+	var use_cache: bool = world != null and (GWApi.has_prop(world, "_world_time"))
 	var bucket: int = -1
 	if use_cache:
-		bucket = int(floor(float(world._world_time) * 10.0))
+		bucket = int(floor(float(GWApi._world_time(world)) * 10.0))
 		if _nearest_enemy_cache_valid and bucket == _nearest_enemy_cache_bucket:
 			if _nearest_enemy_cached != null and is_instance_valid(_nearest_enemy_cached) \
 					and (not ("alive" in _nearest_enemy_cached) or bool(_nearest_enemy_cached.alive)):
@@ -4951,8 +4952,8 @@ func _pick_flee_point() -> Vector2:
 	var threats: Array = _nearby_threats(550.0)
 	var origin: Vector2 = global_position
 	var ally_positions: Array[Vector2] = []
-	if world != null and world.has_method("get_goblins"):
-		for ag: Variant in world.get_goblins():
+	if GWApi.world_has_method(world, "get_goblins"):
+		for ag: Variant in GWApi.get_goblins(world):
 			if ag == self or not is_instance_valid(ag) or not (ag is Node2D):
 				continue
 			if "alive" in ag and not ag.alive:
@@ -5129,8 +5130,8 @@ func _personal_leash() -> float:
 
 func _home_pos() -> Vector2:
 	# Дом — активная стоянка (если есть), иначе король.
-	if world != null and world.has_method("get_camp"):
-		var c: Variant = world.get_camp()
+	if GWApi.world_has_method(world, "get_camp"):
+		var c: Variant = GWApi.get_camp(world)
 		if c != null and is_instance_valid(c) and ("active" in c) and bool(c.active):
 			return (c as Node2D).global_position
 	if king != null and is_instance_valid(king):
@@ -5239,8 +5240,8 @@ func _begin_roam() -> bool:
 		var pos: Vector2 = map.grid_to_world(cell) + Vector2(map.tile_size/2.0, map.tile_size/2.0)
 		# avoid dangerous anchors
 		var danger: bool = false
-		if world != null and world.has_method("get_enemies"):
-			for en: Variant in world.get_enemies():
+		if GWApi.world_has_method(world, "get_enemies"):
+			for en: Variant in GWApi.get_enemies(world):
 				if not is_instance_valid(en): continue
 				if pos.distance_to(en.global_position) < 160.0:
 					danger = true
@@ -5254,10 +5255,10 @@ func _begin_roam() -> bool:
 		return false
 	_roam_anchor = best
 	_roam_timer = randf_range(8.0, 12.0)
-	if world != null and world.has_method("inc_stat"):
-		world.inc_stat("roam_events")
+	if GWApi.world_has_method(world, "inc_stat"):
+		GWApi.inc_stat(world, "roam_events")
 		if best.distance_to(home) > leash:
-			world.inc_stat("roam_beyond_leash")
+			GWApi.inc_stat(world, "roam_beyond_leash")
 	if _logs_enabled():
 		_log("ROAM start anchor=%s R=%.0f leash=%.0f ambition=%.2f bravado=%.2f" % [str(_roam_anchor), R, leash, _ambition(), _bravado()])
 	return true
@@ -5283,8 +5284,8 @@ func _best_attack_plan(defend_king: bool) -> Dictionary:
 	return GoblinCombatPlannerScript.best_attack_plan(self, defend_king)
 
 func _is_debug_draw() -> bool:
-	if world != null and "debug_draw" in world:
-		return bool(world.debug_draw)
+	if world != null and GWApi.has_prop(world, "debug_draw"):
+		return bool(GWApi.debug_draw(world))
 	return false
 
 func _draw() -> void:

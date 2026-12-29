@@ -377,6 +377,7 @@ func _init() -> void:
 	_test_stage7b_optimizations()
 	_test_stage10_11_extraction()
 	_test_stage8_map_320x240()
+	_test_stage9_world_facade()
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
@@ -6817,3 +6818,26 @@ func _test_stage8_map_320x240() -> void:
 		_assert(m.is_walkable(cell), "stage8: boss spot walkable")
 	m.free()
 	print("[TEST] stage8 done")
+
+func _test_stage9_world_facade() -> void:
+	# Этап 9: фасад goblin→world — адаптация duck-typing и passthrough без
+	# изменения поведения (все обращения goblin.gd идут через GWApi).
+	var GWApi = preload("res://scripts/goblin_world_api.gd")
+	# Адаптация: null-мир даёт false — прежний short-circuit `world != null and ...`.
+	_assert(not GWApi.world_has_method(null, "inc_stat"), "stage9: world_has_method(null) is false")
+	_assert(not GWApi.has_prop(null, "king"), "stage9: has_prop(null) is false")
+	var stub = StubWorld.new()
+	_assert(GWApi.world_has_method(stub, "inc_stat"), "stage9: stub capability detected")
+	_assert(not GWApi.world_has_method(stub, "no_such_method"), "stage9: missing capability detected")
+	_assert(GWApi.has_prop(stub, "stats"), "stage9: stub property detected")
+	_assert(not GWApi.has_prop(stub, "no_such_prop"), "stage9: missing property detected")
+	# Делегирование: вызовы фасада доходят до мира (счётчики/журнал стаба).
+	GWApi.inc_stat(stub, "stage9_probe", 2)
+	_assert(int(stub.stats.get("stage9_probe", 0)) == 2, "stage9: inc_stat delegates to world")
+	GWApi.record_world_event(stub, "stage9_probe_event", {"x": 1})
+	_assert(stub.world_events.size() > 0 and str(stub.world_events.back().get("event", "")) == "stage9_probe_event",
+		"stage9: record_world_event delegates")
+	_assert(GWApi.world_pressure_level(stub) == 0, "stage9: property passthrough")
+	_assert(GWApi.get_goblins(stub) is Array, "stage9: query passthrough")
+	stub.free()
+	print("[TEST] stage9_world_facade done")

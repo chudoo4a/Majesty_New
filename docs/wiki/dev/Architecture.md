@@ -144,6 +144,7 @@ flowchart TD
 | `GoblinCombatPlanner.evaluate_attack_candidate` / `evaluate_lair_candidate` | Скоринг кандидатов «атака»/«штурм логова» из `_decide_impl` (формулы, `attack_*_rejected`, NO_ATTACK-диагностика); общее состояние — словарь `state` по ссылке, `plan`/`best_lair_plan` возвращаются наружу | Внедрено (шаг 10) |
 | `GoblinActions` (`scripts/goblin_actions.gd`) | Исполнение выбранного действия: прежний `match best_action` из `_decide_impl`, `execute(g, ctx)` без `class_name` и preload гоблина (enum через `g.State.*`) | Внедрено (шаг 11) |
 | Карта 320×240 (этап 8) | Дефолты `main`/`map_generator`; ветки генерации `area>30000` (16 регионов, логова 16–18); деревни 7 с `lat×(sc/2.5)`; боссы-POI в `world_generator.bosses` → спавн `main._spawn_sites` (роль `guard`); хуки плотности `sc≥4` (ресурсы/камни/roam/стоянка/экспедиция); `chunk_cache_limit` 256; `WorldSave.valid` ослаблен обратно-совместимо | Внедрено (этап 8) |
+| `GoblinWorldApi` (`scripts/goblin_world_api.gd`) | Фасад goblin→world: контракт из 30 методов и 9 свойств мира + адаптация `world_has_method`/`has_prop`; `goblin.gd` не обращается к `world.*` напрямую (178 строк мигрированы) | Внедрено (этап 9) |
 
 Правило для каждого шага: сначала тест на ошибочный сценарий/инвариант, затем перенос кода, затем сверка `tests/run_tests.gd` (751+), `mixed` 60 с, `village_raid` 120 с и `punitive_expedition` 300 с на фиксированных сидах.
 
