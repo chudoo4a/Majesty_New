@@ -1056,9 +1056,16 @@ func _test_map_and_blind_tools() -> void:
 		"dashboard: motivation tree lists 12 drives (8 base + 4 v3)")
 	_assert((mt_dict.get("influences", []) as Array).size() >= 8,
 		"dashboard: motivation tree describes new mechanics influences")
+	var mt_graph: Variant = mt_dict.get("graph", {})
+	var mt_graph_dict: Dictionary = mt_graph if mt_graph is Dictionary else {}
+	_assert((mt_graph_dict.get("nodes", []) as Array).size() >= 7
+		and (mt_graph_dict.get("edges", []) as Array).size() >= 12,
+		"dashboard: motivation graph has branch nodes and transitions")
 	var mt_js: String = FileAccess.get_file_as_string("res://tools/sim_dashboard/static/motivation_tree.js")
 	_assert(mt_js.find("MotivationTree") >= 0 and mt_js.find("motivation_tree.json") >= 0,
 		"dashboard: motivation tree renderer loads JSON")
+	_assert(mt_js.find("renderGraph") >= 0 and mt_js.find("mgraph-svg") >= 0 and mt_js.find("bindGraph") >= 0,
+		"dashboard: motivation graph renderer and focus transitions exist")
 	var idx_html: String = FileAccess.get_file_as_string("res://tools/sim_dashboard/static/index.html")
 	var an_html: String = FileAccess.get_file_as_string("res://tools/sim_dashboard/static/analytics.html")
 	_assert(idx_html.find("data-motivation-tree") >= 0 and idx_html.find("motivation_tree.js") >= 0,

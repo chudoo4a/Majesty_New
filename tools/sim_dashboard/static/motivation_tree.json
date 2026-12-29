@@ -36,6 +36,55 @@
       "desc": "Часть новых механик пока работает автоматически/по таймеру 0.25 с: поход в лавку/кузню, применение зелий, лечение у палатки, изучение таланта за личное золото, подбор караванов/схронов в радиусе 42 px. Дерево v3 показывает, какими мотивами они управляются и какими листьями станут в P1."
     }
   ],
+  "graph": {
+    "title": "Граф переходов между ветвями мотиваций",
+    "desc": "Узлы — ветви мотиваций и корень GoblinIntent, стрелки — перехваты, возвраты и влияния механик. Наведите или нажмите на ветвь/линию/строку таблицы, чтобы увидеть условие перехода.",
+    "width": 1200,
+    "height": 760,
+    "edge_kinds": {
+      "priority": {"label": "Приоритет ветви", "color": "#6f8fb0", "dash": "5 5"},
+      "override": {"label": "Перехват / предохранитель", "color": "#d96a6a", "dash": ""},
+      "boost": {"label": "Влияние механик / усиление", "color": "#7cc36a", "dash": ""},
+      "recovery": {"label": "Возврат к нуждам", "color": "#4aa3df", "dash": "7 4"}
+    },
+    "nodes": [
+      {"id": "root", "label": "GoblinIntent", "sub": "намерение", "kind": "root", "x": 600, "y": 380, "w": 190, "h": 58},
+      {"id": "safety", "label": "Безопасность", "sub": "safety · fear", "type": "safety", "prio": 1, "x": 230, "y": 150, "w": 210, "h": 64},
+      {"id": "loyalty", "label": "Лояльность королю", "sub": "loyalty · duty", "type": "loyalty", "prio": 2, "x": 600, "y": 90, "w": 210, "h": 64},
+      {"id": "social", "label": "Стая и роли", "sub": "pack · social", "type": "social", "prio": 3, "x": 970, "y": 150, "w": 210, "h": 64},
+      {"id": "sustenance", "label": "Питание и лагерь", "sub": "hunger · fatigue · comfort", "type": "sustenance", "prio": 4, "x": 970, "y": 610, "w": 210, "h": 64},
+      {"id": "provision", "label": "Провизия и закупки", "sub": "greed · thrift · ambition", "type": "provision", "prio": 5, "x": 600, "y": 670, "w": 210, "h": 64},
+      {"id": "dominance", "label": "Доминирование", "sub": "bravado · greed · ambition", "type": "dominance", "prio": 6, "x": 230, "y": 610, "w": 210, "h": 64}
+    ],
+    "edges": [
+      {"id": "p1", "from": "root", "to": "safety", "kind": "priority", "short": "", "desc": "Приоритет 1: SAFETY"},
+      {"id": "p2", "from": "root", "to": "loyalty", "kind": "priority", "short": "", "desc": "Приоритет 2: LOYALTY"},
+      {"id": "p3", "from": "root", "to": "social", "kind": "priority", "short": "", "desc": "Приоритет 3: SOCIAL"},
+      {"id": "p4", "from": "root", "to": "sustenance", "kind": "priority", "short": "", "desc": "Приоритет 4: SUSTENANCE"},
+      {"id": "p5", "from": "root", "to": "provision", "kind": "priority", "short": "", "desc": "Приоритет 5: PROVISION"},
+      {"id": "p6", "from": "root", "to": "dominance", "kind": "priority", "short": "", "desc": "Приоритет 6: DOMINANCE"},
+      {"id": "e_dom_safety", "from": "dominance", "to": "safety", "kind": "override", "short": "HP<25% / ratio<req", "desc": "Выход из боя/штурма: HP < 25% → flee; ratio ниже required → отказ от атаки; цель сбрасывается"},
+      {"id": "e_prov_safety_block", "from": "provision", "to": "safety", "kind": "override", "short": "враг<150 / бой", "desc": "Золото, разведка, флаг и поход в лавку блокируются при враге < 150 px, HP < 40%, атаке/побеге/лечении; флаг при опасности/враге < 170"},
+      {"id": "e_prov_safety_buff", "from": "provision", "to": "safety", "kind": "boost", "short": "броня/зелья/палатка", "desc": "Экипировка (броня, щит), зелья stoneskin/swift и палатка повышают выживаемость и снижают частоту побегов"},
+      {"id": "e_sust_safety", "from": "sustenance", "to": "safety", "kind": "override", "short": "угроза рядом", "desc": "Еда/отдых/лечение уступают побегу и обороне; палатка не лечит CARRYING/ATTACKING/FLEEING"},
+      {"id": "e_social_safety", "from": "social", "to": "safety", "kind": "override", "short": "враг<80 / король", "desc": "Лучник при враге < 80 px ищет союзника; оборона короля важнее стаи, барабана и роли"},
+      {"id": "e_loyal_safety", "from": "loyalty", "to": "safety", "kind": "override", "short": "HP<22% носильщик", "desc": "Носильщик бросает носилки при HP < 22% (или < 30%, если король не может ехать); HP < 50% + враг < 120 без поддержки → flee"},
+      {"id": "e_dom_loyal", "from": "dominance", "to": "loyalty", "kind": "override", "short": "король под атакой", "desc": "Король под атакой → defend_king (приоритет выше боя и грабежа); слабый и один → flee"},
+      {"id": "e_prov_loyal", "from": "provision", "to": "loyalty", "kind": "override", "short": "нужны носильщики", "desc": "king_needs_carrier && мотивация > 5 → carry; подавляет золото/разведку/флаг/покупки (в v3 — duty)"},
+      {"id": "e_sust_loyal", "from": "sustenance", "to": "loyalty", "kind": "override", "short": "мотивация>5 + слот", "desc": "Свободный слот носилок и мотивация > 5 перебивают еду и отдых"},
+      {"id": "e_dom_social", "from": "dominance", "to": "social", "kind": "override", "short": "лучники / барабан / стая", "desc": "Лучник: враг < 80 и союзник ≤ 320 → seek_ally; барабанщик > 80 px → follow_warrior; pack > 0.3 и лидер > 60 → follow_pack; воин + барабан > 0.1 → rally"},
+      {"id": "e_prov_dom", "from": "provision", "to": "dominance", "kind": "boost", "short": "экипировка/зелья ↑ratio", "desc": "Броня/щит/оружие и зелья rage/swift повышают силу и ratio → чаще принимается attack/attack_lair; метка награды снижает required до 0.75"},
+      {"id": "e_dom_prov", "from": "dominance", "to": "provision", "kind": "boost", "short": "убийства/логова → золото", "desc": "Убийства, штурм логов, караваны и схроны дают золото (30% лично, 70% в казну) и опыт; greed растёт с личным золотом"},
+      {"id": "e_prov_sust", "from": "provision", "to": "sustenance", "kind": "boost", "short": "лавка → vigor / палатка", "desc": "Личное золото → зелья (vigor +30–60 мотивации) и отдых в лагере; палатка лечит 14% HP/с; еда/мясо восстанавливают мотивацию"},
+      {"id": "e_sust_prov", "from": "sustenance", "to": "provision", "kind": "recovery", "short": "сыт/отдохнул → к золоту", "desc": "После еды/отдыха/лечения голод и усталость падают — снова выгодны gold/explore/shop"},
+      {"id": "e_safety_prov", "from": "safety", "to": "provision", "kind": "recovery", "short": "опасность ушла", "desc": "Без врага и при HP > 40% снимается блок золота/разведки/флага; можно вернуться к покупкам и сбору"},
+      {"id": "e_safety_dom", "from": "safety", "to": "dominance", "kind": "recovery", "short": "ratio≥req → attack", "desc": "При появлении цели и ratio ≥ required безопасность разрешает attack/defend_self; после боя возврат к нуждам"},
+      {"id": "e_loyal_prov", "from": "loyalty", "to": "provision", "kind": "recovery", "short": "король доставлен → нужды", "desc": "После escort/доставки короля переноска перестаёт быть актуальной — возврат к provision/dominance"},
+      {"id": "e_social_prov", "from": "social", "to": "provision", "kind": "recovery", "short": "стая/барабан позади", "desc": "Когда барабанщик догнал воина, лучник у союзника, стая у лидера — возврат к общим потребностям"},
+      {"id": "e_dom_sust", "from": "dominance", "to": "sustenance", "kind": "recovery", "short": "после боя усталость", "desc": "Усталость/низкая мотивация после боя → eat_food/палатка; HP < 50% и враг < 120 → flee"},
+      {"id": "e_prov_social", "from": "provision", "to": "social", "kind": "override", "short": "король движется → escort", "desc": "Короля несут, король движется → escort (SOCIAL-фаза); после остановки — возврат к нуждам"}
+    ]
+  },
   "status_legend": {
     "active": "работает сейчас",
     "v3": "дерево v3 (проект следующего этапа)"
