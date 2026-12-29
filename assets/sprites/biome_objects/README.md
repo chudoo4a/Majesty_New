@@ -2,8 +2,12 @@
 
 Файлы добавлены (9/9 PNG, 64×64 RGBA); каталог и пути — в `data/biome_objects/objects.json`,
 загрузчик — `scripts/biome_objects.gd` (`load_catalog`, `texture_for_def`, `texture_for_id`,
-`missing_assets`), генератор — `tools/art/generate_biome_objects.py`. В мир объекты пока
-не расставляются: генерация/эффекты — отдельный этап (`docs/wiki/dev/BiomeObjects.md`).
+`missing_assets`), генератор — `tools/art/generate_biome_objects.py`, канонические промпты
+для перерисовки — `docs/prompts/world/biome_objects.md`. Текущие PNG — процедурные
+заглушки (AI-генерация `opencode/seedream-5.5` была недоступна из-за пустого баланса
+OpenCode API). Объекты расставляются в картах (`map_generator.place_biome_objects()`) и
+запекаются в чанк-текстуры; игровые множители пока не подключены
+(`docs/wiki/dev/BiomeObjects.md`).
 
 ## Требования к файлам
 

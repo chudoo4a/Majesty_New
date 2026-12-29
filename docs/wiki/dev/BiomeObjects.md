@@ -1,10 +1,12 @@
-# Биомные объекты (отдельный этап, план)
+# Биомные объекты
 
-Статус: **ассеты готовы (9/9 PNG), в мир пока не включён**. Подготовлены описание, каталог
-`data/biome_objects/objects.json`, загрузчик `scripts/biome_objects.gd` (preload, без
-`class_name`), папка `assets/sprites/biome_objects/` с 9 PNG 64×64 RGBA (генератор
-`tools/art/generate_biome_objects.py`). Генерация/эффекты в мире — следующий этап;
-текущая сборка мир объектами не расставляет.
+Статус: **этап 1 включён — 9/9 PNG готовы, объекты расставляются в картах, запекаются в
+чанк-текстуры и доступны через API**. Каталог `data/biome_objects/objects.json`, загрузчик
+`scripts/biome_objects.gd` (preload, без `class_name`), папка
+`assets/sprites/biome_objects/` с 9 PNG 64×64 RGBA (генератор
+`tools/art/generate_biome_objects.py`, промпты — `docs/prompts/world/biome_objects.md`).
+Множители укрытия/шума/скорости в ИИ и движение пока **не подключены** (этап 2, требуется
+согласование трио и прогон серий).
 
 ## Зачем
 
@@ -53,21 +55,42 @@
   снижение радиуса, без новых случайных бросков; ранняя игра (P<6) не требует укрытий
   (объекты в основном нейтральны/поздние биомы).
 
-## Генерация и производительность (план реализации)
+## Генерация и производительность (этап 1 — реализовано)
 
-1. **Слой данных `map_generator.gd`:** компактная сетка `object_grid: PackedByteArray`
-   (0 — пусто, 1..N — id объектов; ≤76 800 байт), детерминированно из `map_seed` отдельным
-   `RandomNumberGenerator` (не трогать глобальный RNG). Плотность 1 объект на 4–9 клеток
-   подходящего биома, масштабируется от `sc`; на фикстурах ≤160×120 — минимум/0.
-2. **Генерация:** после рельефа/биомов/резерваций; `solid` объекты — только `reserve_site`.
-   Никаких отдельных `Node2D` на каждый куст: запекание в чанк-текстуры на генерации
-   (0 per-frame стоимости), миникарта может брать объекты из сетки опционально.
-3. **API:** `map.get_object_at_cell(cell)`, `is_cover`, `move_cost`, `get_cover_mult_world(pos)`.
-   Кэшировать множитель в `_think`/решении гоблина (0.5–1 с), не в `_process`.
-4. **Интеграция:** сначала визуал+укрытие/шум без весов A*; затем (отдельно) веса
-   замедленных клеток в AStar — чтобы не сдвинуть baseline разом.
-5. **Тесты/гейты:** `gk-gate tests`, `gk-gate sim`, `gk-gate maps` (детерминизм/связность),
-   регрессия 12×1200 с осознанным `--update-baseline`; ранняя игра P<6 — контрольный срез.
+1. **Слой данных `map_generator.gd`:** `object_grid: PackedByteArray` (0 — пусто, 1..9 — индекс
+   в `order` каталога; ≤76 800 байт), отдельный `RandomNumberGenerator` от `map_seed`
+   (формула `seed * 2654435761 + 7717`), глобальный RNG не трогается. `generate_data()`
+   только обнуляет сетку; расстановка — `place_biome_objects()`, вызывается в конце
+   `world_generator.generate()` после резерваций деревень/логов/боссов/mini-POI (в
+   `generate_region` для расчёта состояния — `generate(false)` без визуала).
+   Плотность: `chance = clampf(0.16 * area/76800, 0, 0.25)`; малые карты и фикстуры
+   `≤160×120` (в т.ч. `_is_small_map()`) получают 0 объектов.
+2. **Ограничения клетки:** только проходимая клетка родного биома; пропуск
+   `is_site_reserved(cell, 2)`, `route_dist <= 4`, клеток дорог (`road_dist == 0`) и рек/бродов;
+   `solid` (бурелом, валун) — без второго solid в радиусе 2, только при ≥3 проходимых
+   ортогональных соседях. `grid`/AStar/маршрут не меняются.
+3. **Визуал:** `_build_chunk_texture()` после альфа-смешивания тайлов вызывает
+   `_overlay_biome_objects()` — спрайты 64×64 с якорем bottom-center запекаются в чанк-
+   текстуру, включая объекты соседних клеток, пересекающие границу чанка (без швов).
+   Отдельных `Node2D` на объект нет, per-frame стоимости ноль; текстуры грузятся лениво
+   в `_object_images`.
+4. **API:** `get_object_at_cell(cell)` / `get_object_at_world(pos)` (id или `""`),
+   `get_object_def_at_cell(cell)`, `get_object_mult_at_cell/world(pos, key)`,
+   `is_cover_at_cell/world(pos)`, `get_object_move_mult_at_world(pos)`,
+   `get_cover_mult_world(pos)`. Множители — только чтение для будущего этапа 2.
+5. **Отчёт:** аддитивно в `generation_report`: `biome_object_count`, `biome_objects_by_id`,
+   `biome_object_solid`, `biome_object_density`; `map_generated` пишется в main после
+   `plan.generate()` (финальные числа), в лог добавлено `obj=<count>`.
+6. **Тесты/гейты:** `tests/run_tests.gd::_test_biome_objects_in_maps`,
+   `gk-gate tests` (2281/0), `maps`, `ui`, `living`, `series`, `sim`; регрессия 12×1200 —
+   ожидается нулевая дельта (этап 1 не меняет ИИ/баланс).
+
+## Следующий этап (эффекты, не включено)
+
+- `detect_mult`/`vision_mult`/`sound_mult`/`move_mult`/`ranged_damage_taken_mult` в
+  `enemy.gd::_sense_target`, `human_squad.gd::_in_detect_range`, `goblin.gd` (обзор),
+  `record_noise`/движение; одноразовый `interact_reward` стога (`biome_object_used`) и
+  `solid`-непроходимость в AStar — отдельно, после согласования трио/четвёрки и серий.
 
 ## Ассеты и загрузка
 
@@ -81,10 +104,12 @@
 - Папка: `assets/sprites/biome_objects/` (+ README с требованиями и списком 9 файлов).
 - **Ассеты добавлены (29.12.2026):** все 9 PNG 64×64 RGBA сгенерированы детерминированным
   процедурным генератором `tools/art/generate_biome_objects.py` (top-down, землистая
-  палитра, тёмно-коричневый контур, bottom-center, прозрачный фон); `missing_assets()` пуст,
+  палитра, тёмно-коричневый контур, bottom-center, прозрачный фон; AI-модель
+  `opencode/seedream-5.5` была недоступна — пустой баланс OpenCode API; канонические
+  промпты для перерисовки — `docs/prompts/world/biome_objects.md`); `missing_assets()` пуст,
   `texture_for_id()` возвращает Texture2D для каждого объекта, fallback для отсутствующих
-  файлов сохранён и покрыт тестом. Проверка `run_tests` — **2263/0** (9/9 текстур загружаются,
-  `missing_assets()` пуст).
+  файлов сохранён и покрыт тестом. `run_tests` — **2281/0** (9/9 текстур загружаются,
+  `missing_assets()` пуст, объекты в картах и чанк-текстурах проверены).
 
 ## Открытые вопросы для трио/дизайнера
 

@@ -5,6 +5,7 @@ extends Node2D
 
 class_name MapGenerator
 const RunMetrics = preload("res://scripts/run_metrics.gd")
+const BiomeObjects = preload("res://scripts/biome_objects.gd")
 
 signal map_generated
 
@@ -52,6 +53,14 @@ var moisture_grid: Array = [] # 2D float 0..1
 var river_cells: Array[Vector2i] = []
 var ford_cells: Array[Vector2i] = []
 var river_dist: Array = []
+# --- Биомные объекты (этап 1: сетка/визуал/API, без влияния на ИИ и AStar) ---
+var object_grid: PackedByteArray = PackedByteArray() # 0 = пусто, 1..N = индекс в _object_ids
+var _object_ids: PackedStringArray = PackedStringArray()
+var _object_defs: Array[Dictionary] = []
+var _biome_object_indices: Dictionary = {} # biome -> Array[int] (1-based)
+var _object_images: Dictionary = {} # int index -> Image (ленивая загрузка для чанков)
+var _object_catalog_loaded: bool = false
+var _object_images_ready: bool = false
 # --- Чанковая отрисовка карты ---
 # Карта режется на чанки CHUNK_CELLS×CHUNK_CELLS клеток (16×16 = 512×512 px при tile_size=32).
 # Текстуры чанков собираются лениво при попадании в камеру и хранятся в LRU-кэше,
@@ -245,12 +254,16 @@ func generate_data() -> void:
 	_ridge_anchors.clear()
 	_walk_comp = []
 	generation_report = {"seed": map_seed, "repairs": 0, "mode": "small" if _is_small_map() else "biome_regions"}
+	object_grid.resize(maxi(0, map_width) * maxi(0, map_height))
+	if object_grid.size() > 0:
+		object_grid.fill(0)
 	_init_grid()
 	_apply_borders()
 	if _is_small_map():
 		_generate_small_map()
 	else:
 		_generate_main_map()
+	_update_object_report()
 	_build_astar()
 	var path := astar.get_id_path(start_cell, finish_cell)
 	if path.is_empty():
@@ -1376,6 +1389,147 @@ func _reserve_initial_sites() -> void:
 	reserve_site("start", start_cell, 6)
 	reserve_site("finish", finish_cell, 5)
 
+## Расставляет биомные объекты детерминированно от map_seed отдельным RNG.
+## Вызывается после генерации рельефа/биомов и повторно из world_generator.generate()
+## после резерваций деревень/логов/боссов, чтобы объекты не попадали на площадки POI.
+## Сетка не меняет grid/AStar/маршрут — это визуальный слой этапа 1.
+func place_biome_objects() -> void:
+	var total_cells: int = maxi(0, map_width) * maxi(0, map_height)
+	if object_grid.size() != total_cells:
+		object_grid.resize(total_cells)
+	if total_cells > 0:
+		object_grid.fill(0)
+	_ensure_object_catalog()
+	# Фикстуры и малые карты (≤160×120) не получают объектов — их поведение не меняется.
+	if _is_small_map() or map_width * map_height <= 160 * 120 or _object_defs.is_empty():
+		_update_object_report()
+		_invalidate_object_chunk_textures()
+		return
+	var sc: float = float(map_width * map_height) / 76800.0
+	var chance: float = clampf(0.16 * sc, 0.0, 0.25)
+	if chance <= 0.0:
+		_update_object_report()
+		_invalidate_object_chunk_textures()
+		return
+	var solid_mask: PackedByteArray = PackedByteArray()
+	solid_mask.resize(total_cells)
+	solid_mask.fill(0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (int(map_seed) * 2654435761 + 7717) & 0x7FFFFFFF
+	for y in range(map_height):
+		var row_wall: Array = grid[y]
+		var row_biome: Array = biome_grid[y] if y < biome_grid.size() else []
+		var row_route_dist: Array = route_dist[y] if y < route_dist.size() else []
+		var row_road_dist: Array = road_dist[y] if y < road_dist.size() else []
+		var row_river_dist: Array = river_dist[y] if y < river_dist.size() else []
+		var base: int = y * map_width
+		for x in range(map_width):
+			if int(row_wall[x]) == 1:
+				continue
+			var biome: String = str(row_biome[x]) if x < row_biome.size() else "meadow"
+			var ids_v: Variant = _biome_object_indices.get(biome, null)
+			if ids_v == null:
+				continue
+			if rng.randf() > chance:
+				continue
+			var cell := Vector2i(x, y)
+			if is_site_reserved(cell, 2):
+				continue
+			if x < row_route_dist.size() and int(row_route_dist[x]) <= 4:
+				continue
+			if x < row_road_dist.size() and int(row_road_dist[x]) <= 0:
+				continue
+			if x < row_river_dist.size() and int(row_river_dist[x]) <= 0:
+				continue
+			if ford_cells.has(cell):
+				continue
+			var ids: Array = ids_v
+			var pick_i: int = int(ids[rng.randi_range(0, ids.size() - 1)])
+			var def: Dictionary = _object_defs[pick_i - 1]
+			if bool(def.get("solid", false)):
+				if solid_mask[base + x] != 0:
+					continue
+				if x < row_road_dist.size() and int(row_road_dist[x]) <= 1:
+					continue
+				var open_n: int = 0
+				for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var nx: int = x + d.x
+					var ny: int = y + d.y
+					if nx >= 0 and ny >= 0 and nx < map_width and ny < map_height and int(grid[ny][nx]) == 0:
+						open_n += 1
+				if open_n < 3:
+					continue
+				for my in range(maxi(0, y - 2), mini(map_height, y + 3)):
+					for mx in range(maxi(0, x - 2), mini(map_width, x + 3)):
+						solid_mask[my * map_width + mx] = 1
+			object_grid[base + x] = pick_i
+	_update_object_report()
+	_invalidate_object_chunk_textures()
+
+func _ensure_object_catalog() -> void:
+	if _object_catalog_loaded:
+		return
+	_object_catalog_loaded = true
+	_object_ids = PackedStringArray()
+	_object_defs.clear()
+	_biome_object_indices.clear()
+	var cat: Dictionary = BiomeObjects.load_catalog()
+	if not bool(cat.get("ok", false)):
+		return
+	var objs: Dictionary = cat.get("objects", {})
+	var idx: int = 0
+	for id_v: Variant in (cat.get("order", []) as Array):
+		var id: String = str(id_v)
+		var def: Dictionary = objs.get(id, {})
+		if def.is_empty():
+			continue
+		idx += 1
+		_object_ids.append(id)
+		_object_defs.append(def)
+		var biome: String = str(def.get("biome", ""))
+		if not _biome_object_indices.has(biome):
+			_biome_object_indices[biome] = []
+		(_biome_object_indices[biome] as Array).append(idx)
+
+func _update_object_report() -> void:
+	var total: int = 0
+	var solid_count: int = 0
+	var by_id: Dictionary = {}
+	for i in range(object_grid.size()):
+		var oi: int = int(object_grid[i])
+		if oi <= 0 or oi > _object_ids.size():
+			continue
+		total += 1
+		var id: String = _object_ids[oi - 1]
+		by_id[id] = int(by_id.get(id, 0)) + 1
+		if oi <= _object_defs.size() and bool(_object_defs[oi - 1].get("solid", false)):
+			solid_count += 1
+	var cells: int = maxi(1, map_width * map_height)
+	generation_report["biome_object_count"] = total
+	generation_report["biome_objects_by_id"] = by_id
+	generation_report["biome_object_solid"] = solid_count
+	generation_report["biome_object_density"] = snappedf(float(total) / float(cells), 0.0001)
+
+func _invalidate_object_chunk_textures() -> void:
+	_chunks.clear()
+	_chunk_order.clear()
+	_chunk_build_count = 0
+	_chunk_evict_count = 0
+	_last_visible_chunks = Rect2i(-99999, -99999, 0, 0)
+
+func _ensure_object_images() -> void:
+	if _object_images_ready:
+		return
+	_object_images_ready = true
+	_object_images.clear()
+	for i in range(_object_defs.size()):
+		var tex: Texture2D = BiomeObjects.texture_for_def(_object_defs[i])
+		if tex == null:
+			continue
+		var img: Image = _tex_as_image(tex)
+		if img != null:
+			_object_images[i + 1] = img
+
 func _finalize_generation_report(route_connected: bool) -> void:
 	var footprints: int = 0
 	var biome_counts: Dictionary = {}
@@ -1729,6 +1883,55 @@ func get_biome_at_cell(cell: Vector2i) -> String:
 func get_biome_at_world(pos: Vector2) -> String:
 	return get_biome_at_cell(world_to_grid(pos))
 
+func get_object_at_cell(cell: Vector2i) -> String:
+	if cell.x < 0 or cell.y < 0 or cell.x >= map_width or cell.y >= map_height:
+		return ""
+	var idx: int = cell.y * map_width + cell.x
+	if idx < 0 or idx >= object_grid.size():
+		return ""
+	var oi: int = int(object_grid[idx])
+	if oi <= 0 or oi > _object_ids.size():
+		return ""
+	return _object_ids[oi - 1]
+
+func get_object_at_world(pos: Vector2) -> String:
+	return get_object_at_cell(world_to_grid(pos))
+
+func get_object_def_at_cell(cell: Vector2i) -> Dictionary:
+	if cell.x < 0 or cell.y < 0 or cell.x >= map_width or cell.y >= map_height:
+		return {}
+	var idx: int = cell.y * map_width + cell.x
+	if idx < 0 or idx >= object_grid.size():
+		return {}
+	var oi: int = int(object_grid[idx])
+	if oi <= 0 or oi > _object_defs.size():
+		return {}
+	return _object_defs[oi - 1]
+
+func get_object_mult_at_cell(cell: Vector2i, key: String, default_value: float = 1.0) -> float:
+	var def: Dictionary = get_object_def_at_cell(cell)
+	if def.is_empty():
+		return default_value
+	var v: Variant = def.get(key, null)
+	if typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT:
+		return float(v)
+	return default_value
+
+func get_object_mult_at_world(pos: Vector2, key: String, default_value: float = 1.0) -> float:
+	return get_object_mult_at_cell(world_to_grid(pos), key, default_value)
+
+func is_cover_at_cell(cell: Vector2i) -> bool:
+	return bool(get_object_def_at_cell(cell).get("cover", false))
+
+func is_cover_at_world(pos: Vector2) -> bool:
+	return is_cover_at_cell(world_to_grid(pos))
+
+func get_object_move_mult_at_world(pos: Vector2) -> float:
+	return get_object_mult_at_world(pos, "move_mult", 1.0)
+
+func get_cover_mult_world(pos: Vector2) -> float:
+	return get_object_mult_at_world(pos, "detect_mult", 1.0)
+
 func get_biome_name_ru(biome: String) -> String:
 	return str(BIOME_NAMES_RU.get(biome, biome))
 
@@ -1898,7 +2101,46 @@ func _build_chunk_texture(cc: Vector2i) -> ImageTexture:
 					_blend_surface(img, ni, edge, world, dst, ts, fade)
 					_blend_surface(img, ni + left, 4 + side * 2, world, dst, ts, fade)
 					_blend_surface(img, ni + right, 5 + side * 2, world, dst, ts, fade)
+	# 3) Биомные объекты: запекаем спрайты 64×64 (якорь bottom-center клетки),
+	# включая объекты соседних клеток, чьи спрайты заходят на границу чанка.
+	_overlay_biome_objects(img, x0, y0, x1, y1, ts)
 	return ImageTexture.create_from_image(img)
+
+func _overlay_biome_objects(img: Image, x0: int, y0: int, x1: int, y1: int, ts: int) -> void:
+	if object_grid.size() != map_width * map_height or _object_defs.is_empty():
+		return
+	_ensure_object_images()
+	if _object_images.is_empty():
+		return
+	var cw: int = img.get_width()
+	var ch: int = img.get_height()
+	if cw <= 0 or ch <= 0:
+		return
+	var margin_cells: int = maxi(1, int(ceil(64.0 / float(maxi(1, ts)))) + 1)
+	var gx0: int = maxi(0, x0 - margin_cells)
+	var gy0: int = maxi(0, y0 - margin_cells)
+	var gx1: int = mini(map_width, x1 + margin_cells)
+	var gy1: int = mini(map_height, y1 + margin_cells)
+	for y in range(gy0, gy1):
+		var base: int = y * map_width
+		for x in range(gx0, gx1):
+			var oi: int = int(object_grid[base + x])
+			if oi <= 0:
+				continue
+			var src: Image = _object_images.get(oi, null) as Image
+			if src == null:
+				continue
+			var sw: int = src.get_width()
+			var sh: int = src.get_height()
+			var dst_x: int = (x - x0) * ts + ts / 2 - sw / 2
+			var dst_y: int = (y - y0) * ts + ts - sh
+			var sx0: int = maxi(0, -dst_x)
+			var sy0: int = maxi(0, -dst_y)
+			var sx1: int = mini(sw, cw - dst_x)
+			var sy1: int = mini(sh, ch - dst_y)
+			if sx1 <= sx0 or sy1 <= sy0:
+				continue
+			img.blend_rect(src, Rect2i(sx0, sy0, sx1 - sx0, sy1 - sy0), Vector2i(dst_x + sx0, dst_y + sy0))
 
 func _blend_surface(img: Image, index: int, mask: int, world: Vector2i, dst: Vector2i, ts: int, fade: int) -> void:
 	var source: Image = _surf_imgs[index]

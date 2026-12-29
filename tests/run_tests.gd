@@ -357,6 +357,7 @@ func _init() -> void:
 	_test_surface_tile_blending()
 	_test_map_and_blind_tools()
 	_test_map_generation_route_v2()
+	_test_biome_objects_in_maps()
 	_test_distance_field()
 	_test_start_cache()
 	_test_lair_snap_rejection()
@@ -1087,6 +1088,98 @@ func _test_distance_field() -> void:
 	sources.clear()
 	_assert(map._distance_field(sources)[1][2] == 9999, "empty distance field")
 	map.free()
+
+
+func _test_biome_objects_in_maps() -> void:
+	var M = load("res://scripts/map_generator.gd")
+	var BO = load("res://scripts/biome_objects.gd")
+	var bcat: Dictionary = BO.load_catalog()
+	var objs: Dictionary = bcat.get("objects", {})
+	# Фикстура ≤160×120: сетка выделена, объектов 0 (поведение малых карт не меняется).
+	var sm = M.new()
+	sm.map_width = 112
+	sm.map_height = 84
+	sm.map_seed = 101
+	sm.generate()
+	_assert(sm.object_grid.size() == 112 * 84, "biome_objects map: fixture grid allocated")
+	_assert(int(sm.get_generation_report().get("biome_object_count", -1)) == 0,
+		"biome_objects map: fixture <=160x120 gets no objects")
+	sm.free()
+	# Карта 240×180: объекты по биомам, вне резерваций/тракта/рек, solid не липнут друг к другу.
+	var m = M.new()
+	m.map_width = 240
+	m.map_height = 180
+	m.map_seed = 101
+	m.generate()
+	m.place_biome_objects()
+	var rep: Dictionary = m.get_generation_report()
+	var count: int = int(rep.get("biome_object_count", 0))
+	var by_id: Dictionary = rep.get("biome_objects_by_id", {})
+	var by_id_sum: int = 0
+	for k: Variant in by_id.keys():
+		by_id_sum += int(by_id[k])
+	_assert(count > 0 and by_id_sum == count, "biome_objects map: report counts objects by id")
+	_assert(by_id.size() >= 5, "biome_objects map: several object types placed across biomes")
+	_assert(m.object_grid.size() == 240 * 180, "biome_objects map: object grid covers map")
+	var bad_biome: int = 0
+	var on_route: int = 0
+	var on_reserved: int = 0
+	var solid_bad: int = 0
+	var cover_cell := Vector2i(-1, -1)
+	var solid_seen: Array[Vector2i] = []
+	for y in range(m.map_height):
+		for x in range(m.map_width):
+			var cell := Vector2i(x, y)
+			var id: String = m.get_object_at_cell(cell)
+			if id == "":
+				continue
+			var def: Dictionary = objs.get(id, {})
+			if str(def.get("biome", "")) != m.get_biome_at_cell(cell):
+				bad_biome += 1
+			if m.get_route_distance_cell(cell) <= 4:
+				on_route += 1
+			if m.is_site_reserved(cell, 0):
+				on_reserved += 1
+			if bool(def.get("solid", false)):
+				for prev: Vector2i in solid_seen:
+					if absi(prev.x - x) <= 2 and absi(prev.y - y) <= 2:
+						solid_bad += 1
+				solid_seen.append(cell)
+			if cover_cell.x < 0 and bool(def.get("cover", false)):
+				cover_cell = cell
+	_assert(bad_biome == 0, "biome_objects map: every object sits in its native biome")
+	_assert(on_route == 0, "biome_objects map: route corridor kept clear")
+	_assert(on_reserved == 0, "biome_objects map: reserved sites kept clear")
+	_assert(solid_bad == 0, "biome_objects map: solid objects spaced apart")
+	# API-обёртки отдают данные объекта.
+	_assert(cover_cell.x >= 0, "biome_objects map: cover object placed")
+	if cover_cell.x >= 0:
+		var cid: String = m.get_object_at_cell(cover_cell)
+		var cdef: Dictionary = m.get_object_def_at_cell(cover_cell)
+		var cpos: Vector2 = m.grid_to_world(cover_cell) + Vector2(m.tile_size / 2.0, m.tile_size / 2.0)
+		_assert(str(cdef.get("id", "")) == cid and m.get_object_at_world(cpos) == cid,
+			"biome_objects map: cell/world object lookup by id")
+		_assert(m.is_cover_at_cell(cover_cell) and m.is_cover_at_world(cpos),
+			"biome_objects map: cover lookup matches catalog")
+		_assert(absf(m.get_cover_mult_world(cpos) - float(cdef.get("detect_mult", 1.0))) < 0.0001,
+			"biome_objects map: cover mult from catalog")
+		_assert(absf(m.get_object_move_mult_at_world(cpos) - float(cdef.get("move_mult", 1.0))) < 0.0001,
+			"biome_objects map: move mult from catalog")
+	# Детерминизм и исключение новых резерваций при повторной расстановке.
+	var saved_grid: PackedByteArray = m.object_grid.duplicate()
+	m.place_biome_objects()
+	_assert(m.object_grid == saved_grid, "biome_objects map: deterministic by seed")
+	if cover_cell.x >= 0:
+		m.reserve_site("village", cover_cell, 2)
+		m.place_biome_objects()
+		_assert(m.get_object_at_cell(cover_cell) == "", "biome_objects map: reserved site removes objects")
+	_assert(int(m.get_generation_report().get("biome_object_count", 0)) > 0,
+		"biome_objects map: report refreshed after placement")
+	# Чанк-текстура с запечёнными объектами собирается без ошибок.
+	var chunk: ImageTexture = m._ensure_chunk_texture(Vector2i(0, 0))
+	_assert(chunk != null and not m._object_images.is_empty(),
+		"biome_objects map: chunk texture bakes object sprites")
+	m.free()
 
 
 func _test_map_generation_route_v2() -> void:
@@ -7486,7 +7579,7 @@ func _test_stage_world_balance_fixes() -> void:
 	var BO = load("res://scripts/biome_objects.gd")
 	var bcat: Dictionary = BO.load_catalog()
 	_assert(bool(bcat.get("ok", false)) and (bcat.get("order", []) as Array).size() == 9,
-		"biome_objects: catalog valid with 9 planned objects")
+		"biome_objects: catalog valid with 9 objects")
 	_assert((bcat.get("objects", {}) as Dictionary).has("forest_thicket") and str((bcat.get("objects", {}) as Dictionary)["forest_thicket"].get("biome", "")) == "dark_forest",
 		"biome_objects: forest_thicket is dark_forest cover")
 	_assert(BO.texture_for_id("forest_thicket", bcat) != null, "biome_objects: forest_thicket texture loads from assets")

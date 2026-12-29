@@ -86,7 +86,7 @@ scripts/
   main_lairs.gd         вынесено из main: POI/логова/вылазки/стоянка/тревога
   enemy.gd              монстры: статы, LOD, состояния, логова/вылазки, жизнь
   enemy_catalog.gd      автоген из data/bestiary (24 типа врагов)
-  biome_objects.gd      каталог/загрузчик ассетов биомных объектов (отдельный этап)
+  biome_objects.gd      каталог/загрузчик ассетов биомных объектов (объекты в картах, визуал этап 1)
   tactical/enemy_spawner.gd  спавн врагов логова/волн с уровнем и капом
   lair.gd               логова: HP, охрана, вылазки, укрепление/социальная жизнь
   village.gd, villager.gd  враждебные деревни, ополчение, жители, грабёж
@@ -111,7 +111,7 @@ scripts/
   run_metrics.gd        schema=2, data_only, osc-метрики, git sha
   map_generator.gd      процедурная карта, AStarGrid2D, биомы, чанки/текстуры
 tests/
-  run_tests.gd          основной набор (сейчас 2263 проверки); _test_all_scripts_load
+  run_tests.gd          основной набор (сейчас 2281 проверка); _test_all_scripts_load
   living_world.gd, living_series.gd, campaign_maps.gd, journey.gd
   ui.gd                 интерфейс/ввод/раскладка/окна/Esc/команды
   campaign_player.gd, bot_autoplay.gd  бот кампании и сценарии
@@ -128,7 +128,7 @@ tools/
 data/
   balance/              world_balance.tres и пр.
   bestiary/             json/<id>.json, pools.json, lairs.json, guard_packs.json, schema.json
-  biome_objects/        objects.json — каталог биомных объектов (этап подготовлен)
+  biome_objects/        objects.json — каталог биомных объектов (визуал в картах)
   campaigns/            bell.tres, feast.tres (определения кампаний)
 docs/wiki/              вики (goblins/, humanoids/, bestiary/, dev/), dev/Decisions.md,
                         Experiments.md, Architecture.md, Testing.md, Telemetry-and-Dashboard.md
@@ -180,7 +180,7 @@ python3 tools/bestiary/validate_bestiary.py
 python3 tools/bestiary/generate_wiki.py
 ```
 
-- Ожидаемые результаты: `tests/run_tests.gd` — `[TEST] Done. passed=... failed=0` (сейчас 2263/0); `tests/ui.gd` — `[UI] failures=0`; `living_world.gd` — `[LIVING] failures=0`; `campaign_maps.gd` — `[MAPS] failures=0`. В `tests/journey.gd` есть 4 известных предсуществующих провала (`wrong revive`, `stale revive binding` ×2) — не путать с новыми регрессиями.
+- Ожидаемые результаты: `tests/run_tests.gd` — `[TEST] Done. passed=... failed=0` (сейчас 2281/0); `tests/ui.gd` — `[UI] failures=0`; `living_world.gd` — `[LIVING] failures=0`; `campaign_maps.gd` — `[MAPS] failures=0`. В `tests/journey.gd` есть 4 известных предсуществующих провала (`wrong revive`, `stale revive binding` ×2) — не путать с новыми регрессиями.
 - В WSL Windows-Godot запускается напрямую; путь к проекту передаётся как Windows-путь (`C:\...`), а не `/mnt/c/...`.
 - После изменения `project.godot`/ассетов нужен `--import` (или `tools/check`).
 

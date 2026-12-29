@@ -55,7 +55,7 @@ static func generate_region(map_seed: int, biome: String, crossing: bool, region
 	terrain.profile.require_crossing = crossing
 	terrain.generate_data()
 	var plan = new(terrain, region_title)
-	plan.generate()
+	plan.generate(false)
 	var region: State.Region = plan.initial_state()
 	terrain.free()
 	return region
@@ -75,7 +75,7 @@ func initial_state() -> State.Region:
 		region.lairs[camp.id] = camp
 	return region
 
-func generate() -> void:
+func generate(place_objects: bool = true) -> void:
 	_spawn_villages()
 	var count: int = mini(11, 5 + int(round((_world_scale() - 1.0) * 5.0)))
 	# Этап 8 (320×240, sc≥4): инвариант 16–18 логов (кап 11 старой формулы на
@@ -141,6 +141,9 @@ func generate() -> void:
 					continue
 				mini_pois.append({"kind": str(md["kind"]), "pos": mp})
 				map.reserve_site("mini_poi", map.world_to_grid(mp), 3)
+	# Биомные объекты — после всех резерваций POI (визуальный слой этапа 1).
+	if place_objects and map.has_method("place_biome_objects"):
+		map.place_biome_objects()
 
 func _eligible_lair_defs(t: float) -> Array:
 	var out: Array = []

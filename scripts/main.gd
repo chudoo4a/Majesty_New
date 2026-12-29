@@ -673,7 +673,6 @@ func _setup_map() -> void:
 	add_child(map)
 	map.generate()
 	_reset_map_rngs()
-	_record_map_report()
 	_spawn_stones()
 
 func _setup_king() -> void:
@@ -842,6 +841,8 @@ func _spawn_initial_enemies() -> void:
 func _spawn_sites() -> void:
 	var plan := Generator.new(map, mission.region.title if mission != null else "")
 	plan.generate()
+	# Финальный отчёт карты — после резерваций POI и расстановки биомных объектов.
+	_record_map_report()
 	for item in plan.skipped:
 		inc_stat("village_skipped")
 		record_world_event("village_skipped", item)
@@ -1895,7 +1896,6 @@ func _regenerate() -> void:
 	map.map_seed = start_seed if start_seed != 0 else randi()
 	map.generate()
 	_reset_map_rngs()
-	_record_map_report()
 	_spawn_stones()
 	var start_world: Vector2 = map.grid_to_world(map.start_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
 	king.global_position = start_world
@@ -2387,7 +2387,7 @@ func _record_map_report() -> void:
 	var rep: Dictionary = map.get_generation_report()
 	record_world_event("map_generated", rep)
 	if _logs_enabled():
-		_log("MAP seed=%d mode=%s route=%d wall=%.2f repairs=%d val=%s" % [int(map.map_seed), str(rep.get("mode", "")), int(rep.get("route_cells", 0)), float(rep.get("wall_ratio", 0.0)), int(rep.get("repairs", 0)), str(rep.get("validation", {}))])
+		_log("MAP seed=%d mode=%s route=%d wall=%.2f repairs=%d obj=%d val=%s" % [int(map.map_seed), str(rep.get("mode", "")), int(rep.get("route_cells", 0)), float(rep.get("wall_ratio", 0.0)), int(rep.get("repairs", 0)), int(rep.get("biome_object_count", 0)), str(rep.get("validation", {}))])
 
 
 func _world_scale() -> float:

@@ -60,6 +60,7 @@
 | Биомы (12 бесшовных текстур) | [world/biomes.md](world/biomes.md) | `map_generator.gd`, `assets/textures/biomes/` | [текстуры](../../assets/textures/biomes/meadow_v1.png) (все 12 в `assets/textures/biomes/`) |
 | Логова (4 объекта) | [world/lairs.md](world/lairs.md) | `lair.gd`, `assets/textures/lairs/` | [крысы](../../assets/textures/lairs/lair_rat_nest.png) · [лагерь](../../assets/textures/lairs/lair_bandit_camp.png) · [громилы](../../assets/textures/lairs/lair_brute_den.png) · [разрушенное](../../assets/textures/lairs/lair_destroyed.png) |
 | Стоянка (палатка, мусор) | [world/camp.md](world/camp.md) | `camp.gd`, `assets/textures/props/` | [палатка](../../assets/textures/props/camp_tent.png) · [куча](../../assets/textures/props/camp_pile.png) |
+| Биомные объекты (9 спрайтов 64×64) | [world/biome_objects.md](world/biome_objects.md) | `scripts/biome_objects.gd`, `map_generator.gd`, `assets/sprites/biome_objects/` | [заросль](../../assets/sprites/biome_objects/forest_thicket.png) · [валун](../../assets/sprites/biome_objects/rocky_boulder.png) · [стог](../../assets/sprites/biome_objects/meadow_haystack.png) (все 9 в `assets/sprites/biome_objects/`) |
 
 ### Предметы, стимулы и маркеры
 | Объект | Файл | Игровая привязка | Ассеты в git |
@@ -82,7 +83,7 @@
 - **Гоблины:** базовые листы 4×8 (`assets/sprites/goblins/`), AI-листы (`assets/sprites/goblin_*_ai/`), король (`assets/sprites/king/king/`).
 - **Враги:** готовые листы 4×8 и превью (`assets/sprites/enemies/`).
 - **Люди:** крестьяне (`assets/sprites/humans/villager_*`), королевская стража (`assets/sprites/humans/royal_guard_*`), деревни (`assets/textures/villages/`). Отдельного листа `militia` пока нет — ополчение использует листы `farmer`/`woman`/`elder`.
-- **Мир:** 12 текстур биомов (`assets/textures/biomes/`), 4 логова (`assets/textures/lairs/`), 2 объекта стоянки (`assets/textures/props/`).
+- **Мир:** 12 текстур биомов (`assets/textures/biomes/`), 4 логова (`assets/textures/lairs/`), 2 объекта стоянки (`assets/textures/props/`), 9 биомных объектов (`assets/sprites/biome_objects/`).
 - **Предметы и маркеры:** мировые спрайты в `assets/textures/items/` (золото, мясо, рацион, грибы/травы, камень, барабан, награда, флаг разведки, метка грабежа) и UI-иконки/анимации в `assets/ui/`. Мирового спрайта `WHIP` (кнут/флаг сбора) пока нет.
 
 ## Правила хранения
