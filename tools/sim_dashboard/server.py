@@ -140,7 +140,7 @@ def init_db():
     for row in missing:
         try:
             raw = json.loads(row['raw_json'] or '{}')
-            reason = raw.get('ended_reason') or (raw.get('config') or {}).get('ended_reason') or ''
+            reason = raw.get('ended_reason') or (raw.get('config') or {}).get('ended_reason') or raw.get('final_reason') or ''
             if reason:
                 conn.execute("UPDATE runs SET ended_reason=? WHERE id=?", (str(reason), row['id']))
         except Exception:
@@ -171,7 +171,7 @@ def ingest_run(payload):
     source = str(payload.get('source') or ('live_gameplay' if scenario == 'live_play' else 'sim'))
     session_id = str(payload.get('session_id') or '')
     tags = payload.get('tags') or (['live', 'manual', 'gameplay'] if source == 'live_gameplay' else [])
-    ended_reason = str(payload.get('ended_reason') or (payload.get('config') or {}).get('ended_reason') or '')
+    ended_reason = str(payload.get('ended_reason') or (payload.get('config') or {}).get('ended_reason') or payload.get('final_reason') or '')
     conn = db()
     cur = conn.cursor()
     cur.execute('''INSERT INTO runs(scenario,seed,seconds,goblins_alive,enemies_alive,gold,phase,ended_reason,source,session_id,tags,raw_json)
