@@ -295,6 +295,7 @@ var _counted_engage: bool = false
 var _hit_xp_total: int = 0
 var _hit_xp_by: Dictionary = {}
 var _regen_combat_timer: float = 0.0
+var _regen_acc: float = 0.0
 var attack_participants: Dictionary = {}
 
 func _apply_type_stats() -> void:
@@ -837,9 +838,22 @@ func _process(delta: float) -> void:
 	idle_timer = maxf(0.0, idle_timer - delta)
 	search_timer = maxf(0.0, search_timer - delta)
 	_retreat_cd = maxf(0.0, _retreat_cd - delta)
+	_regen_combat_timer = maxf(0.0, _regen_combat_timer - delta)
 	_update_passive_xp(delta)
 	_update_life_systems(delta)
 	_update_lair_healing(delta)
+	# H6: реген вне боя у логовных типов (regen_pct_per_sec из каталога, moss_troll 1%/с).
+	# Тикаем только при живом логове (карточка H6 — «суммарно с логовом ≤2.5%/с»:
+	# волновые монстры без логова не лечатся) и пока не работает лаир-хил (он и есть
+	# тот потолок 2.5%/с в радиусе 130 px). Дельта накоплена LOD-батчингом — ок.
+	if regen_pct_per_sec > 0.0 and _regen_combat_timer <= 0.0 and hp > 0 and hp < max_hp \
+			and lair != null and is_instance_valid(lair) and lair.alive \
+			and _lair_heal_timer <= 0.0:
+		_regen_acc += float(max_hp) * regen_pct_per_sec * delta
+		if _regen_acc >= 1.0:
+			var regen_amt: int = int(_regen_acc)
+			_regen_acc -= float(regen_amt)
+			hp = mini(max_hp, hp + regen_amt)
 	if role == "sally" and state in [EnemyState.ROAM, EnemyState.CHASE, EnemyState.ALERT]:
 		_roam_timer -= delta
 		if _roam_timer <= 0.0:
@@ -1045,16 +1059,27 @@ func _act(delta: float) -> void:
 				if global_position.distance_to(lair.global_position) < 36.0:
 					_arrive_retreat()
 			else:
-				if _arrived_path_end():
+				# H4 stray-retreat: прибытие к home_pos по дистанции (36 px), НЕ по
+				# пустому пути — иначе неудача A* даёт мгновенное «прибытие».
+				if global_position.distance_to(home_pos) <= 36.0:
 					_arrive_retreat()
+				elif path.is_empty() and _path_fail_cd <= 0.0:
+					_go_to(home_pos)
 
 func _arrive_retreat() -> void:
 	_retreat_cd = 15.0
 	_target = null
-	role = "resident"
 	_roam_timer = 0.0
-	_lair_heal_timer = 10.0
 	_lair_heal_acc = 0.0
+	if lair == null:
+		# H4 stray-retreat: прибытие к home_pos без логова — роль НЕ меняем
+		# (иначе raider/stray станет «резидентом» без логова), лаир-хил не включаем.
+		if world != null and world.has_method("record_world_event"):
+			world.record_world_event("stray_retreat", {"enemy": name, "hp": hp, "hp_max": max_hp, "age": age_sec, "role": role})
+		_enter_state(_default_idle_state())
+		return
+	role = "resident"
+	_lair_heal_timer = 10.0
 	if world != null and world.has_method("inc_stat"):
 		world.inc_stat("lair_retreat")
 	if world != null and world.has_method("record_world_event"):
@@ -1193,19 +1218,22 @@ func _chase_and_attack(delta: float) -> void:
 	if hunts_king and _target_lock_timer > 0.0 and enemy_type != EnemyType.ARCHER and ("goblin_name" in _target) and d > 110.0 and d < 260.0:
 		_move_toward(_target.global_position, delta)
 		return
-	if enemy_type == EnemyType.ARCHER:
-		if d > attack_range:
-			_move_toward(_target.global_position, delta)
-		elif d < attack_range * 0.5:
-			var away: Vector2 = global_position + (global_position - _target.global_position).normalized() * 40.0
-			_move_toward(away, delta)
-		else:
-			_try_attack()
+	# H1 (кайт из каталога): backoff — отход при d < kite_min_range (или attack_range×0.5),
+	# hold — не сближаться ниже attack_range. Заменяет хардкод только для ARCHER:
+	# у него kite_min_range=70 = attack_range×0.5, поэтому поведение идентично.
+	# Пустой путь отхода держит обычный backoff A* внутри _move_toward.
+	var kite_dist: float = -1.0
+	if kiting_mode == "backoff":
+		kite_dist = kite_min_range if kite_min_range > 0.0 else attack_range * 0.5
+	elif kiting_mode == "hold":
+		kite_dist = attack_range
+	if kite_dist >= 0.0 and d < kite_dist:
+		var away: Vector2 = global_position + (global_position - _target.global_position).normalized() * 40.0
+		_move_toward(away, delta)
+	elif d > attack_range:
+		_move_toward(_target.global_position, delta)
 	else:
-		if d > attack_range:
-			_move_toward(_target.global_position, delta)
-		else:
-			_try_attack()
+		_try_attack()
 
 func _tick_path_timers(delta: float) -> void:
 	_repath_timer = maxf(0.0, _repath_timer - delta)
@@ -1364,8 +1392,9 @@ func take_damage(amount: int, attacker: Node = null) -> void:
 					world.alert_enemies_near(global_position, 220.0, attacker)
 			else:
 				_enter_state(EnemyState.CHASE)
-	# Инстинкт самосохранения: раненый монстр логова/вылазка отступает к логову при критическом HP
-	if hp > 0 and _retreat_cd <= 0.0 and lair != null and is_instance_valid(lair) and lair.alive and state != EnemyState.RETREAT and role in ["sally", "resident"]:
+	# Инстинкт самосохранения: раненый монстр логова/вылазка отступает к логову при критическом HP.
+	# H4: retreat_mode="never" (нежить/конструкты) блокирует эту ветку.
+	if hp > 0 and _retreat_cd <= 0.0 and retreat_mode_cfg != "never" and lair != null and is_instance_valid(lair) and lair.alive and state != EnemyState.RETREAT and role in ["sally", "resident"]:
 		var retreat_threshold: float = 0.30 if role == "resident" else retreat_hp_ratio
 		if retreat_threshold > 0.0 and float(hp) <= float(max_hp) * retreat_threshold:
 			_enter_state(EnemyState.RETREAT)
@@ -1373,6 +1402,16 @@ func take_damage(amount: int, attacker: Node = null) -> void:
 				var meta: Dictionary = {"enemy": name, "lair_id": lair_id, "hp": hp, "hp_max": max_hp, "age": age_sec, "role": role}
 				world.record_world_event("lair_retreat_start", meta)
 				world.record_world_event("enemy_retreat_to_lair", meta)
+	# H4 stray-retreat: типы с retreat_mode="ratio" (harrier 0.35, mushroom 0.40)
+	# без живого логова отступают к home_pos (точка спавна); роль при прибытии
+	# не меняется. Типы "default"/"never" сюда не попадают.
+	if hp > 0 and _retreat_cd <= 0.0 and (lair == null or not is_instance_valid(lair) or not lair.alive) \
+			and state != EnemyState.RETREAT and role not in ["sally", "resident", "guard", "defender"] \
+			and retreat_mode_cfg == "ratio" and retreat_ratio_cfg > 0.0 \
+			and float(hp) <= float(max_hp) * retreat_ratio_cfg:
+		_enter_state(EnemyState.RETREAT)
+		if world != null and world.has_method("record_world_event"):
+			world.record_world_event("stray_retreat_start", {"enemy": name, "hp": hp, "hp_max": max_hp, "age": age_sec, "role": role})
 	if hp <= 0:
 		alive = false
 		if lair != null and is_instance_valid(lair) and lair.has_method("on_enemy_unbind"):

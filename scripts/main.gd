@@ -2576,7 +2576,8 @@ func _check_enemy_death_cascade(etype: int, pos: Vector2) -> void:
 			continue
 		if "state" in en and int(en.state) == Enemy.EnemyState.RETREAT:
 			continue
-		if ("lair" in en) and en.lair != null and is_instance_valid(en.lair) and en.lair.alive:
+		if ("lair" in en) and en.lair != null and is_instance_valid(en.lair) and en.lair.alive \
+				and ("retreat_mode_cfg" in en) and str(en.retreat_mode_cfg) != "never":
 			en._enter_state(Enemy.EnemyState.RETREAT)
 		else:
 			if "life_substate" in en:
@@ -2635,9 +2636,15 @@ func _spawn_pressure_wave() -> void:
 			t = pool[randi() % pool.size()] if randf() < 0.55 else Enemy.EnemyType.RAT
 		if i == 0 and world_pressure_level >= 2 and randf() < 0.30:
 			t = Enemy.EnemyType.BRUTE
-		if t == Enemy.EnemyType.ARCHER and ranged_assigned >= ranged_cap:
-			t = Enemy.EnemyType.ROAD_RAIDER
-		if t == Enemy.EnemyType.ARCHER:
+		# H7: ranged-слоты считаются по всем дальним типам (is_ranged_type), а не только
+		# по ARCHER; при исчерпании капа ranged-кандидат заменяется на нерангед из пула.
+		if EnemyCatalog.is_ranged_type(int(t)) and ranged_assigned >= ranged_cap:
+			t = Enemy.EnemyType.RAT
+			for cand_t: Enemy.EnemyType in pool:
+				if not EnemyCatalog.is_ranged_type(int(cand_t)):
+					t = cand_t
+					break
+		if EnemyCatalog.is_ranged_type(int(t)):
 			ranged_assigned += 1
 		var is_hunter: bool = want_hunter and t != Enemy.EnemyType.BRUTE
 		var p: Vector2 = anchor

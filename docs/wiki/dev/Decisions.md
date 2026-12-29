@@ -172,6 +172,16 @@
 - **Проверка:** `run_tests` **1989/0** (+10: адаптация null/стаба, делегирование `inc_stat`/`record_world_event`, passthrough свойств и запросов), A/B 30 сидов против базы этапа 8 — см. `Experiments.md`.
 - **Осознанно вне этапа:** разбивка `main.gd` (4206 строк) — отдельный объём; обратные заходы `main→goblin` уже минимальны (~6 приватных полей: `g._think_timer` и т.п.).
 
+## Монстры, этап B1: хуки H1/H4/H6/H7 (29.12.2026)
+
+Согласовано втроём (ai-tuner, gamedev-analyst, world-designer): сначала поведенческие хуки на старых пулах (B1), затем tier-gated пулы (B2), затем логова/стражи/награды (C). Балансовый проход P15 отменён пользователем — известный дрейф B→C фиксируется, но не подгоняется.
+
+- **H1 кайт из каталога (`enemy.gd`, `_chase_and_attack`).** Вместо хардкода `ARCHER`: `kiting == "backoff"` отходит при `d < kite_min_range` (или `attack_range×0.5`, если 0) на 40 px; `hold` — держит `attack_range` (отходит при `d < attack_range`, иначе атака/подход). Для ARCHER числа совпадают (70 = 140×0.5). `ratio` не реализован (нет пользователей). Репас/backoff A* наследуются из `_move_toward`.
+- **H4 retreat.** `retreat_mode == "never"` гейтит обе ветки: HP-ветку `take_damage` (логова/вылазки) и каскадное отступление `main._on_enemy_death_cascade` (`retreat_mode_cfg != "never"`). Для типов с `retreat_mode == "ratio"` (FIELD_HARRIER 0.35, MUSHROOM_SPROUT 0.40, MOSS_TROLL 0.25) без живого логова/вылазки добавлен stray-retreat к `home_pos`; прибытие — по дистанции ≤36 px (не по пустому пути), при пустом пути после `_path_fail_cd` маршрут запрашивается повторно; роль при прибытии не меняется (для логова — прежняя смена на `resident`). События: `stray_retreat_start`, `stray_retreat`.
+- **H6 реген.** `_regen_combat_timer` (4 с после урона) теперь декрементируется; при `regen_pct_per_sec > 0` (MOSS_TROLL 1%/с) HP растёт `pct×max_hp×delta` только при живом логове, вне боя и пока не активен лаир-хил (`_lair_heal_timer <= 0`, потолок 2.5%/с в 130 px). Волновые враги без логова не лечатся; резиденты `troll_ravine` (этап C) — лечатся.
+- **H7 ranged-кап.** `EnemyCatalog.is_ranged_type` = `attack_range >= 100`, совпадает с `rules.ranged_types` из `pools.json` (6 типов, тест-сверка). Волновой кап 3 считается по всем дальникам, а не только по ARCHER.
+- **Проверка:** `run_tests` **2005/0** (+15 `_test_stage_b1_hooks`), `ui/living_world/campaign_maps/living_series` failures=0, `sim_stats` mixed 20 с seed 555 exit 0 (счётчики smoke идентичны базе: decisions 1481, deferred 1000). Регрессия 12×1200: **9W/3L**, progress 82.25, deaths 9.17, seconds 258.07, 0 ошибок (`--update-baseline`, известный дрейф — см. `Experiments.md`).
+
 ## Архитектура
 
 - **Без смены движка и парадигмы.** Godot 4 + GDScript + сцены; ECS не вводится. Разделение — постепенное выделение модулей с тестами до и после.

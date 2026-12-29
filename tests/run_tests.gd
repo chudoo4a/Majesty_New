@@ -378,6 +378,7 @@ func _init() -> void:
 	_test_stage10_11_extraction()
 	_test_stage8_map_320x240()
 	_test_stage9_world_facade()
+	_test_stage_b1_hooks()
 	_test_local_life_leash()
 	_test_goblin_development()
 	_test_balance_p0_p1_round()
@@ -5320,6 +5321,7 @@ func _test_king_survivability_p0() -> void:
 func _test_survival_and_waves_p0() -> void:
 	var G = load("res://scripts/goblin.gd")
 	var EnemyS = load("res://scripts/enemy.gd")
+	var ECat = load("res://scripts/enemy_catalog.gd")
 	var Exp = load("res://scripts/expedition.gd")
 	var MainScript = load("res://scripts/main.gd")
 	# 1) Константы выживаемости/групповой защиты.
@@ -5643,7 +5645,7 @@ func _test_survival_and_waves_p0() -> void:
 	var bad_role: bool = false
 	for e0: Variant in mw.enemies:
 		if bool(e0.hunts_king): hun0 += 1
-		if int(e0.enemy_type) == int(EnemyS.EnemyType.ARCHER): rng0 += 1
+		if ECat.is_ranged_type(int(e0.enemy_type)): rng0 += 1
 		if str(e0.role) != "raider": bad_role = true
 	_assert(hun0 == 5 and hun0 <= int(ceil(5.0 * 1.0)), "P5 wave: level0 all enemies are hunters")
 	_assert(rng0 <= 3 and not bad_role, "P3 wave: level0 ranged <=3 and all marked raider")
@@ -5670,10 +5672,11 @@ func _test_survival_and_waves_p0() -> void:
 	var archers_hunt: bool = true
 	for e6: Variant in mw2.enemies:
 		if bool(e6.hunts_king): hun6 += 1
-		if int(e6.enemy_type) == int(EnemyS.EnemyType.ARCHER):
+		# H7: кап считается по всем дальним типам, не только ARCHER.
+		if ECat.is_ranged_type(int(e6.enemy_type)):
 			rng6 += 1
-			if not bool(e6.hunts_king):
-				archers_hunt = false
+		if int(e6.enemy_type) == int(EnemyS.EnemyType.ARCHER) and not bool(e6.hunts_king):
+			archers_hunt = false
 	_assert(hun6 <= 9 and hun6 <= int(ceil(9.0 * 1.0)), "P5 wave: hunters <= 9")
 	_assert(rng6 <= 3 and archers_hunt, "P3 wave: ranged cap 3 and archers are hunters")
 	_assert(int(mw2.sim_stats.get("pressure_wave_enemies", 0)) == 9, "P5 wave: pressure_wave_enemies counter")
@@ -6841,3 +6844,133 @@ func _test_stage9_world_facade() -> void:
 	_assert(GWApi.get_goblins(stub) is Array, "stage9: query passthrough")
 	stub.free()
 	print("[TEST] stage9_world_facade done")
+
+func _test_stage_b1_hooks() -> void:
+	# Этап «Монстры B1»: H1 кайт, H4 режимы отступления, H6 реген, H7 ranged-кап —
+	# поведение читается из данных каталога/pools.json, формулы боя не меняются.
+	var EnemyS = load("res://scripts/enemy.gd")
+	var ECat = load("res://scripts/enemy_catalog.gd")
+	# --- H7: is_ranged_type == rules.ranged_types из pools.json (6 типов) ---
+	var pools: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/bestiary/pools.json"))
+	var ranged_json: Array = []
+	for rn: String in pools["rules"]["ranged_types"]:
+		ranged_json.append(int(ECat.enum_index(rn)))
+	ranged_json.sort()
+	var ranged_helper: Array = []
+	for ti in range(ECat.count()):
+		if ECat.is_ranged_type(ti):
+			ranged_helper.append(ti)
+	_assert(ranged_helper == ranged_json, "stageB: is_ranged_type matches pools.json ranged_types")
+	_assert(not ECat.is_ranged_type(ECat.enum_index("SICKLE_BANDIT")), "stageB: melee bandit is not ranged")
+	# --- H1: кайт-режимы в CHASE ---
+	var sm := StubSquadMap.new()
+	var no_patrol: Array[Vector2] = []
+	var sw := StubWorld.new()
+	var sk := StubKing.new()
+	sk.global_position = Vector2.ZERO
+	var e = EnemyS.new()
+	e.setup(sm, sk, sw, Vector2.ZERO, no_patrol)
+	var tgt = DummyEnemy.new()
+	# backoff: d=50 < kite_min_range=70 -> отход, дистанция растёт.
+	e.global_position = Vector2.ZERO
+	e.state = EnemyS.EnemyState.CHASE
+	e._target = tgt
+	e.kiting_mode = "backoff"
+	e.kite_min_range = 70.0
+	e.attack_range = 140.0
+	tgt.global_position = Vector2(50, 0)
+	var d0: float = e.global_position.distance_to(tgt.global_position)
+	e._chase_and_attack(0.1)
+	var d1: float = e.global_position.distance_to(tgt.global_position)
+	_assert(d1 > d0, "stageB: backoff kites away when closer than kite_min_range")
+	# hold: d=60 < attack_range=100 -> отход, не сближается.
+	e.global_position = Vector2.ZERO
+	e.state = EnemyS.EnemyState.CHASE
+	e._target = tgt
+	e.kiting_mode = "hold"
+	e.attack_range = 100.0
+	tgt.global_position = Vector2(60, 0)
+	d0 = e.global_position.distance_to(tgt.global_position)
+	e._chase_and_attack(0.1)
+	d1 = e.global_position.distance_to(tgt.global_position)
+	_assert(d1 > d0, "stageB: hold keeps attack_range distance")
+	# none: d=60 < attack_range -> атака на месте, без движения (прежний non-archer путь).
+	e.global_position = Vector2.ZERO
+	e.state = EnemyS.EnemyState.CHASE
+	e._target = tgt
+	e.kiting_mode = "none"
+	e.attack_range = 100.0
+	tgt.global_position = Vector2(60, 0)
+	d0 = e.global_position.distance_to(tgt.global_position)
+	e._chase_and_attack(0.1)
+	d1 = e.global_position.distance_to(tgt.global_position)
+	_assert(absf(d1 - d0) < 0.001, "stageB: no kiting mode attacks without moving")
+	# --- H4: never / default / ratio (stray) ---
+	var lair := StubLair.new()
+	lair.global_position = Vector2.ZERO
+	var e2 = EnemyS.new()
+	e2.setup(sm, sk, sw, Vector2.ZERO, no_patrol)
+	e2.role = "resident"
+	e2.lair = lair
+	e2.retreat_mode_cfg = "never"
+	e2.hp = int(e2.max_hp * 0.25)
+	e2.take_damage(1)
+	_assert(e2.state != EnemyS.EnemyState.RETREAT, "stageB: never mode blocks lair retreat")
+	var e3 = EnemyS.new()
+	e3.setup(sm, sk, sw, Vector2.ZERO, no_patrol)
+	e3.role = "resident"
+	e3.lair = lair
+	e3.retreat_mode_cfg = "default"
+	e3.hp = int(e3.max_hp * 0.25)
+	e3.take_damage(1)
+	_assert(e3.state == EnemyS.EnemyState.RETREAT, "stageB: default resident still retreats")
+	var sw4 := StubWorld.new()
+	var e4 = EnemyS.new()
+	e4.setup(sm, sk, sw4, Vector2.ZERO, no_patrol)
+	e4.role = "raider"
+	e4.lair = null
+	e4.retreat_mode_cfg = "ratio"
+	e4.retreat_ratio_cfg = 0.35
+	e4.hp = int(e4.max_hp * 0.30)
+	e4.take_damage(1)
+	_assert(e4.state == EnemyS.EnemyState.RETREAT, "stageB: ratio-mode stray retreats at low hp")
+	var stray_events: Array = sw4.world_events.filter(func(ev): return str(ev.get("event", "")) == "stray_retreat_start")
+	_assert(not stray_events.is_empty(), "stageB: stray retreat records event")
+	# Прибытие stray — только по дистанции 36 px к home_pos, не мгновенно.
+	e4.global_position = Vector2(220, 0)
+	e4._act(0.0)
+	_assert(e4.state == EnemyS.EnemyState.RETREAT, "stageB: stray does not arrive while away from home")
+	e4.global_position = Vector2.ZERO
+	e4._act(0.0)
+	_assert(str(e4.role) == "raider", "stageB: stray arrival keeps original role")
+	_assert(e4._retreat_cd > 0.0, "stageB: stray arrival sets retreat cooldown")
+	# --- H6: реген только при живом логовом, вне боя, уступая лаир-хилу ---
+	var e5 = EnemyS.new()
+	e5.setup(sm, sk, sw, Vector2.ZERO, no_patrol)
+	e5.max_hp = 100
+	e5.hp = 80
+	e5.regen_pct_per_sec = 0.01
+	e5.lair = lair
+	e5._regen_combat_timer = 0.0
+	e5._lair_heal_timer = 0.0
+	e5._process(10.0)
+	_assert(e5.hp == 90, "stageB: H6 regens out of combat with live lair (hp=%d)" % e5.hp)
+	e5.hp = 80
+	e5._regen_combat_timer = 100.0
+	e5._process(10.0)
+	_assert(e5.hp == 80, "stageB: H6 pauses during combat window")
+	e5.lair = null
+	e5._regen_combat_timer = 0.0
+	e5.hp = 80
+	e5._process(10.0)
+	_assert(e5.hp == 80, "stageB: H6 skips enemies without lair")
+	var far_lair := StubLair.new()
+	far_lair.global_position = Vector2(100000, 100000)
+	e5.lair = far_lair
+	e5._lair_heal_timer = 5.0
+	e5.hp = 80
+	e5._process(10.0)
+	_assert(e5.hp == 80, "stageB: H6 yields to active lair healing (cap 2.5%/s)")
+	e.free(); e2.free(); e3.free(); e4.free(); e5.free()
+	tgt.free(); lair.free(); far_lair.free(); sm.free(); sw.free(); sw4.free(); sk.free()
+	print("[TEST] stage_b1_hooks done")

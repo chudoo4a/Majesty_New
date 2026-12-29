@@ -35,6 +35,13 @@ static func def_for(enemy_type: int) -> Dictionary:
 		return TYPES[0]
 	return TYPES[enemy_type]
 
+## H7: дальний боец волны/пула. Порог attack_range >= 100 совпадает точь-в-точь
+## со списком rules.ranged_types из data/bestiary/pools.json (6 типов: ARCHER,
+## ROAD_RAIDER, MUSHROOM_SPROUT, SHADOW_ARCHER, FALLEN_DRUID, BONE_DRAGONKIN);
+## ближайший melee — SICKLE_BANDIT (34). Закреплено тестом.
+static func is_ranged_type(enemy_type: int) -> bool:
+	return float(def_for(enemy_type).get("attack_range", 0.0)) >= 100.0
+
 static func sheet_id(enemy_type: int) -> String:
 	return str(def_for(enemy_type).get("sheet_id", "enemy_rat"))
 
