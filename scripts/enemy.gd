@@ -80,6 +80,7 @@ var _sprite_tex: Texture2D = null
 var _facing_vec: Vector2 = Vector2(0, 1)
 const ENEMY_SPRITE_COLS := 4
 const ENEMY_SPRITE_ROWS := 8
+const BOSS_BAR_SIZE := Vector2(64, 6)
 const PASSIVE_XP_INTERVAL := 35.0
 const LOD2_TICK_INTERVAL := 0.1
 
@@ -227,6 +228,12 @@ func _sprite_scale() -> float:
 		EnemyType.CROWNED_SPIDER: return 1.03
 		EnemyType.BOG_KRAKEN: return 1.17
 		_: return 0.55
+
+func boss_bar_rect(bob: float = 0.0) -> Rect2:
+	# Отдельный HP-бар боссов 64×6 над спрайтом (T7 — клетка 64, T8–T10 — 96).
+	var cell: float = 64.0 if type_tier <= 7 else 96.0
+	var y: float = 5.0 - 0.89 * cell * _sprite_scale() - BOSS_BAR_SIZE.y - 8.0 + bob
+	return Rect2(-BOSS_BAR_SIZE.x * 0.5, y, BOSS_BAR_SIZE.x, BOSS_BAR_SIZE.y)
 
 func _draw_enemy_sprite(bob: float) -> bool:
 	if _sprite_tex == null:
@@ -789,6 +796,8 @@ func _start_life_substate(sub: String) -> void:
 
 
 func _try_hear_noise() -> bool:
+	if role == "guard" and is_boss:
+		return false
 	if not is_smart or _noise_cd > 0.0 or world == null or not world.has_method("get_recent_noise"):
 		return false
 	if state not in [EnemyState.HOME_IDLE, EnemyState.WANDER_HOME, EnemyState.PATROL, EnemyState.GUARD, EnemyState.SLEEP]:
@@ -868,14 +877,18 @@ func _process(delta: float) -> void:
 	_update_passive_xp(delta)
 	_update_life_systems(delta)
 	_update_lair_healing(delta)
-	# H6: реген вне боя у логовных типов (regen_pct_per_sec из каталога, moss_troll 1%/с).
-	# Тикаем только при живом логове (карточка H6 — «суммарно с логовом ≤2.5%/с»:
-	# волновые монстры без логова не лечатся) и пока не работает лаир-хил (он и есть
-	# тот потолок 2.5%/с в радиусе 130 px). Дельта накоплена LOD-батчингом — ок.
+	# H6: реген вне боя у логовных типов и боссов-POI (regen_pct_per_sec — проценты в секунду,
+	# moss_troll 1.0%/с, боссы 0.5–1.0%/с). У логовных — только при живом логове и уступая
+	# лаир-хилу (потолок 2.5%/с в 130 px). У боссов (lair == null, роль guard) — только у поста
+	# (GUARD/HOME_IDLE/PATROL), не в ALERT/CHASE/RETURN_HOME, и после 4 с без урона.
+	var regen_source: bool = false
+	if lair != null and is_instance_valid(lair) and lair.alive:
+		regen_source = true
+	elif is_boss and lair == null and state in [EnemyState.GUARD, EnemyState.HOME_IDLE, EnemyState.PATROL]:
+		regen_source = true
 	if regen_pct_per_sec > 0.0 and _regen_combat_timer <= 0.0 and hp > 0 and hp < max_hp \
-			and lair != null and is_instance_valid(lair) and lair.alive \
-			and _lair_heal_timer <= 0.0:
-		_regen_acc += float(max_hp) * regen_pct_per_sec * delta
+			and regen_source and _lair_heal_timer <= 0.0:
+		_regen_acc += float(max_hp) * (regen_pct_per_sec / 100.0) * delta
 		if _regen_acc >= 1.0:
 			var regen_amt: int = int(_regen_acc)
 			_regen_acc -= float(regen_amt)
@@ -1305,6 +1318,16 @@ func _move_toward(pos: Vector2, delta: float) -> void:
 		_move_along_path(delta)
 		move_speed = old2
 		return
+	# Боссы T7+ с charge_speed_mult > 1 (melee): рывок на сближении, не в радиусе удара
+	# (кайтеры-друид/дракон не ускоряются). T1–T6 (кабан/паук) идут прежними ветками
+	# и не получают нового дрейфа.
+	if is_boss and charge_speed_mult > 1.0 and state == EnemyState.CHASE and attack_range < 100.0 \
+			and global_position.distance_to(pos) > attack_range * 1.5:
+		var old_boss := move_speed
+		move_speed = old_boss * charge_speed_mult
+		_move_along_path(delta)
+		move_speed = old_boss
+		return
 	_move_along_path(delta)
 
 func _go_to(pos: Vector2) -> void:
@@ -1657,13 +1680,27 @@ func _draw() -> void:
 				draw_line(Vector2(8,-2+bob), Vector2(12,-10+bob), Color(0.5,0.35,0.2), 2.0)
 				draw_arc(Vector2(7, -2 + bob), 7, -1.2, 1.2, 10, Color(0.55, 0.35, 0.18), 2.0)
 	if is_alert:
-		draw_circle(Vector2(0, -30 + bob), 2.5, Color(1.0,0.3,0.2,0.9))
+		if is_boss:
+			var bdot: Rect2 = boss_bar_rect(bob)
+			draw_circle(Vector2(bdot.position.x - 6.0, bdot.position.y + 3.0), 2.5, Color(1.0,0.3,0.2,0.9))
+		else:
+			draw_circle(Vector2(0, -30 + bob), 2.5, Color(1.0,0.3,0.2,0.9))
 	if is_moving:
 		draw_line(Vector2(-6, 8), Vector2(-10, 8), Color(0.8,0.8,0.7,0.2), 1.5)
 	# hp bar
 	var hp_ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
-	draw_rect(Rect2(-8, -24 + bob, 16, 2), Color(0.1,0.1,0.1,0.6))
-	draw_rect(Rect2(-8, -24 + bob, 16 * hp_ratio, 2), Color(0.9,0.3,0.25,0.9))
 	var font := ThemeDB.fallback_font
-	if font != null:
-		draw_string(font, Vector2(-8, -26 + bob), "lv%d" % level, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0,0.8,0.8,0.9))
+	if is_boss:
+		var bar: Rect2 = boss_bar_rect(bob)
+		draw_rect(bar.grow(1.0), Color(0.75,0.62,0.30,0.9))
+		draw_rect(bar, Color(0.08,0.06,0.10,0.88))
+		var inner: Rect2 = bar.grow(-1.0)
+		var fill: Color = Color(0.82,0.37,0.98,0.95) if hp_ratio >= 0.30 else Color(0.95,0.25,0.20,0.95)
+		draw_rect(Rect2(inner.position, Vector2(inner.size.x * hp_ratio, inner.size.y)), fill)
+		if font != null:
+			draw_string(font, Vector2(bar.position.x, bar.position.y - 4.0), "ур.%d" % level, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 10, Color(1.0,0.88,0.6,0.95))
+	else:
+		draw_rect(Rect2(-8, -24 + bob, 16, 2), Color(0.1,0.1,0.1,0.6))
+		draw_rect(Rect2(-8, -24 + bob, 16 * hp_ratio, 2), Color(0.9,0.3,0.25,0.9))
+		if font != null:
+			draw_string(font, Vector2(-8, -26 + bob), "lv%d" % level, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0,0.8,0.8,0.9))

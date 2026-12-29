@@ -22,20 +22,20 @@
     "apex_predator"
   ],
   "description_ru": "Кракен топей: апекс-босс болот, затаившийся в воде; хватает щупальцами, замедляет и наносит огромный урон.",
-  "design_notes_ru": "T10 уникальный босс: 600 HP/60 dmg (поднят повторно); не в волнах/логовах.",
+  "design_notes_ru": "T10 апекс-босс (сердце топей): HP 5200, урон 105, броня 10, хватка-замедление 0.60×/2.0с, реген 0.8%/с у поста, не отступает; не в волнах/логовах.",
   "stats": {
-    "base_hp": 2970,
+    "base_hp": 5170,
     "strength": 30,
     "agility": 1,
-    "armor": 14,
+    "armor": 10,
     "armor_pen": 6,
-    "base_dmg": 110,
-    "base_speed": 48,
-    "base_cooldown": 1.34,
+    "base_dmg": 90,
+    "base_speed": 50,
+    "base_cooldown": 1.26,
     "attack_range": 34,
-    "aggro_range": 220,
+    "aggro_range": 420,
     "home_radius": 80,
-    "leash_radius": 260,
+    "leash_radius": 500,
     "exp_reward": 120,
     "gold_bonus": 21,
     "passive_xp_interval": 120
@@ -51,13 +51,13 @@
       "time": 2.0
     },
     "charge_speed_mult": 1.0,
-    "regen_pct_per_sec": 0.0,
+    "regen_pct_per_sec": 0.8,
     "retreat": {
       "mode": "never",
       "ratio": 0.0
     },
     "wave_hunts_king_default": true,
-    "notes": "Апекс-босс: хватка замедляет 0.60×/2.0с (H2), не отступает, pen 4; цель — гоблины, чтобы отряд мог танковать; утягивание/AoE — v2."
+    "notes": "Апекс-босс: хватка замедляет 0.60×/2.0с (H2), не отступает, реген 0.8%/с у поста вне боя; цель — гоблины, чтобы отряд мог танковать."
   },
   "spawn": {
     "biomes": [

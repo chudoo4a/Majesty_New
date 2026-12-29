@@ -97,6 +97,18 @@ func _reset_player() -> void:
 	_loot_pause_cd = 0.0
 	_last_rally_at = -999.0
 	_last_explore_time = -999.0
+	_last_camp_at = -999.0
+	_camp_cd_until = 0.0
+	_camp_until = 0.0
+	_camp_walk_until = 0.0
+	_camp_active = false
+	_retreat_until = 0.0
+	_retreat_pos = Vector2.ZERO
+	_defend_until = 0.0
+	_march_until = 0.0
+	_lair_attempts = 0
+	_last_raid_at = -999.0
+	_was_defending = false
 	for key in _bot_counters:
 		_bot_counters[key] = 0
 	_update_planner(main,true)
@@ -195,4 +207,15 @@ func _play_map() -> Dictionary:
 		"skill_points_spent":int(main.sim_stats.get("skill_points_spent",0)),
 		"revive_gold_spent":int(main.sim_stats.get("revive_gold_spent",0)),
 		"goblin_revived":int(main.sim_stats.get("goblin_revived",0)),
-		"lair_destroyed":int(main.sim_stats.get("lair_destroyed",0))}
+		"lair_destroyed":int(main.sim_stats.get("lair_destroyed",0)),
+		"bot_camps":int(_bot_counters.get("bot_camps",0)),
+		"bot_retreats":int(_bot_counters.get("bot_retreats",0)),
+		"bot_defends":int(_bot_counters.get("bot_defends",0)),
+		"bot_camp_ticks":int(_bot_counters.get("bot_camp_ticks",0)),
+		"king_damage_taken":int(main.sim_stats.get("king_damage_taken",0)),
+		"pressure_wave_enemies":int(main.sim_stats.get("pressure_wave_enemies",0)),
+		"lair_sally":int(main.sim_stats.get("lair_sally",0)),
+		"camp_rat_spawned":int(main.sim_stats.get("camp_rat_spawned",0)),
+		"lose_reason":str(main.last_lose_reason),
+		"pressure_end":int(main.world_pressure_level),
+		"king_hit_count":int(main.sim_stats.get("king_hit_count",0))}

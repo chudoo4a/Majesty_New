@@ -23,20 +23,20 @@
     "meadow"
   ],
   "description_ru": "Падший рыцарь-труп — уникальный босс старого поля боя: тяжёлый пехотинец со щитом, высокой бронёй и медленным разворотом; не отступает.",
-  "design_notes_ru": "T7 уникальный босс: 200 HP/25 dmg (поднят повторно); не в волнах/логовах.",
+  "design_notes_ru": "T7 уникальный босс-танк (старое поле боя): HP 3400, урон 120, броня 11, рывок ×1.30 на сближении, реген 0.5%/с у поста, не отступает; не в волнах/логовах.",
   "stats": {
-    "base_hp": 1180,
+    "base_hp": 3380,
     "strength": 20,
     "agility": 2,
-    "armor": 9,
+    "armor": 11,
     "armor_pen": 4,
-    "base_dmg": 45,
-    "base_speed": 50,
-    "base_cooldown": 1.14,
+    "base_dmg": 110,
+    "base_speed": 52,
+    "base_cooldown": 1.1,
     "attack_range": 22,
-    "aggro_range": 240,
+    "aggro_range": 420,
     "home_radius": 110,
-    "leash_radius": 280,
+    "leash_radius": 460,
     "exp_reward": 40,
     "gold_bonus": 4,
     "passive_xp_interval": 65
@@ -51,14 +51,14 @@
       "mult": 1.0,
       "time": 0.0
     },
-    "charge_speed_mult": 1.0,
-    "regen_pct_per_sec": 0.0,
+    "charge_speed_mult": 1.3,
+    "regen_pct_per_sec": 0.5,
     "retreat": {
       "mode": "never",
       "ratio": 0.0
     },
     "wave_hunts_king_default": true,
-    "notes": "Нежить: не отступает (H4); не smart, короля не предпочитает; броня 3 — предел, иначе отряд ур.1–2 почти не пробивает."
+    "notes": "Нежить-танк: не отступает (H4), не smart, короля не предпочитает; рывок ×1.30 (charge_speed_mult) на дистанции > attack_range×1.5; реген 0.5%/с у поста вне боя."
   },
   "spawn": {
     "biomes": [

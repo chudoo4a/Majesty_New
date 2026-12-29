@@ -2404,6 +2404,20 @@ func update_goblin_info() -> void:
 		lines.append("Цель: " + why_target)
 	if why_cands != "":
 		lines.append("Почему не другое: " + why_cands)
+	if main.debug_draw and g.has_method("debug_ai_snapshot"):
+		var snap: Dictionary = g.debug_ai_snapshot(false)
+		var drv: Dictionary = snap.get("drives", {})
+		var drv_parts: Array[String] = []
+		for dk: String in ["hunger", "safety", "greed", "loyalty", "pack", "bravado", "fatigue", "fear"]:
+			drv_parts.append("%s %.2f" % [dk, float(drv.get(dk, 0.0))])
+		lines.append("Драйвы: " + ", ".join(drv_parts))
+		var thr: Dictionary = snap.get("threat", {})
+		lines.append("Угроза: враг %s (%.0f px) · под атакой %s · король в опасности %s · путь-сбой x%d" % [
+			str(thr.get("nearest_enemy_type", -1)), float(thr.get("nearest_enemy_dist", -1.0)),
+			"да" if bool(thr.get("under_attack", false)) else "нет",
+			"да" if bool(thr.get("king_in_danger", false)) else "нет",
+			int((snap.get("plan", {}) as Dictionary).get("path_fail_streak", 0)),
+		])
 	if status_extra != "":
 		lines.append(status_extra)
 	lines.append("")

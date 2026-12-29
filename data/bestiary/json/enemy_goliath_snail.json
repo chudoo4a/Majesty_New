@@ -22,20 +22,20 @@
     "meadow"
   ],
   "description_ru": "Голиаф-улитка лугов: осадный босс-стена с огромным запасом HP, слизью-замедлением и медленным давлением.",
-  "design_notes_ru": "T8 уникальный босс: 320 HP/32 dmg (поднят повторно); не в волнах/логовах.",
+  "design_notes_ru": "T8 осадный босс-стена (ракушечная впадина): HP 4800, урон 93, броня 13, слизь-замедление 0.70×/2.0с, реген 1.0%/с у поста, не отступает; не в волнах/логовах.",
   "stats": {
-    "base_hp": 1680,
-    "strength": 20,
+    "base_hp": 4775,
+    "strength": 25,
     "agility": 1,
-    "armor": 11,
+    "armor": 13,
     "armor_pen": 4,
-    "base_dmg": 60,
-    "base_speed": 45,
-    "base_cooldown": 1.34,
+    "base_dmg": 81,
+    "base_speed": 46,
+    "base_cooldown": 1.3,
     "attack_range": 30,
-    "aggro_range": 180,
+    "aggro_range": 420,
     "home_radius": 90,
-    "leash_radius": 200,
+    "leash_radius": 460,
     "exp_reward": 60,
     "gold_bonus": 10,
     "passive_xp_interval": 90
@@ -51,13 +51,13 @@
       "time": 2.0
     },
     "charge_speed_mult": 1.0,
-    "regen_pct_per_sec": 0.0,
+    "regen_pct_per_sec": 1.0,
     "retreat": {
       "mode": "never",
       "ratio": 0.0
     },
     "wave_hunts_king_default": true,
-    "notes": "Осадный танк: слизь замедляет 0.70×/2.0с (H2), не отступает; кислотная дорожка — новая подсистема, в v1 пропущена."
+    "notes": "Осадный танк: слизь замедляет 0.70×/2.0с (H2), не отступает; у поста-стража регенерирует 1.0%/с вне боя; можно обойти (аггро/лиж 420/460)."
   },
   "spawn": {
     "biomes": [

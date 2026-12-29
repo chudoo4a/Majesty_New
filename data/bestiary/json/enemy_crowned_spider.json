@@ -24,20 +24,20 @@
     "needs_decision"
   ],
   "description_ru": "Король пауков: босс-засадник тёмного леса с паутиной-замедлением, высокой броней и скоростью; призыв паучат в v2.",
-  "design_notes_ru": "T9 уникальный босс: 420 HP/42 dmg (поднят повторно); не в волнах/логовах.",
+  "design_notes_ru": "T9 уникальный босс-засадник (паучья бездна): HP 4200, урон 102, броня 10, паутина-замедление 0.65×/2.0с, рывок ×1.45, реген 0.6%/с у поста, не отступает; не в волнах/логовах.",
   "stats": {
-    "base_hp": 2280,
-    "strength": 20,
+    "base_hp": 4175,
+    "strength": 25,
     "agility": 10,
-    "armor": 12,
+    "armor": 10,
     "armor_pen": 6,
-    "base_dmg": 85,
-    "base_speed": 68,
-    "base_cooldown": 1.2,
+    "base_dmg": 90,
+    "base_speed": 72,
+    "base_cooldown": 1.18,
     "attack_range": 18,
-    "aggro_range": 300,
+    "aggro_range": 420,
     "home_radius": 120,
-    "leash_radius": 340,
+    "leash_radius": 480,
     "exp_reward": 80,
     "gold_bonus": 13,
     "passive_xp_interval": 75
@@ -52,14 +52,14 @@
       "mult": 0.65,
       "time": 2.0
     },
-    "charge_speed_mult": 1.0,
-    "regen_pct_per_sec": 0.0,
+    "charge_speed_mult": 1.45,
+    "regen_pct_per_sec": 0.6,
     "retreat": {
       "mode": "never",
       "ratio": 0.0
     },
     "wave_hunts_king_default": true,
-    "notes": "Босс-засадник: паутина замедляет 0.65×/2.0с (H2), не отступает, призыв паучат — v2; цель — гоблины (король только если рядом никого)."
+    "notes": "Босс-засадник: паутина замедляет 0.65×/2.0с (H2), не отступает, рывок ×1.45 на сближении, реген 0.6%/с у поста; цель — гоблины (король только если рядом никого)."
   },
   "spawn": {
     "biomes": [

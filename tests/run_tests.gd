@@ -425,6 +425,7 @@ func _init() -> void:
 	_test_meat_drops_and_appetite()
 	_test_ui_assets_layout()
 	_test_kartinochki_assets()
+	_test_ai_debug_snapshot()
 	print("[TEST] Done. passed=%d failed=%d" % [_passed, _failed])
 	if _failed > 0:
 		quit(1)
@@ -6044,6 +6045,14 @@ class StubShopWorld extends StubWorld:
 	func gear_tier_unlocked(tier: int) -> bool: return tier <= unlocked_tier
 	func goblin_shop_price_mult() -> float: return 1.0
 
+class StubCampHost extends StubWorld:
+	var camp: Node = null
+	var _camp_anchor_pos: Vector2 = Vector2.ZERO
+	var _camp_distance_ref: float = 0.0
+	var _camp_id_seq: int = 1
+	func _world_scale() -> float: return 1.0
+	func _show_note(_text: String) -> void: pass
+
 func _test_review_regressions() -> void:
 	var G = load("res://scripts/goblin.gd")
 	var MapGen = load("res://scripts/map_generator.gd")
@@ -6265,10 +6274,33 @@ func _test_camp_shop() -> void:
 	a2._sync_legacy_gear_tiers()
 	_assert(str(a2.gear_item("right").get("id", "")) == "sword" and int(a2.gear_item("right").get("tier", 0)) == 2 and str(a2.gear_item("armor").get("id", "")) == "armor", "shop: legacy snapshot migrates to slots")
 	a.free(); a2.free()
+	# Разбор стоянки: при приказе двигаться король покидает стоянку — лавка/кузня исчезают сразу.
+	var ML = load("res://scripts/main_lairs.gd")
+	var host_c = StubCampHost.new()
+	var hk = StubKing.new()
+	hk.has_target = false
+	hk.global_position = Vector2(100, 100)
+	host_c.king = hk
+	var camp_b = CampScript.new()
+	host_c.camp = camp_b
+	host_c.add_child(camp_b)
+	camp_b.global_position = Vector2(100, 100)
+	camp_b.setup(host_c, null, Vector2(100, 100), 2)
+	camp_b.tick(16.0)
+	_assert(camp_b.shop_open and camp_b.forge_open, "camp break: shop and forge opened before leaving")
+	host_c._camp_anchor_pos = Vector2(100, 100)
+	hk.global_position = Vector2(150, 100)
+	ML.update_camp(host_c, 0.1)
+	_assert(host_c.camp == camp_b and camp_b.active, "camp break: small shift without target keeps camp")
+	hk.has_target = true
+	ML.update_camp(host_c, 0.1)
+	_assert(host_c.camp == null and not camp_b.active and not camp_b.visible,
+		"camp break: move order hides/frees shop and forge immediately")
+	host_c.free()
+	sw2.free()
 	fake_camp.free()
 	sw3.free()
 	sw.free()
-	sw2.free()
 
 
 func _test_stage5_simulation_resilience() -> void:
@@ -7147,7 +7179,7 @@ func _test_stage_b1_hooks() -> void:
 	e5.setup(sm, sk, sw, Vector2.ZERO, no_patrol)
 	e5.max_hp = 100
 	e5.hp = 80
-	e5.regen_pct_per_sec = 0.01
+	e5.regen_pct_per_sec = 1.0
 	e5.lair = lair
 	e5._regen_combat_timer = 0.0
 	e5._lair_heal_timer = 0.0
@@ -7169,6 +7201,29 @@ func _test_stage_b1_hooks() -> void:
 	e5.hp = 80
 	e5._process(10.0)
 	_assert(e5.hp == 80, "stageB: H6 yields to active lair healing (cap 2.5%/s)")
+	# H6 + P4: боссы-стражи (lair=null) регенерируют у поста вне боя (проценты/с), не в CHASE и не сразу после урона.
+	var eb = EnemyS.new()
+	eb.enemy_type = ECat.enum_index("FALLEN_KNIGHT")
+	eb.setup(sm, sk, sw, Vector2.ZERO, no_patrol)
+	eb.role = "guard"
+	eb.lair = null
+	eb.max_hp = 1000
+	eb.hp = 500
+	eb._regen_combat_timer = 0.0
+	eb.state = EnemyS.EnemyState.GUARD
+	eb._process(10.0)
+	_assert(eb.hp == 550, "P4 bosses: guard boss regens 0.5%%/s at post out of combat (hp=%d)" % eb.hp)
+	eb.hp = 500
+	eb.state = EnemyS.EnemyState.CHASE
+	eb._regen_combat_timer = 0.0
+	eb._process(10.0)
+	_assert(eb.hp == 500, "P4 bosses: no regen in CHASE")
+	eb.hp = 500
+	eb.state = EnemyS.EnemyState.GUARD
+	eb._regen_combat_timer = 100.0
+	eb._process(10.0)
+	_assert(eb.hp == 500, "P4 bosses: combat window pauses boss regen")
+	eb.free()
 	e.free(); e2.free(); e3.free(); e4.free(); e5.free()
 	tgt.free(); lair.free(); far_lair.free(); sm.free(); sw.free(); sw4.free(); sk.free()
 	print("[TEST] stage_b1_hooks done")
@@ -7390,6 +7445,16 @@ func _test_stage_world_balance_fixes() -> void:
 	for boss_name: String in ["FALLEN_DRUID", "FALLEN_KNIGHT", "BONE_DRAGONKIN", "GOLIATH_SNAIL", "CROWNED_SPIDER", "BOG_KRAKEN"]:
 		var bt: int = ECat.enum_index(boss_name)
 		_assert(_boss_beats_ten_goblins(bt), "balance: %s kills ~10 lvl7 goblins without potions" % boss_name)
+		# P4: отдельный HP-бар 64×6 над спрайтом, у guard-босса шум не снимает пост.
+		var be = EnemyS.new()
+		be.enemy_type = bt
+		be._apply_type_stats()
+		var br: Rect2 = be.boss_bar_rect(0.0)
+		_assert(br.size.is_equal_approx(Vector2(64, 6)) and absf(br.position.x + 32.0) < 0.001 and br.position.y < (-50.0 if be.type_tier <= 7 else -70.0),
+			"P4 bosses: %s boss bar is 64x6 above sprite (y=%.1f)" % [boss_name, br.position.y])
+		be.role = "guard"
+		_assert(not be._try_hear_noise(), "P4 bosses: %s guard ignores noise" % boss_name)
+		be.free()
 	# Кривая роста монстров привязана к тиру: высокие тиры растут быстрее и сильнее за уровень.
 	var tier_types: Array = ["FIELD_HARRIER", "RAT", "FOREST_SPIDER", "ARCHER", "ROAD_RAIDER", "MOSS_TROLL"]
 	var prev_time_per_level: float = 1.0e9
@@ -7500,3 +7565,34 @@ func _boss_beats_ten_goblins(boss_type: int) -> bool:
 		if float(g["hp"]) > 0.0:
 			return false
 	return bhp > 0.0
+
+func _test_ai_debug_snapshot() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var sw = StubWorld.new()
+	var sk = StubKing.new()
+	var sm = StubSquadMap.new()
+	var g = G.new()
+	g.goblin_type = G.GoblinType.WARRIOR
+	g._apply_type_base_stats()
+	g._recalc_stats()
+	g.world = sw
+	g.king = sk
+	g.map = sm
+	g.global_position = Vector2.ZERO
+	sk.global_position = Vector2.ZERO
+	sw.king = sk
+	sw.goblins_list = [g]
+	var snap: Dictionary = g.debug_ai_snapshot(true)
+	_assert(snap.has("drives") and snap.has("intent") and snap.has("threat") and snap.has("plan") and snap.has("last_candidates"),
+		"AI debug: snapshot has drives/intent/threat/plan/candidates")
+	_assert((snap["drives"] as Dictionary).size() >= 8 and (snap["drives"] as Dictionary).has("fear"),
+		"AI debug: snapshot exposes drives")
+	var pl: Dictionary = snap["plan"]
+	_assert(pl.has("state") and pl.has("choice") and pl.has("needs_commit") and pl.has("path_fail_streak"),
+		"AI debug: plan exposes state/choice/commit/path_fail")
+	var no_c: Dictionary = g.debug_ai_snapshot(false)
+	_assert((no_c["last_candidates"] as Array).is_empty(), "AI debug: candidates can be omitted for cheap polling")
+	# Снимок не должен требовать HUD/data-only и не меняет состояние/намерение.
+	_assert(g.hp > 0 and int(snap.get("level", 0)) == int(g.level), "AI debug: snapshot is side-effect free")
+	g.free(); sw.free(); sk.free(); sm.free()
+	print("[TEST] ai_debug_snapshot done")

@@ -423,6 +423,7 @@ var _last_logged_reason: String = ""
 var _last_logged_score: float = 0.0
 var _last_logged_target: String = ""
 var _last_candidates_summary: String = ""
+var _last_candidates_debug: Array = []
 var _no_attack_log_cd: float = 0.0
 var _stuck_check_t: float = 0.0
 var _stuck_last_pos: Vector2 = Vector2.ZERO
@@ -2562,6 +2563,7 @@ func _decide_impl() -> void:
 			if all_slim.size() >= 8:
 				break
 		extra["all_candidates"] = all_slim
+		_last_candidates_debug = all_slim.duplicate(true)
 		if best_action == "attack" and _attack_target != null and is_instance_valid(_attack_target):
 			extra["ratio"] = float(plan.get("ratio", 0.0))
 			extra["required"] = float(plan.get("required", 0.0))
@@ -3664,6 +3666,64 @@ func _record_decision(action: String, reason: String, score: float, target: Vari
 			parts.append(str(c.get("action","")) + ":" + str(snappedf(float(c.get("score",0.0)), 0.01)) + "(" + str(c.get("reason","")) + ")")
 		_last_candidates_summary = " | ".join(parts)
 	GWApi.record_decision(world, d)
+
+func debug_ai_snapshot(include_candidates: bool = true) -> Dictionary:
+	# Компактный снимок ИИ гоблина для отладочной панели/тестов (без побочных эффектов и RNG).
+	var ne: Node2D = _find_nearest_enemy()
+	var nearest_type: int = -1
+	var nearest_dist: float = -1.0
+	if ne != null and is_instance_valid(ne):
+		nearest_dist = global_position.distance_to(ne.global_position)
+		if "enemy_type" in ne:
+			nearest_type = int(ne.enemy_type)
+	var cands: Array = []
+	if include_candidates:
+		for c: Variant in _last_candidates_debug:
+			if c is Dictionary:
+				cands.append({
+					"action": str((c as Dictionary).get("action", "")),
+					"score": float((c as Dictionary).get("score", 0.0)),
+					"reason": str((c as Dictionary).get("reason", "")),
+				})
+	return {
+		"name": goblin_name,
+		"type": int(goblin_type),
+		"type_name": str(GoblinType.keys()[clampi(int(goblin_type), 0, GoblinType.keys().size() - 1)]) if goblin_type < GoblinType.keys().size() else str(goblin_type),
+		"personality": personality,
+		"level": level,
+		"hp_ratio": float(hp) / float(maxi(1, max_hp)),
+		"motivation": carry_motivation,
+		"drives": drives.duplicate(),
+		"intent": _last_choice_action if _last_choice_action != "" else _current_choice,
+		"last_action": _last_logged_action,
+		"last_reason": _last_logged_reason,
+		"last_score": _last_logged_score,
+		"last_target": _last_logged_target,
+		"last_candidates": cands,
+		"threat": {
+			"under_attack": _under_attack_now(),
+			"king_in_danger": _king_in_danger(),
+			"nearest_enemy_type": nearest_type,
+			"nearest_enemy_dist": nearest_dist,
+			"burst_damage": _burst_damage,
+			"morale": _morale,
+		},
+		"plan": {
+			"state": str(state),
+			"choice": _current_choice,
+			"attack_target": _entity_name(_attack_target),
+			"gather_target": _entity_name(_gather_target),
+			"shop_trip": _shop_trip_kind,
+			"exp_goal": _exp_goal_kind,
+			"flag_hold_timer": _flag_hold_timer,
+			"want_carry": bool(get_meta("want_carry", false)),
+			"want_loot": bool(get_meta("want_loot", false)),
+			"carry_need": _carry_need_factor(),
+			"needs_commit": _needs_commit_action,
+			"needs_commit_cd": _needs_commit_cd,
+			"path_fail_streak": _path_fail_streak,
+		},
+	}
 
 func _on_arrived() -> void:
 	# Экспедиция: пришли на ключ/клетку — стоим и держим точку (канал ведёт Expedition._process).

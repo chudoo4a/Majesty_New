@@ -23,20 +23,20 @@
     "dark_forest"
   ],
   "description_ru": "Друид-отступник — уникальный босс каменного круга: дальний кастер с пробитием брони; в v2 задуман как хилер/призыватель зверей.",
-  "design_notes_ru": "T7 уникальный босс: 190 HP/25 dmg (поднят повторно); не в волнах/логовах.",
+  "design_notes_ru": "T7 уникальный босс-кастер (каменный круг): HP 4500, урон 95 (пробитие брони), броня 10, кайт backoff, реген 0.8%/с вне боя у поста, не отступает; не в волнах/логовах.",
   "stats": {
-    "base_hp": 1180,
+    "base_hp": 4486,
     "strength": 14,
     "agility": 4,
-    "armor": 8,
+    "armor": 10,
     "armor_pen": 4,
-    "base_dmg": 48,
-    "base_speed": 56,
-    "base_cooldown": 1.48,
+    "base_dmg": 88,
+    "base_speed": 58,
+    "base_cooldown": 1.45,
     "attack_range": 150,
-    "aggro_range": 260,
+    "aggro_range": 420,
     "home_radius": 120,
-    "leash_radius": 320,
+    "leash_radius": 460,
     "exp_reward": 42,
     "gold_bonus": 6,
     "passive_xp_interval": 55
@@ -52,13 +52,13 @@
       "time": 0.0
     },
     "charge_speed_mult": 1.0,
-    "regen_pct_per_sec": 0.0,
+    "regen_pct_per_sec": 0.8,
     "retreat": {
-      "mode": "default",
-      "ratio": 0.3
+      "mode": "never",
+      "ratio": 0.0
     },
     "wave_hunts_king_default": true,
-    "notes": "Умный дальний кастер: range 150, кайт H1; лечение/шипы — v2 (только с капом и не в волнах); в v1 — дальник с pen 2."
+    "notes": "Умный дальний кастер: range 150, кайт H1; у поста-стража регенерирует 0.8%/с вне боя (4 с после урона), не отступает; цель — гоблины/король только в своём POI (guard)."
   },
   "spawn": {
     "biomes": [

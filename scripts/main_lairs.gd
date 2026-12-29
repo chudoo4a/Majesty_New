@@ -310,17 +310,21 @@ static func update_camp(host, delta: float) -> void:
 	if host.king == null or not is_instance_valid(host.king):
 		return
 	# Стоянка появляется, когда король стоит на месте без цели переноски.
+	if host.camp != null and is_instance_valid(host.camp):
+		# Стоянка разбирается сразу при приказе королю двигаться (has_target) или когда он
+		# отошёл от неё дальше break_dist: кузня/лавка и палатки исчезают вместе со стоянкой.
+		var moved_from_camp: float = host.king.global_position.distance_to(host.camp.global_position)
+		if host.king.has_target or moved_from_camp > CampScript.radius_cfg(host, "break_dist"):
+			break_camp(host, "king_moved")
+		else:
+			# Пока стоянка стоит, якорь простоя привязан к ней (король может топтаться рядом).
+			host._camp_anchor_pos = host.camp.global_position
+			host.camp.tick(delta)
+		return
 	var moved: float = host.king.global_position.distance_to(host._camp_anchor_pos)
 	if moved > 10.0:
 		host._camp_anchor_pos = host.king.global_position
 		host._camp_distance_ref = 0.0
-	if host.camp != null and is_instance_valid(host.camp):
-		# Король двинулся достаточно далеко — стоянка разбирается.
-		if moved > CampScript.radius_cfg(host, "break_dist"):
-			break_camp(host, "king_moved")
-		else:
-			host.camp.tick(delta)
-		return
 	# Не ставим лагерь при активной цели переноса или пока король уже едет.
 	if host.king.has_target:
 		host._camp_distance_ref = 0.0

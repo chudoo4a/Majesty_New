@@ -24,11 +24,11 @@ TIER_CORRIDOR = {
     4: (20, 48, 4, 9),
     5: (22, 52, 6, 10),
     6: (45, 75, 8, 14),
-    # T7–T10 — боссы-POI (усилены 29.12.2026: должны выдерживать ~10 средних гоблинов без зелий).
-    7: (45, 1250, 10, 60),
-    8: (90, 1750, 16, 75),
-    9: (150, 2350, 20, 100),
-    10: (200, 3050, 30, 130),
+    # T7–T10 — боссы-POI (усилены 29.12.2026: испытание для отряда 10–12 гоблинов 6–8 ур., но убиваемы).
+    7: (3000, 4700, 80, 125),
+    8: (4000, 5000, 85, 130),
+    9: (3800, 4500, 90, 110),
+    10: (4800, 5600, 95, 115),
 }
 
 REQUIRED_CARD = [
@@ -221,7 +221,10 @@ class Validator:
                 "passive_xp_interval": s["passive_xp_interval"],
                 "is_smart": a["is_smart"], "neutral": a["neutral"], "prefers_king": a["prefers_king"],
                 "kiting": a["kiting"], "slow_mult": a["slow_on_hit"]["mult"],
-                "slow_time": a["slow_on_hit"]["time"], "retreat_mode": a["retreat"]["mode"],
+                "slow_time": a["slow_on_hit"]["time"],
+                "charge_speed_mult": float(a.get("charge_speed_mult", 1.0)),
+                "regen_pct_per_sec": float(a.get("regen_pct_per_sec", 0.0)),
+                "retreat_mode": a["retreat"]["mode"],
                 "is_boss": bool(card["spawn"]["boss"]), "sheet_id": card["id"],
             }
             for key, val in checks.items():
@@ -233,7 +236,9 @@ class Validator:
             stats = card["stats"]
             tier = card["tier"]
             d = self.derive_l1(stats)
-            lo_hp, hi_hp, lo_dmg, hi_dmg = TIER_CORRIDOR[tier]
+            # T7–T10 — коридоры боссов-POI; обычные монстры высокого тира (BRUTE T7) — по коридору T6.
+            corridor_tier = tier if (tier < 7 or bool(card["spawn"].get("boss", False))) else 6
+            lo_hp, hi_hp, lo_dmg, hi_dmg = TIER_CORRIDOR[corridor_tier]
             if not (lo_hp <= d["hp"] <= hi_hp):
                 self.err(f"{cid}: HP ур.1={d['hp']} вне коридора T{tier} ({lo_hp}..{hi_hp})")
             if not (lo_dmg <= d["dmg"] <= hi_dmg):
@@ -258,6 +263,12 @@ class Validator:
             retreat = ai.get("retreat", {})
             if retreat.get("mode") not in ("default", "ratio", "never"):
                 self.err(f"{cid}: недопустимый retreat.mode")
+            charge = float(ai.get("charge_speed_mult", 1.0))
+            if not (1.0 <= charge <= 2.0):
+                self.err(f"{cid}: charge_speed_mult={charge} вне [1.0..2.0]")
+            regen = float(ai.get("regen_pct_per_sec", 0.0))
+            if not (0.0 <= regen <= 3.0):
+                self.err(f"{cid}: regen_pct_per_sec={regen} вне [0..3.0]")
             if retreat.get("mode") == "ratio" and retreat.get("ratio", 0) <= 0:
                 self.err(f"{cid}: retreat.mode=ratio с нулевым порогом")
             if retreat.get("mode") == "never" and retreat.get("ratio", 0) != 0:

@@ -82,11 +82,24 @@ var _hold_until: float = 0.0
 var _loot_pause_until: float = 0.0
 var _loot_pause_cd: float = 0.0
 var _last_rally_at: float = -999.0
+var _last_camp_at: float = -999.0
+var _camp_cd_until: float = 0.0
+var _camp_until: float = 0.0
+var _camp_walk_until: float = 0.0
+var _camp_active: bool = false
+var _retreat_until: float = 0.0
+var _retreat_pos: Vector2 = Vector2.ZERO
+var _defend_until: float = 0.0
+var _march_until: float = 0.0
+var _lair_attempts: int = 0
+var _last_raid_at: float = -999.0
+var _was_defending: bool = false
 var _bot_counters: Dictionary = {
 	"bot_food": 0, "bot_drum": 0, "bot_whip": 0, "bot_gold_lure": 0,
 	"bot_hire": 0, "bot_hire_warrior": 0, "bot_hire_archer": 0, "bot_hire_drummer": 0,
 	"bot_hire_carrier": 0, "bot_hire_peon": 0, "bot_hire_gatherer": 0,
 	"bot_revive": 0, "bot_upgrade": 0,
+	"bot_camps": 0, "bot_camp_ticks": 0, "bot_retreats": 0, "bot_defends": 0,
 	"bot_bounty_enemy": 0, "bot_bounty_lair": 0, "bot_village_raid": 0,
 	"bot_explore": 0, "bot_rally": 0, "bot_target_changes": 0, "bot_goal_changes": 0,
 	"bot_loot_pauses": 0, "bot_collect_flag": 0,
@@ -270,14 +283,19 @@ func _count_active(main_node: Node, type: int) -> int:
 # =====================================================================
 
 func _planner_signature(main_node: Node) -> String:
-	if mode == "aggressive":
-		return "aggressive"
 	var ids: Array = []
 	for l: Variant in main_node.get_lairs():
 		if is_instance_valid(l) and bool(l.alive):
 			ids.append(str(int(l.lair_id)))
 	ids.sort()
-	return "%s|%s" % [mode, ",".join(ids)]
+	var b_ids: Array = []
+	for e: Variant in main_node.get_enemies():
+		if is_instance_valid(e) and ("alive" in e and not bool(e.alive)):
+			continue
+		if is_instance_valid(e) and ("is_boss" in e and bool(e.is_boss)):
+			b_ids.append(str(e.name))
+	b_ids.sort()
+	return "%s|%s|%s" % [mode, ",".join(ids), ",".join(b_ids)]
 
 func _lair_avoid_radius(lair: Node) -> float:
 	var rr: float = float(lair.roam_radius) if "roam_radius" in lair else 600.0
@@ -304,13 +322,18 @@ func _update_planner(main_node: Node, force: bool = false) -> void:
 				var c := Vector2i(x, y)
 				if not main_node.map.is_walkable(c):
 					_planner.set_point_solid(c, true)
-	if mode == "aggressive" and not long_run:
-		_planner.update()
-		return
 	var lairs: Array = []
 	for l: Variant in main_node.get_lairs():
 		if is_instance_valid(l) and bool(l.alive):
 			lairs.append({"pos": (l as Node2D).global_position, "r": _lair_avoid_radius(l)})
+	var bosses: Array = []
+	if not long_run:
+		for e: Variant in main_node.get_enemies():
+			if not is_instance_valid(e) or ("is_boss" in e and not bool(e.is_boss)):
+				continue
+			if "alive" in e and not bool(e.alive):
+				continue
+			bosses.append((e as Node2D).global_position)
 	var villages: Array = []
 	if mode == "stealth":
 		for v: Variant in main_node.get_villages():
@@ -340,6 +363,12 @@ func _update_planner(main_node: Node, force: bool = false) -> void:
 						w += 3.0
 			if long_run and wpos.distance_to(_finish_world) < 280.0:
 				w += 5.0
+			if not long_run and not bosses.is_empty():
+				var boss_w: float = 10.0 if mode == "stealth" else (7.0 if mode == "balanced" else 4.0)
+				for bp: Vector2 in bosses:
+					var bd: float = wpos.distance_to(bp)
+					if bd < 520.0:
+						w += boss_w * (1.2 - bd / 520.0)
 			if w > 1.0:
 				_planner.set_point_weight_scale(c2, w)
 	_planner.update()
@@ -637,6 +666,360 @@ func _choose_long_goal(main_node: Node, kpos: Vector2, lairs: Array) -> void:
 	_long_phase_until = elapsed + 10.0
 	_set_goal(main_node, "hold", kpos)
 
+func _wounded_count(goblins: Array) -> int:
+	var n: int = 0
+	for g: Variant in goblins:
+		if is_instance_valid(g) and ("hp" in g) and ("max_hp" in g):
+			if float(g.hp) < 0.60 * float(maxi(1, int(g.max_hp))):
+				n += 1
+	return n
+
+func _max_personal_gold(goblins: Array) -> int:
+	var m: int = 0
+	for g: Variant in goblins:
+		if is_instance_valid(g) and ("personal_gold" in g):
+			m = maxi(m, int(g.personal_gold))
+	return m
+
+func _combat_counts(goblins: Array) -> Dictionary:
+	var warriors: int = 0
+	var archers: int = 0
+	var drummers: int = 0
+	for g: Variant in goblins:
+		if not is_instance_valid(g):
+			continue
+		var t: int = int(g.goblin_type)
+		if t == int(Goblin.GoblinType.WARRIOR):
+			warriors += 1
+		elif t == int(Goblin.GoblinType.ARCHER):
+			archers += 1
+		elif t == int(Goblin.GoblinType.DRUMMER):
+			drummers += 1
+	return {"warriors": warriors, "archers": archers, "drummers": drummers, "combat": warriors + archers}
+
+func _min_push_time() -> float:
+	# Не спидран: минимальное время на подготовку; дальше решают армия/HP/сила отряда.
+	return clampf(sim_seconds * 0.35, 180.0, 280.0)
+
+func _is_ready_to_push(main_node: Node, goblins: Array, kpos: Vector2) -> bool:
+	var king = main_node.king
+	if king == null:
+		return false
+	var hpr: float = float(king.hp) / float(maxi(1, int(king.max_hp)))
+	var cc: Dictionary = _combat_counts(goblins)
+	var min_n: int = 12 if mode == "stealth" else 13
+	var min_combat: int = 4 if mode == "stealth" else 5
+	if goblins.size() < min_n or int(cc.get("combat", 0)) < min_combat or hpr < 0.70:
+		return false
+	return true
+
+func _point_safe_for_camp(main_node: Node, pos: Vector2, lairs: Array) -> bool:
+	if pos.distance_to(_finish_world) < 200.0:
+		return false
+	for l: Variant in lairs:
+		if not is_instance_valid(l) or not bool(l.alive):
+			continue
+		var rr: float = float(l.roam_radius) if "roam_radius" in l else 600.0
+		if pos.distance_to((l as Node2D).global_position) < minf(maxf(240.0, rr * 0.38), 440.0):
+			return false
+	if main_node.has_method("get_villages"):
+		for v: Variant in main_node.get_villages():
+			if is_instance_valid(v) and v is Node2D and (not ("state" in v) or int(v.state) < 5):
+				if pos.distance_to((v as Node2D).global_position) < 260.0:
+					return false
+	if _enemies_within_count(main_node, pos, 220.0) > 0:
+		return false
+	if not long_run:
+		for e: Variant in main_node.get_enemies():
+			if is_instance_valid(e) and ("is_boss" in e and bool(e.is_boss)) and (not ("alive" in e) or bool(e.alive)):
+				if pos.distance_to((e as Node2D).global_position) < 520.0:
+					return false
+	return true
+
+func _find_safe_point(main_node: Node, kpos: Vector2, lairs: Array, avoid_pos: Vector2, min_avoid: float, max_radius: float) -> Vector2:
+	var map_node = main_node.map
+	if map_node == null:
+		return Vector2.ZERO
+	var best: Vector2 = Vector2.ZERO
+	var best_score: float = 1e12
+	var radii: Array = [240.0, 380.0, 500.0] if max_radius >= 500.0 else [230.0, 360.0]
+	for dist_v: Variant in radii:
+		var dist: float = float(dist_v)
+		if dist > max_radius + 30.0:
+			continue
+		for i in range(12):
+			var ang: float = TAU * float(i) / 12.0
+			if avoid_pos != Vector2.ZERO:
+				var away: Vector2 = kpos - avoid_pos
+				if away.length() > 1.0:
+					var a0: float = away.angle()
+					if i % 2 == 0:
+						ang = a0 + (float(i / 2) - 1.5) * 0.5
+			var cand_raw: Vector2 = kpos + Vector2(cos(ang), sin(ang)) * dist
+			if cand_raw.distance_to(_finish_world) < 300.0:
+				continue
+			if avoid_pos != Vector2.ZERO and cand_raw.distance_to(avoid_pos) < min_avoid:
+				continue
+			var cell: Vector2i = _world_cell(cand_raw)
+			if cell == Vector2i(-1, -1):
+				continue
+			var cand: Vector2 = _cell_world(cell)
+			if cand.distance_to(kpos) > max_radius + 40.0:
+				continue
+			if not _point_safe_for_camp(main_node, cand, lairs):
+				continue
+			if map_node.has_method("same_component") and not map_node.same_component(kpos, cand):
+				continue
+			if map_node.has_method("get_path_world"):
+				var ep: PackedVector2Array = map_node.get_path_world(kpos, cand)
+				if ep.is_empty() or ep[ep.size() - 1].distance_to(cand) > float(map_node.tile_size) + 12.0:
+					continue
+			var score: float = cand.distance_to(kpos)
+			if avoid_pos != Vector2.ZERO:
+				score += maxf(0.0, min_avoid - cand.distance_to(avoid_pos)) * 2.0
+			if score < best_score:
+				best_score = score
+				best = cand
+	return best
+
+func _point_ok_for_retreat(main_node: Node, pos: Vector2, lairs: Array) -> bool:
+	if _enemies_within_count(main_node, pos, 240.0) > 0:
+		return false
+	for l: Variant in lairs:
+		if not is_instance_valid(l) or not bool(l.alive):
+			continue
+		var rr: float = float(l.roam_radius) if "roam_radius" in l else 600.0
+		if pos.distance_to((l as Node2D).global_position) < minf(maxf(360.0, rr * 0.65), 760.0):
+			return false
+	if main_node.has_method("get_villages"):
+		for v: Variant in main_node.get_villages():
+			if is_instance_valid(v) and v is Node2D and (not ("state" in v) or int(v.state) < 5):
+				if pos.distance_to((v as Node2D).global_position) < 360.0:
+					return false
+	return true
+
+func _find_retreat_point(main_node: Node, kpos: Vector2, _lairs: Array, enemy_pos: Vector2) -> Vector2:
+	var map_node = main_node.map
+	if map_node == null:
+		return Vector2.ZERO
+	var away: Vector2 = kpos - enemy_pos
+	var base_ang: float = away.angle() if away.length() > 1.0 else 0.0
+	var best: Vector2 = Vector2.ZERO
+	var best_score: float = -1e12
+	for dist_v: Variant in [280.0, 380.0, 480.0, 560.0]:
+		var dist: float = float(dist_v)
+		for i in range(11):
+			var ang: float = base_ang + (float(i) - 5.0) * 0.42
+			var raw: Vector2 = kpos + Vector2(cos(ang), sin(ang)) * dist
+			if raw.distance_to(_finish_world) < 90.0:
+				continue
+			var cell: Vector2i = _world_cell(raw)
+			if cell == Vector2i(-1, -1):
+				continue
+			var cand: Vector2 = _cell_world(cell)
+			if cand.distance_to(kpos) > 620.0 or cand.distance_to(kpos) < 80.0:
+				continue
+			if map_node.has_method("same_component") and not map_node.same_component(kpos, cand):
+				continue
+			if map_node.has_method("get_path_world"):
+				var ep: PackedVector2Array = map_node.get_path_world(kpos, cand)
+				if ep.is_empty() or ep[ep.size() - 1].distance_to(cand) > float(map_node.tile_size) + 12.0:
+					continue
+			# Дистанция до БЛИЖАЙШЕГО врага (не только до текущего) — уходим из-под волны.
+			var nearest_d: float = 9999.0
+			for e: Variant in main_node.get_enemies():
+				if not is_instance_valid(e) or ("alive" in e and not bool(e.alive)):
+					continue
+				nearest_d = minf(nearest_d, cand.distance_to((e as Node2D).global_position))
+			if nearest_d < kpos.distance_to(enemy_pos) + 40.0:
+				continue
+			var score: float = nearest_d - cand.distance_to(kpos) * 0.2
+			if score > best_score:
+				best_score = score
+				best = cand
+	return best
+
+func _try_survival_overlay(main_node: Node, kpos: Vector2, goblins: Array) -> bool:
+	var king = main_node.king
+	if king == null:
+		return false
+	var hpr: float = float(king.hp) / float(maxi(1, int(king.max_hp)))
+	var under: bool = bool(king.under_attack_timer > 0.0)
+	var e260: int = _enemies_within_count(main_node, kpos, 260.0)
+	var nearest: Node = _nearest_enemy(main_node, kpos, 560.0)
+	if _retreat_until > elapsed and _retreat_pos != Vector2.ZERO:
+		_camp_active = false
+		_camp_walk_until = 0.0
+		_set_goal(main_node, "retreat", _retreat_pos)
+		return true
+	# Атака по королю или критический HP — сразу отходим, поднимая эскорт (гоблины идут за королём).
+	var army_small: bool = goblins.size() <= 3
+	if nearest != null and (under or (e260 >= 1 and hpr < 0.62) or (under and army_small)):
+		var lairs: Array = _alive_lairs(main_node)
+		var away: Vector2 = _find_retreat_point(main_node, kpos, lairs, (nearest as Node2D).global_position)
+		if away != Vector2.ZERO:
+			if not _was_defending:
+				_was_defending = true
+				_bot_counters["bot_defends"] = int(_bot_counters.get("bot_defends", 0)) + 1
+			_retreat_pos = away
+			_retreat_until = elapsed + 3.5
+			_camp_active = false
+			_camp_walk_until = 0.0
+			_camp_cd_until = maxf(_camp_cd_until, elapsed + 25.0)
+			_bot_counters["bot_retreats"] = int(_bot_counters.get("bot_retreats", 0)) + 1
+			_set_goal(main_node, "retreat", away)
+			return true
+	if under and nearest != null:
+		# Нет безопасной точки отхода — стоим и даём отряду бой (но не дольше 3 с подряд).
+		if not _was_defending:
+			_was_defending = true
+			_bot_counters["bot_defends"] = int(_bot_counters.get("bot_defends", 0)) + 1
+			_defend_until = elapsed + 3.0
+		if elapsed < _defend_until:
+			_set_goal(main_node, "hold", kpos)
+			return true
+		_defend_until = elapsed + 2.0
+		_set_goal(main_node, "hold", kpos)
+		return true
+	_was_defending = false
+	return false
+
+func _try_camp_goal(main_node: Node, kpos: Vector2, goblins: Array, lairs: Array) -> bool:
+	var king = main_node.king
+	if king == null:
+		return false
+	var under: bool = bool(king.under_attack_timer > 0.0)
+	if _camp_active:
+		if elapsed >= _camp_until and not under:
+			_camp_active = false
+			return false
+		# Стоим на стоянке, пока короля не атаковали: волну встречает отряд у флага/палаток;
+		# при атаке выше сработает отход с эскортом (и стоянка разберётся по break_dist).
+		if under:
+			_camp_active = false
+			_camp_cd_until = maxf(_camp_cd_until, elapsed + 15.0)
+			return false
+		_bot_counters["bot_camp_ticks"] = int(_bot_counters.get("bot_camp_ticks", 0)) + 1
+		_set_goal(main_node, "hold", kpos)
+		return true
+	if elapsed < 55.0 or elapsed > sim_seconds * 0.90:
+		return false
+	# Начинаем стоянку только когда поблизости нет врагов (волна/стаи/вылазки перебиты).
+	if under or _enemies_within_count(main_node, kpos, 620.0) > 0:
+		return false
+	if elapsed < _camp_cd_until:
+		return false
+	var hpr: float = float(king.hp) / float(maxi(1, int(king.max_hp)))
+	var wounded: int = _wounded_count(goblins)
+	var rich: int = _max_personal_gold(goblins)
+	var need_heal: bool = hpr < 0.72 or wounded >= maxi(2, int(ceil(float(goblins.size()) * 0.30)))
+	var need_shop: bool = rich >= 35 and elapsed - _last_camp_at > 75.0
+	if not (need_heal or need_shop):
+		return false
+	# Если текущая точка небезопасна — сначала дойти до безопасной площадки, затем встать.
+	if not _point_safe_for_camp(main_node, kpos, lairs):
+		if _goal_kind == "camp_walk" and kpos.distance_to(_goal_pos) > 56.0 and elapsed < _camp_walk_until:
+			return true
+		var spot: Vector2 = _find_safe_point(main_node, kpos, lairs, Vector2.ZERO, 0.0, 480.0)
+		if spot == Vector2.ZERO or spot.distance_to(kpos) < 60.0:
+			return false
+		_camp_walk_until = elapsed + 22.0
+		_set_goal(main_node, "camp_walk", spot)
+		return true
+	_camp_active = true
+	var hold: float = 48.0 if rich >= 110 else 42.0
+	_camp_until = minf(elapsed + hold, sim_seconds * 0.93)
+	_last_camp_at = elapsed
+	_camp_cd_until = elapsed + 150.0
+	_bot_counters["bot_camps"] = int(_bot_counters.get("bot_camps", 0)) + 1
+	if bool(king.has_target):
+		king.clear_target()
+	_set_goal(main_node, "hold", kpos)
+	return true
+
+func _pick_lair_goal(main_node: Node, kpos: Vector2, lairs: Array, max_dist: float, min_finish_dist: float) -> Node:
+	var best: Node = null
+	var best_d: float = 1e12
+	for l: Variant in lairs:
+		if not is_instance_valid(l) or not bool(l.alive):
+			continue
+		if _long_lair_skipped(l):
+			continue
+		var lp: Vector2 = (l as Node2D).global_position
+		if lp.distance_to(_finish_world) < min_finish_dist:
+			continue
+		var d: float = kpos.distance_to(lp)
+		if d > max_dist or d < 120.0:
+			continue
+		if d < best_d:
+			best_d = d
+			best = l
+	return best
+
+func _next_march_point(main_node: Node, kpos: Vector2) -> Vector2:
+	var map_node = main_node.map
+	if map_node == null:
+		return kpos
+	var pts: Array = []
+	if _planner != null:
+		var start_cell: Vector2i = _world_cell(kpos)
+		if start_cell != Vector2i(-1, -1):
+			var cells: Array = _planner.get_id_path(start_cell, _finish_cell)
+			for c: Variant in cells:
+				pts.append(_cell_world(c))
+	if pts.is_empty():
+		if map_node.has_method("get_path_world"):
+			var path: PackedVector2Array = map_node.get_path_world(kpos, _finish_world)
+			for pp: Vector2 in path:
+				pts.append(pp)
+		else:
+			return _finish_world
+	if pts.size() < 2:
+		return kpos
+	var total: float = kpos.distance_to(pts[0])
+	for i in range(1, pts.size()):
+		total += pts[i].distance_to(pts[i - 1])
+	if total < 360.0:
+		return kpos
+	var want: float = clampf(total * 0.35, 280.0, 560.0)
+	var acc: float = 0.0
+	var pt: Vector2 = pts[pts.size() - 1]
+	for i in range(pts.size()):
+		var prev: Vector2 = kpos if i == 0 else pts[i - 1]
+		acc += (pts[i] as Vector2).distance_to(prev)
+		if acc >= want:
+			pt = pts[i]
+			break
+	# Не подходить к порталу/финишу до готовности (не заканчиваем матч раньше времени).
+	if pt.distance_to(_finish_world) < 380.0:
+		pt = kpos
+		for i in range(pts.size() - 1, -1, -1):
+			if (pts[i] as Vector2).distance_to(_finish_world) >= 380.0:
+				pt = pts[i]
+				break
+	if pt.distance_to(kpos) < 80.0:
+		# взять более дальнюю точку маршрута
+		for i in range(pts.size()):
+			if (pts[i] as Vector2).distance_to(kpos) >= 180.0 and (pts[i] as Vector2).distance_to(_finish_world) >= 380.0:
+				pt = pts[i]
+				break
+	return _snap_pos(pt)
+
+func _march_toward_portal(main_node: Node, kpos: Vector2) -> void:
+	if _goal_kind == "hold" and elapsed < _march_until:
+		return
+	if _goal_kind == "march" and elapsed < _march_until:
+		if kpos.distance_to(_goal_pos) > 70.0:
+			return
+		_march_until = 0.0
+	var wp: Vector2 = _next_march_point(main_node, kpos)
+	if wp.distance_to(kpos) < 40.0:
+		_set_goal(main_node, "hold", kpos)
+		_march_until = elapsed + 3.0
+		return
+	_march_until = elapsed + 32.0
+	_set_goal(main_node, "march", wp)
+
 func _update_goal(main_node: Node) -> void:
 	_update_planner(main_node)
 	var king = main_node.king
@@ -645,11 +1028,23 @@ func _update_goal(main_node: Node) -> void:
 	if long_run:
 		_choose_long_goal(main_node, kpos, lairs)
 		return
+	var goblins: Array = _alive_goblins(main_node)
+	if _try_survival_overlay(main_node, kpos, goblins):
+		return
 	if objective_mode != "legacy" and ("expedition" in main_node) and main_node.expedition != null:
+		if _try_camp_goal(main_node, kpos, goblins, lairs):
+			return
 		_choose_expedition_goal(main_node, kpos)
 		return
-	if mode == "stealth":
+	# Почти у портала — входим, не стоим рядом под волнами.
+	if kpos.distance_to(_finish_world) < 460.0:
+		_camp_active = false
 		_set_goal(main_node, "finish", _finish_world)
+		return
+	if _try_camp_goal(main_node, kpos, goblins, lairs):
+		return
+	if mode == "stealth":
+		_choose_stealth_goal(main_node, kpos, lairs)
 		return
 	if mode == "aggressive":
 		_choose_aggressive_goal(main_node, kpos, lairs)
@@ -734,81 +1129,110 @@ func _choose_aggressive_goal(main_node: Node, kpos: Vector2, lairs: Array) -> vo
 	var goblins: Array = _alive_goblins(main_node)
 	if _hold_collect_active(main_node):
 		return
-	var finish_push: bool = elapsed >= sim_seconds * 0.58 or goblins.size() < 4
+	var king = main_node.king
+	var hpr: float = float(king.hp) / float(maxi(1, int(king.max_hp)))
+	var cc: Dictionary = _combat_counts(goblins)
+	var fallback: bool = elapsed >= sim_seconds * 0.70
 	# текущая цель-логово
 	if _goal_kind == "lair" and _goal_lair != null and is_instance_valid(_goal_lair):
 		if not bool(_goal_lair.alive):
-			if finish_push:
-				_set_goal(main_node, "finish", _finish_world)
-			else:
-				_begin_collect(main_node, _goal_lair)
+			_begin_collect(main_node, _goal_lair)
+			_goal_lair = null
 			return
-		if finish_push or elapsed - _goal_started_at > 42.0:
-			_skipped_lairs[int(_goal_lair.lair_id)] = true
-			_set_goal(main_node, "finish", _finish_world)
+		if elapsed - _goal_started_at > 45.0 or goblins.size() < 10 or hpr < 0.60:
+			_skipped_lairs[int(_goal_lair.lair_id)] = elapsed + 60.0
+			_goal_lair = null
+			_goal_pos = kpos
+		else:
+			_goal_pos = _aggro_lair_standoff
 			return
-		_goal_pos = _aggro_lair_standoff
+	# Ранний набор отряда: только короткая стартовая пауза, дальше идём/качаемся, не стоим до таймаута.
+	if not fallback and elapsed < 35.0:
+		_set_goal(main_node, "hold", kpos)
 		return
-	if finish_push:
+	# Штурм логова только подготовленным отрядом.
+	if not fallback and _lair_attempts < 5 and elapsed >= 50.0 and goblins.size() >= 10 			and int(cc.get("combat", 0)) >= 4 and hpr >= 0.70:
+		var best: Node = _pick_lair_goal(main_node, kpos, lairs, 1700.0, 500.0)
+		if best != null:
+			_lair_attempts += 1
+			_goal_started_at = elapsed
+			_aggro_lair_standoff = _standoff_point(main_node, best, kpos, 350.0)
+			_set_goal(main_node, "lair", _aggro_lair_standoff, best)
+			return
+	if fallback or (elapsed >= _min_push_time() and _is_ready_to_push(main_node, goblins, kpos)):
 		_set_goal(main_node, "finish", _finish_world)
 		return
-	var best: Node = null
-	var best_d: float = 1e12
-	for l: Variant in lairs:
-		if _skipped_lairs.has(int(l.lair_id)):
-			continue
-		var d: float = kpos.distance_to((l as Node2D).global_position)
-		if d < best_d:
-			best_d = d
-			best = l
-	if best == null:
-		_set_goal(main_node, "finish", _finish_world)
-		return
-	_goal_started_at = elapsed
-	_aggro_lair_standoff = _standoff_point(main_node, best, kpos, 350.0)
-	_set_goal(main_node, "lair", _aggro_lair_standoff, best)
+	_march_toward_portal(main_node, kpos)
 
 func _choose_balanced_goal(main_node: Node, kpos: Vector2, lairs: Array) -> void:
 	var goblins: Array = _alive_goblins(main_node)
 	if _hold_collect_active(main_node):
 		return
+	var king = main_node.king
+	var hpr: float = float(king.hp) / float(maxi(1, int(king.max_hp)))
+	var cc: Dictionary = _combat_counts(goblins)
+	var fallback: bool = elapsed >= sim_seconds * 0.70
 	# активный Detour к логову
 	if _balanced_lair != null and is_instance_valid(_balanced_lair):
 		if not bool(_balanced_lair.alive):
 			_begin_collect(main_node, _balanced_lair)
 			_balanced_lair = null
 			return
-		if elapsed < _balanced_lair_until and elapsed < sim_seconds * 0.58 and goblins.size() >= 7:
+		if elapsed < _balanced_lair_until and elapsed < sim_seconds * 0.72 and goblins.size() >= 9 and hpr >= 0.55:
 			_set_goal(main_node, "lair", _balanced_lair_standoff, _balanced_lair)
 			return
-		if elapsed >= _balanced_lair_until and bool(_balanced_lair.alive):
-			_skipped_lairs[int(_balanced_lair.lair_id)] = true
+		if bool(_balanced_lair.alive):
+			_skipped_lairs[int(_balanced_lair.lair_id)] = elapsed + 90.0
 		_balanced_lair = null
-	if elapsed < sim_seconds * 0.58 and goblins.size() >= 10 and int(main_node.gold) >= 14:
-		var best: Node = null
-		var best_d: float = 1e12
-		var k_finish_d: float = kpos.distance_to(_finish_world)
-		for l: Variant in lairs:
-			if _skipped_lairs.has(int(l.lair_id)):
-				continue
-			var ld: float = kpos.distance_to((l as Node2D).global_position)
-			if ld > 760.0 or ld < 120.0:
-				continue
-			# логово не должно уводить далеко назад от финиша
-			if (l as Node2D).global_position.distance_to(_finish_world) > k_finish_d + 140.0:
-				continue
-			if ld < best_d:
-				best_d = ld
-				best = l
+	# 2–3 логова по пути, если отряд готов (как человек: сначала сила, потом штурм).
+	if not fallback and _lair_attempts < 3 and elapsed >= 85.0 and goblins.size() >= 11 			and int(cc.get("combat", 0)) >= 4 and hpr >= 0.65:
+		var best: Node = _pick_lair_goal(main_node, kpos, lairs, 1300.0, 500.0)
 		if best != null:
-			# логово уже с наградой игрока — тоже подходит
+			_lair_attempts += 1
 			_balanced_lair = best
-			_balanced_lair_until = elapsed + 22.0
+			_balanced_lair_until = elapsed + 34.0
 			_balanced_lair_standoff = _standoff_point(main_node, best, kpos, 350.0)
 			_set_goal(main_node, "lair", _balanced_lair_standoff, best)
 			return
-	_balanced_lair = null
-	_set_goal(main_node, "finish", _finish_world)
+	if fallback or (elapsed >= _min_push_time() and _is_ready_to_push(main_node, goblins, kpos)):
+		_balanced_lair = null
+		_set_goal(main_node, "finish", _finish_world)
+		return
+	_march_toward_portal(main_node, kpos)
+
+func _choose_stealth_goal(main_node: Node, kpos: Vector2, lairs: Array) -> void:
+	var goblins: Array = _alive_goblins(main_node)
+	if _hold_collect_active(main_node):
+		return
+	var king = main_node.king
+	var hpr: float = float(king.hp) / float(maxi(1, int(king.max_hp)))
+	var cc: Dictionary = _combat_counts(goblins)
+	var fallback: bool = elapsed >= sim_seconds * 0.70
+	if _balanced_lair != null and is_instance_valid(_balanced_lair):
+		if not bool(_balanced_lair.alive):
+			_begin_collect(main_node, _balanced_lair)
+			_balanced_lair = null
+			return
+		if elapsed < _balanced_lair_until and elapsed < sim_seconds * 0.72 and goblins.size() >= 11 and hpr >= 0.60:
+			_set_goal(main_node, "lair", _balanced_lair_standoff, _balanced_lair)
+			return
+		if bool(_balanced_lair.alive):
+			_skipped_lairs[int(_balanced_lair.lair_id)] = elapsed + 120.0
+		_balanced_lair = null
+	if not fallback and _lair_attempts < 2 and elapsed >= 170.0 and goblins.size() >= 12 			and int(cc.get("combat", 0)) >= 5 and hpr >= 0.70:
+		var best: Node = _pick_lair_goal(main_node, kpos, lairs, 1000.0, 450.0)
+		if best != null:
+			_lair_attempts += 1
+			_balanced_lair = best
+			_balanced_lair_until = elapsed + 32.0
+			_balanced_lair_standoff = _standoff_point(main_node, best, kpos, 380.0)
+			_set_goal(main_node, "lair", _balanced_lair_standoff, best)
+			return
+	if fallback or (elapsed >= _min_push_time() and _is_ready_to_push(main_node, goblins, kpos)):
+		_balanced_lair = null
+		_set_goal(main_node, "finish", _finish_world)
+		return
+	_march_toward_portal(main_node, kpos)
 
 func _lair_chord_safe(pos_a: Vector2, pos_b: Vector2, lairs: Array) -> bool:
 	for i in range(1, 9):
@@ -857,11 +1281,11 @@ func _update_movement(main_node: Node) -> void:
 	var kpos: Vector2 = king.global_position
 	if _goal_kind == "collect":
 		return
+	if _goal_kind == "hold":
+		if bool(king.has_target):
+			king.clear_target()
+		return
 	if long_run:
-		if _goal_kind == "hold":
-			if bool(king.has_target):
-				king.clear_target()
-			return
 		if bool(king.under_attack_timer > 0.0) or _enemy_within(main_node, kpos, 300.0) or _enemies_within_count(main_node, kpos, 420.0) >= 3:
 			if bool(king.has_target):
 				king.clear_target()
@@ -953,6 +1377,8 @@ func _support(main_node: Node) -> void:
 			low_count += 1
 	var moving: bool = bool(king.has_target) and bool(king.can_move())
 	var need_food: bool = (low_count > 0 and elapsed > 2.0) or (attached > 0 and carrier_min < 55.0) or avg_mot < 35.0
+	if not long_run:
+		need_food = (low_count >= 2 and elapsed > 2.0) or (low_count > 0 and avg_mot < 45.0) or (attached > 0 and carrier_min < 50.0) or avg_mot < 35.0
 	var need_drum: bool = (moving and carrier_min < 90.0) or (not moving and low_count >= 2 and avg_mot < 75.0 and elapsed > 1.0)
 	var hire_guard: int = 0
 	if long_run:
@@ -1008,6 +1434,24 @@ func _support(main_node: Node) -> void:
 				_bot_counters["bot_stim_drum_gold"] = int(_bot_counters.get("bot_stim_drum_gold", 0)) + dspent
 			gold = int(main_node.gold)
 		active_drum = _count_active(main_node, Stimulus.StimulusType.DRUM)
+
+	# --- 1.5) Флаг сбора у короля на стоянке/в обороне: собирает отряд под волной ---
+	if not long_run and (bool(king.under_attack_timer > 0.0) or _camp_active or _goal_kind == "hold"):
+		var cd_flag: float = float(main_node.stim_cd_left.get(Stimulus.StimulusType.WHIP, 0.0))
+		if cd_flag <= 0.0 and goblins.size() >= 5 and gold >= 3:
+			var active_flag: Node2D = null
+			for s: Variant in main_node.stimuli:
+				if is_instance_valid(s) and not ("taken" in s and bool(s.taken)) \
+						and "stimulus_type" in s and int(s.stimulus_type) == int(Stimulus.StimulusType.WHIP):
+					active_flag = s as Node2D
+					break
+			var need_flag: bool = active_flag == null or active_flag.global_position.distance_to(kpos) > 90.0
+			if need_flag:
+				var before_f: int = gold
+				main_node._place_stimulus_at(kpos, Stimulus.StimulusType.WHIP)
+				if int(main_node.gold) < before_f:
+					_bot_counters["bot_collect_flag"] = int(_bot_counters.get("bot_collect_flag", 0)) + 1
+					gold = int(main_node.gold)
 
 	# --- 2) Критичная награда за логово (агрессия/баланс) ---
 	var obj_lair: Node = null
@@ -1083,12 +1527,16 @@ func _revive_if_needed(main_node: Node, gold: int) -> void:
 	if qn > 0:
 		return
 	var target_cap: int = 20 if mode != "stealth" else 14
+	if not long_run:
+		target_cap = 20 if mode == "aggressive" else (18 if mode == "balanced" else 16)
 	if _alive_goblins(main_node).size() + qn >= target_cap:
 		return
 	# выбираем самого сильного/дешёвого из доступных с запасом на еду
 	var idx: int = -1
 	var best_level: int = -1
 	var reserve: int = 4
+	if not long_run:
+		reserve = 2
 	for i in range(main_node.fallen_goblins.size()):
 		var snap: Dictionary = main_node.fallen_goblins[i]
 		var cost: int = int(main_node.revive_cost_for(snap))
@@ -1100,7 +1548,7 @@ func _revive_if_needed(main_node: Node, gold: int) -> void:
 			idx = i
 	if idx < 0:
 		return
-	if mode == "stealth" and gold < 10:
+	if mode == "stealth" and gold < 10 and long_run:
 		return
 	if bool(main_node.revive_goblin(idx)):
 		_bot_counters["bot_revive"] = int(_bot_counters.get("bot_revive", 0)) + 1
@@ -1159,19 +1607,26 @@ func _pick_hire_type(main_node: Node, goblins: Array, gold: int, reserve: int) -
 				if gold >= int(main_node.goblin_spawn_costs.get(lt, 99)) + reserve:
 					return lt
 			return -1
+	if carriers < 2 and size >= 7 and gold >= cost_c + reserve:
+		return int(Goblin.GoblinType.CARRIER)
 	if mode == "stealth":
-		var order: Array[int] = []
-		if drummers == 0 and size >= 9:
-			order.append(int(Goblin.GoblinType.DRUMMER))
-		if carriers < 2 and size >= 9:
-			order.append(int(Goblin.GoblinType.CARRIER))
-		if peons < 2:
-			order.append(int(Goblin.GoblinType.PEON))
-		order.append(int(Goblin.GoblinType.CARRIER))
-		order.append(int(Goblin.GoblinType.PEON))
-		for t: int in order:
-			var cost: int = int(main_node.goblin_spawn_costs.get(t, 99))
-			if gold >= cost + reserve:
+		if warriors < 2 and gold >= cost_w + reserve:
+			return int(Goblin.GoblinType.WARRIOR)
+		if drummers == 0 and size >= 9 and gold >= cost_d + reserve:
+			return int(Goblin.GoblinType.DRUMMER)
+		if archers < 2 and warriors >= 2 and gold >= cost_a + reserve:
+			return int(Goblin.GoblinType.ARCHER)
+		if carriers < 2 and size >= 8 and gold >= cost_c + reserve:
+			return int(Goblin.GoblinType.CARRIER)
+		if (warriors + archers) < int(ceil(float(size) * 0.45)) or warriors <= archers:
+			if gold >= cost_w + reserve:
+				return int(Goblin.GoblinType.WARRIOR)
+			if gold >= cost_a + reserve:
+				return int(Goblin.GoblinType.ARCHER)
+		if peons < 1 and gold >= cost_p + reserve:
+			return int(Goblin.GoblinType.PEON)
+		for t: int in [int(Goblin.GoblinType.WARRIOR), int(Goblin.GoblinType.ARCHER), int(Goblin.GoblinType.PEON)]:
+			if gold >= int(main_node.goblin_spawn_costs.get(t, 99)) + reserve:
 				return t
 		return -1
 	if mode == "aggressive":
@@ -1220,12 +1675,14 @@ func _pick_hire_type(main_node: Node, goblins: Array, gold: int, reserve: int) -
 
 func _hire_if_needed(main_node: Node, gold: int) -> void:
 	var goblins: Array = _alive_goblins(main_node)
-	var max_n: int = 20 if mode == "aggressive" else (16 if mode == "balanced" else 15)
-	if long_run and mode == "balanced":
-		max_n = 18
+	var max_n: int = 20 if mode == "aggressive" else (18 if mode == "balanced" else 16)
+	if long_run:
+		max_n = 20 if mode == "aggressive" else (18 if mode == "balanced" else 15)
 	if goblins.size() >= max_n:
 		return
 	var reserve: int = 6 if mode == "aggressive" else (6 if mode == "balanced" else 8)
+	if not long_run:
+		reserve = 6 if mode == "aggressive" else 5
 	if long_run:
 		reserve = 6 if mode == "aggressive" else 4
 	var t: int = _pick_hire_type(main_node, goblins, gold, reserve)
@@ -1353,8 +1810,14 @@ func _mode_extras(main_node: Node, gold: int, goblins: Array, kpos: Vector2, mov
 						_last_explore_time = elapsed
 					gold = int(main_node.gold)
 
-	# --- оппортунистический грабёж деревни (только агрессия) ---
-	if mode == "aggressive" and not exp_mode and elapsed < sim_seconds * 0.65 and goblins.size() >= 10 and gold >= 12 and int(main_node.human_anger) <= 75:
+	# --- оппортунистический грабёж деревни (все режимы, с кулдауном и капом злости) ---
+	var raid_min_n: int = 10 if mode == "aggressive" else 11
+	var raid_min_gold: int = 12 if mode == "aggressive" else 15
+	var raid_anger_cap: int = 75 if mode == "aggressive" else 60
+	var raid_radius: float = 450.0 if mode == "aggressive" else 500.0
+	var raid_ready: bool = not exp_mode and elapsed < sim_seconds * 0.75 and goblins.size() >= raid_min_n \
+		and gold >= raid_min_gold and int(main_node.human_anger) <= raid_anger_cap and elapsed - _last_raid_at >= 90.0
+	if raid_ready:
 		var raid_active: bool = false
 		for s: Variant in main_node.stimuli:
 			if is_instance_valid(s) and not ("taken" in s and bool(s.taken)) \
@@ -1367,7 +1830,7 @@ func _mode_extras(main_node: Node, gold: int, goblins: Array, kpos: Vector2, mov
 					continue
 				if "state" in v and int(v.state) >= 5:
 					continue
-				if kpos.distance_to((v as Node2D).global_position) <= 450.0:
+				if kpos.distance_to((v as Node2D).global_position) <= raid_radius:
 					var before_r: int = gold
 					if main_node.has_method("command_village_raid_at"):
 						main_node.command_village_raid_at((v as Node2D).global_position)
@@ -1375,6 +1838,7 @@ func _mode_extras(main_node: Node, gold: int, goblins: Array, kpos: Vector2, mov
 						main_node._place_attack_bounty_at((v as Node2D).global_position)
 					if int(main_node.gold) < before_r:
 						_bot_counters["bot_village_raid"] = int(_bot_counters.get("bot_village_raid", 0)) + 1
+						_last_raid_at = elapsed
 					break
 
 # =====================================================================

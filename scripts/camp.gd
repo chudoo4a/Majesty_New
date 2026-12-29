@@ -322,6 +322,7 @@ func break_camp(reason: String) -> void:
 	if not active:
 		return
 	active = false
+	visible = false
 	_log_event("camp_broken", {"camp_id": camp_id, "reason": reason, "idle_time": idle_time})
 	if world != null and world.has_method("inc_stat"):
 		world.inc_stat("camp_broken")

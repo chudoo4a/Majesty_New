@@ -24,20 +24,20 @@
     "bog"
   ],
   "description_ru": "Костяной дракончик болот: летающая элита-мини-босс с ядовитым дыханием (pen 3) и кайтом вокруг POI.",
-  "design_notes_ru": "T8 уникальный босс: 320 HP/32 dmg (поднят повторно); не в волнах/логовах.",
+  "design_notes_ru": "T8 уникальный босс-дальник (болотное кладбище): HP 4400, урон 127, броня 12, рывок ×1.20 на сближении, реген 0.6%/с у поста, кайт backoff, не отступает; не в волнах/логовах.",
   "stats": {
-    "base_hp": 1680,
-    "strength": 20,
+    "base_hp": 4375,
+    "strength": 25,
     "agility": 6,
-    "armor": 10,
+    "armor": 12,
     "armor_pen": 5,
-    "base_dmg": 60,
-    "base_speed": 64,
-    "base_cooldown": 1.52,
+    "base_dmg": 115,
+    "base_speed": 66,
+    "base_cooldown": 1.5,
     "attack_range": 150,
-    "aggro_range": 320,
+    "aggro_range": 420,
     "home_radius": 150,
-    "leash_radius": 420,
+    "leash_radius": 500,
     "exp_reward": 58,
     "gold_bonus": 10,
     "passive_xp_interval": 80
@@ -52,14 +52,14 @@
       "mult": 1.0,
       "time": 0.0
     },
-    "charge_speed_mult": 1.0,
-    "regen_pct_per_sec": 0.0,
+    "charge_speed_mult": 1.2,
+    "regen_pct_per_sec": 0.6,
     "retreat": {
       "mode": "never",
       "ratio": 0.0
     },
     "wave_hunts_king_default": true,
-    "notes": "Элита-босс: range 150, кайт H1, pen 3 (яд), не отступает; никогда не в волнах; цель — гоблины/король только в своём POI (guard)."
+    "notes": "Элита-босс: range 150, кайт H1, не отступает; у поста-стража рывок ×1.20 при сближении и реген 0.6%/с вне боя; никогда не в волнах."
   },
   "spawn": {
     "biomes": [
