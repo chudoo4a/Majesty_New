@@ -6,6 +6,7 @@
 *.log
 tools/sim_dashboard/data/
 tools/sim_dashboard/__pycache__/
+tools/regression/last_results.json
 __pycache__/
 *.pyc
 .DS_Store

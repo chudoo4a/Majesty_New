@@ -61,6 +61,18 @@ python3 tools/bestiary/validate_bestiary.py
 
 Важно: движковый флаг `--fixed-fps 60` не виден в `OS.get_cmdline_args()`, поэтому для детерминированного шага `1/60` нужно дополнительно передать пользовательский `--fixed-fps=60` после `--` (тогда `Engine.time_scale` остаётся `1.0`, и игровое время совпадает с `sim elapsed`).
 
+## CI-регрессия (tools/regression)
+
+Быстрый локальный гейт против baseline-снимка в репо: **12 сидов (101–112) × 600 с**, `balanced`, `living=on`, `delay=90`, data-only (`--no-visuals --refresh-world`), 8 параллельных воркеров (~5–10 мин).
+
+```bash
+python3 tools/regression/run_regression.py                     # прогон + сравнение с baseline
+python3 tools/regression/run_regression.py --update-baseline   # явно обновить снимок
+python3 tools/regression/run_regression.py --compare-only tools/regression/last_results.json
+```
+
+Критерии гейта: `rc=0` и отсутствие `SCRIPT ERROR`/`Parse Error` у каждого прогона; расхождение исходов по сидам **≤ 2 из 12** (допуск на шум `instance_id`); средние прогресс/смерти/секунды в допусках (5 п.п. / 2.5 / 20%). Допуски и параметры лежат в `tools/regression/baseline.json`; при **намеренных** изменениях (баланс, контент, структура карты, добавление узлов, смещающих `instance_id`) снимок обновляется явно через `--update-baseline` и коммитится вместе с изменением. Результат последнего прогона — `tools/regression/last_results.json` (в `.gitignore`, не коммитить). Гейт требует синхронизированных `scripts/`/`tests/` в Windows-копии (`--project`, по умолчанию `C:\Goblin-king`); движок — `--exe` (по умолчанию Windows-Godot 4.8). GitHub Actions не используется — по решению держать локальный гейт (кандидат на позже).
+
 ## Чек-лист после изменений
 
 1. Прогнать `tests/run_tests.gd` — ожидать `failed=0`.

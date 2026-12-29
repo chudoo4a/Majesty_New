@@ -143,6 +143,10 @@ python3 tools/bot/run_bot_suite.py --seeds 101-110 --modes balanced,stealth,aggr
   --sim-seconds 1800 --objective long --policy-tree 0 --workers 8 --no-upload \
   --out-dir /tmp/opencode/long --summary-out /tmp/opencode/long_summary.json
 
+# Быстрая CI-регрессия (12 сидов 101-112 × 600 с против baseline-снимка в репо)
+python3 tools/regression/run_regression.py
+python3 tools/regression/run_regression.py --update-baseline   # только при намеренных изменениях
+
 # Бестиарий
 python3 tools/bestiary/validate_bestiary.py
 python3 tools/bestiary/generate_wiki.py

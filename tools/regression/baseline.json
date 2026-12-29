@@ -1,0 +1,116 @@
+{
+ "created": "2026-12-29T07:41:03+00:00",
+ "git_sha": "eb8e05d",
+ "params": {
+  "seeds": [
+   101,
+   102,
+   103,
+   104,
+   105,
+   106,
+   107,
+   108,
+   109,
+   110,
+   111,
+   112
+  ],
+  "mode": "balanced",
+  "living": "on",
+  "delay": 90,
+  "sim_seconds": 600,
+  "project": "C:\\Goblin-king"
+ },
+ "tolerances": {
+  "max_outcome_mismatches": 2,
+  "progress_pp": 5.0,
+  "deaths": 2.5,
+  "seconds_pct": 20.0
+ },
+ "runs": {
+  "101": {
+   "outcome": "lost",
+   "seconds": 76.7,
+   "progress": 27,
+   "deaths": 11
+  },
+  "102": {
+   "outcome": "lost",
+   "seconds": 113.2,
+   "progress": 47,
+   "deaths": 2
+  },
+  "103": {
+   "outcome": "won",
+   "seconds": 149.0,
+   "progress": 99,
+   "deaths": 3
+  },
+  "104": {
+   "outcome": "lost",
+   "seconds": 129.8,
+   "progress": 61,
+   "deaths": 13
+  },
+  "105": {
+   "outcome": "won",
+   "seconds": 251.3,
+   "progress": 99,
+   "deaths": 1
+  },
+  "106": {
+   "outcome": "lost",
+   "seconds": 66.3,
+   "progress": 42,
+   "deaths": 6
+  },
+  "107": {
+   "outcome": "lost",
+   "seconds": 59.7,
+   "progress": 14,
+   "deaths": 4
+  },
+  "108": {
+   "outcome": "won",
+   "seconds": 122.6,
+   "progress": 99,
+   "deaths": 2
+  },
+  "109": {
+   "outcome": "lost",
+   "seconds": 142.1,
+   "progress": 87,
+   "deaths": 11
+  },
+  "110": {
+   "outcome": "won",
+   "seconds": 210.2,
+   "progress": 99,
+   "deaths": 14
+  },
+  "111": {
+   "outcome": "won",
+   "seconds": 195.6,
+   "progress": 99,
+   "deaths": 9
+  },
+  "112": {
+   "outcome": "won",
+   "seconds": 156.3,
+   "progress": 99,
+   "deaths": 12
+  }
+ },
+ "aggregates": {
+  "runs": 12,
+  "errors": 0,
+  "outcomes": {
+   "lost": 6,
+   "won": 6
+  },
+  "mean_seconds": 139.4,
+  "mean_progress": 72.67,
+  "mean_deaths": 7.33
+ }
+}
