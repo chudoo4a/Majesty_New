@@ -1412,7 +1412,7 @@ func _test_biome_objects_in_maps() -> void:
 			var def: Dictionary = objs.get(id, {})
 			if str(def.get("biome", "")) != m.get_biome_at_cell(cell):
 				bad_biome += 1
-			if m.get_route_distance_cell(cell) <= 4:
+			if m.get_route_distance_cell(cell) <= 2:
 				on_route += 1
 			if m.is_site_reserved(cell, 0):
 				on_reserved += 1

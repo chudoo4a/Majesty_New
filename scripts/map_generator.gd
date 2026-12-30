@@ -936,10 +936,15 @@ func _build_road_graph(rng: RandomNumberGenerator) -> void:
 		var ex: Array = extras[pick_i]
 		selected["%d-%d" % [mini(int(ex[0]), int(ex[1])), maxi(int(ex[0]), int(ex[1]))]] = ex
 		extras.remove_at(pick_i)
+	# Калибровка р2: на картах с весами дороги строит A*-сеть (build_weighted_roads) —
+	# MST-прямые больше не красятся (убираем параллельные полосы/пересечения); road_edges
+	# остаются как граф соединений (тест road graph connects regions).
+	var skip_mst_paint: bool = weight_grid.size() == 4
 	for k2: Variant in selected.keys():
 		var pair: Array = selected[k2]
 		road_edges.append(pair)
-		_add_curved_road(int(pair[0]), int(pair[1]), rng)
+		if not skip_mst_paint:
+			_add_curved_road(int(pair[0]), int(pair[1]), rng)
 
 func _uf_find(parent: Array[int], x: int) -> int:
 	var r: int = x
@@ -1617,7 +1622,7 @@ func _object_cell_ok(x: int, y: int) -> bool:
 	var cell := Vector2i(x, y)
 	if is_site_reserved(cell, 2):
 		return false
-	if route_dist.size() > y and route_dist[y].size() > x and int(route_dist[y][x]) <= 4:
+	if route_dist.size() > y and route_dist[y].size() > x and int(route_dist[y][x]) <= 2:
 		return false
 	if road_dist.size() > y and road_dist[y].size() > x and int(road_dist[y][x]) <= 0:
 		return false
@@ -1663,7 +1668,7 @@ func place_biome_objects() -> void:
 	var grove := FastNoiseLite.new()
 	grove.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	grove.seed = (int(map_seed) * 2654435761 + 4243) & 0x7FFFFFFF
-	grove.frequency = 0.025
+	grove.frequency = 0.035
 	var occupied := PackedByteArray()
 	occupied.resize(total_cells)
 	occupied.fill(0)
@@ -1679,8 +1684,7 @@ func place_biome_objects() -> void:
 			if not _object_cell_ok(x, y):
 				continue
 			var cidx: int = y * map_width + x
-			if has_edge and int(edge_mask[cidx]) != 0:
-				continue  # переходная зона — только опушки, без крупных
+			var in_edge_b: bool = has_edge and int(edge_mask[cidx]) != 0
 			# Обочины: крупные (деревья/валуны) не ближе 2 клеток от края дорожной полосы.
 			if road_dist.size() > y and road_dist[y].size() > x and int(road_dist[y][x]) <= 2:
 				continue
@@ -1690,8 +1694,12 @@ func place_biome_objects() -> void:
 				continue
 			var w: float = _dom_weight_at(x, y, dom)
 			var gn: float = grove.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
-			var grove_k: float = smoothstep(0.50, 0.70, gn)
-			if rng.randf() > w * (0.10 + 0.90 * grove_k):
+			var grove_k: float = smoothstep(0.38, 0.62, gn)
+			# Калибровка р2: база крупных вне рощ 0.25 (центр биома не пустой), в переходной зоне ×0.5.
+			var prob_l: float = w * (0.25 + 0.75 * grove_k)
+			if in_edge_b:
+				prob_l *= 0.5
+			if rng.randf() > prob_l:
 				continue
 			if int(occupied[cidx]) != 0:
 				continue
@@ -1755,7 +1763,7 @@ func place_biome_objects() -> void:
 				continue
 			var w2: float = _dom_weight_at(x2, y2, dom2)
 			var in_edge: bool = has_edge and int(edge_mask[y2 * map_width + x2]) != 0
-			var prob: float = w2 * 0.12 + (0.25 if in_edge else 0.0)
+			var prob: float = w2 * 0.16 + (0.08 if in_edge else 0.0)
 			if rng.randf() > prob:
 				continue
 			if int(occupied[y2 * map_width + x2]) != 0 or int(occ_mid[y2 * map_width + x2]) != 0:
@@ -1800,6 +1808,7 @@ func place_biome_objects() -> void:
 				continue
 			decal_grid[y4 * map_width + x4] = int(ids4[rng.randi_range(0, ids4.size() - 1)])
 	_update_object_report()
+	_compute_mapgen_report_metrics()
 	_invalidate_object_chunk_textures()
 
 func _ensure_object_catalog() -> void:
@@ -1833,6 +1842,81 @@ func _ensure_object_catalog() -> void:
 		if not by_b.has(biome):
 			by_b[biome] = []
 		(by_b[biome] as Array).append(idx)
+
+## Калибровка р2: метрики-детекторы (наблюдение, не гейт).
+func _compute_mapgen_report_metrics() -> void:
+	var old_set: Dictionary = {}
+	for y in range(map_height):
+		for x in range(map_width):
+			if str(biome_grid[y][x]) == "old_road":
+				old_set[y * map_width + x] = true
+	var old_cnt: int = old_set.size()
+	var junc: int = 0
+	for k: Variant in old_set.keys():
+		var kk: int = int(k)
+		var x: int = kk % map_width
+		var y: int = kk / map_width
+		var deg: int = 0
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nx: int = x + d.x
+			var ny: int = y + d.y
+			if nx >= 0 and ny >= 0 and nx < map_width and ny < map_height and old_set.has(ny * map_width + nx):
+				deg += 1
+		if deg >= 3:
+			junc += 1
+	var dups: int = 0
+	for k2: Variant in old_set.keys():
+		var kk2: int = int(k2)
+		var x2: int = kk2 % map_width
+		var y2: int = kk2 / map_width
+		if x2 + 2 < map_width and old_set.has(y2 * map_width + x2 + 2) and not old_set.has(y2 * map_width + x2 + 1):
+			dups += 1
+		if y2 + 2 < map_height and old_set.has((y2 + 2) * map_width + x2) and not old_set.has((y2 + 1) * map_width + x2):
+			dups += 1
+	var wig: float = 0.0
+	var wcnt: int = 0
+	for i in range(1, route_cells.size() - 1):
+		var a: Vector2 = Vector2(route_cells[i] - route_cells[i - 1])
+		var b: Vector2 = Vector2(route_cells[i + 1] - route_cells[i])
+		if a.length_squared() > 0.001 and b.length_squared() > 0.001:
+			wig += absf(a.angle_to(b))
+			wcnt += 1
+	generation_report["road_junctions"] = junc
+	generation_report["road_duplicates"] = dups
+	generation_report["road_trunk_share"] = snappedf(float(route_cells.size()) / float(maxi(1, old_cnt)), 0.001)
+	generation_report["road_wiggle"] = snappedf(wig / float(maxi(1, wcnt)), 0.001)
+	# Объекты: mismatched биом + доля large+mid в «ядре» (клетка в глубине своего биома: радиус 4 без чужих).
+	var mism: int = 0
+	var center_n: int = 0
+	var total_obj: int = 0
+	for y3 in range(map_height):
+		for x3 in range(map_width):
+			var oi: int = int(object_grid[y3 * map_width + x3])
+			var sid: int = int(small_grid[y3 * map_width + x3]) if y3 * map_width + x3 < small_grid.size() else 0
+			var did: int = int(decal_grid[y3 * map_width + x3]) if y3 * map_width + x3 < decal_grid.size() else 0
+			for oidx: int in [oi, sid, did]:
+				if oidx > 0 and oidx <= _object_defs.size():
+					if str(_object_defs[oidx - 1].get("biome", "")) != str(biome_grid[y3][x3]):
+						mism += 1
+			if oi > 0 and oi <= _object_defs.size():
+				total_obj += 1
+				var dom3: String = str(biome_grid[y3][x3])
+				var deep: bool = true
+				for dy3 in range(-4, 5):
+					for dx3 in range(-4, 5):
+						var ny3: int = y3 + dy3
+						var nx3: int = x3 + dx3
+						if nx3 < 0 or ny3 < 0 or nx3 >= map_width or ny3 >= map_height:
+							continue
+						if str(biome_grid[ny3][nx3]) != dom3:
+							deep = false
+							break
+					if not deep:
+						break
+				if deep:
+					center_n += 1
+	generation_report["biome_object_mismatch"] = mism
+	generation_report["object_center_ratio"] = snappedf(float(center_n) / float(maxi(1, total_obj)), 0.001)
 
 func _update_object_report() -> void:
 	var total: int = 0
@@ -2075,6 +2159,13 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 		nodes.append(c)
 	if nodes.size() < 2:
 		return out
+	# Калибровка р2: запомнить legacy old_road (сплайн-тракт) — после постройки A*-сети
+	# клетки вне сети вернуть доминирующему биому (без дублей дорог).
+	var legacy_old: Array[Vector2i] = []
+	for yy0 in range(map_height):
+		for xx0 in range(map_width):
+			if str(biome_grid[yy0][xx0]) == "old_road":
+				legacy_old.append(Vector2i(xx0, yy0))
 	# A* по стоимости биомов (диагонали запрещены — дорога 4-связная).
 	var ra := AStarGrid2D.new()
 	ra.region = Rect2i(0, 0, map_width, map_height)
@@ -2256,9 +2347,37 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 				chain.append(scv)
 		if chain.size() >= 2:
 			route_cells = chain
+			# Брод: если crossing не попал в нить — пришить A*-спурт к ближайшей клетке нити.
+			if crossing.x >= 0 and not route_cells.has(crossing):
+				var near_n := Vector2i(-1, -1)
+				var best_dn: int = 1 << 30
+				for cn3: Vector2i in route_cells:
+					var d3: int = (cn3.x - crossing.x) * (cn3.x - crossing.x) + (cn3.y - crossing.y) * (cn3.y - crossing.y)
+					if d3 < best_dn:
+						best_dn = d3
+						near_n = cn3
+				if near_n.x >= 0:
+					var spur: Array = ra.get_id_path(crossing, near_n)
+					if spur.size() >= 2:
+						for sc3: Variant in spur:
+							var scv3: Vector2i = sc3
+							if not route_cells.has(scv3):
+								route_cells.append(scv3)
 			_rebuild_route_world()
 			route_dist = _distance_field(route_cells)
-			out["route_cells"] = chain.size()
+			out["route_cells"] = route_cells.size()
+		# Вернуть биом legacy old_road вне новой сети (перекрёстки: сеть painted приоритетна).
+		for lc: Vector2i in legacy_old:
+			var lk: int = lc.y * map_width + lc.x
+			if painted.has(lk):
+				continue
+			if ford_cells.has(lc):
+				continue
+			if lc.distance_to(finish_cell) <= 3:
+				continue
+			var ridg: int = int(region_grid[lc.y][lc.x]) if region_grid.size() > lc.y else -1
+			var base_b: String = str(regions[ridg]["biome"]) if ridg >= 0 and ridg < regions.size() else "meadow"
+			biome_grid[lc.y][lc.x] = _weighted_biome_at(lc.x, lc.y, base_b)
 		_invalidate_chunks()
 	generation_report["weighted_roads"] = out.duplicate()
 	return out

@@ -509,6 +509,14 @@ close_gap −7%; регрессия PASS (mismatches 2/12 — 102/106, deaths 7.
 - P3: извилистость+Чайкин+Брезенхэм для дорог сети, ответвления ≤8.
 - Гейты: run_tests 2404/0, campaign_maps failures=0.
 
+## Карта: калибровка р2 (дороги/центр/биом-объекты, 30.12.2026)
+
+A: MST-краска off на картах с весами (только A*-сеть + legacy old_road вне сети → биом, crossing-спурт).
+B: grove 0.035, smoothstep(0.38,0.62), база крупных 0.25, edge ×0.5 (не запрет), mid edge 0.08,
+route_dist≤2. C: rocky_dark_bush перекрашен (hue→32°, sat×0.5). D: метрики generation_report
+(biome_object_mismatch=0, object_center_ratio=0.398, large+mid 2753, small 6336, decals 794).
+Гейты: run_tests 2404/0, campaign_maps failures=0.
+
 ## Что проверять в следующих экспериментах
 
 - Серии из нескольких карт с переносом лидеров (рост силы отряда).

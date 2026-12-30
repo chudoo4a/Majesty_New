@@ -389,3 +389,22 @@ A/B, baseline). Baseline `tools/regression/baseline.json` (sha 4cbaa6f) посл
   извилистые (±1.2) и не больше 8.
 - **Проверки:** `run_tests` 2404/0, `campaign_maps` failures=0.
 
+## 10. Калибровка р2 (30.12.2026): дороги, центр биома, биом-объекты
+
+По замечаниям игрока (параллельные дороги, пустой центр биома, пересечения, «болотные» объекты на камне):
+
+- **A. Одна дорожная сеть:** `_build_road_graph` на картах с весами (`weight_grid.size()==4`)
+  больше не красит MST-рёбра (только `road_edges` для теста; fallback для малых карт сохранён);
+  `build_weighted_roads` после сети возвращает доминирующий биом для legacy `old_road` вне сети
+  (кроме брода/финиша), плюс A*-спурт `crossing→нить` если брод не попал в нить.
+- **B. Центр биома:** `grove` freq 0.035; `grove_k=smoothstep(0.38,0.62)`; база крупных вне рощ
+  `0.10→0.25` (`prob=w·(0.25+0.75·grove_k)`, `edge_mask` — ×0.5 вместо запрета); edge-бонус mid
+  0.25→0.08 (база mid 0.16); `_object_cell_ok`: `route_dist<=2` (было 4).
+- **C. Биом-объекты:** `rocky_dark_bush` перекрашен из бирюзового в сухой серо-коричневый
+  (HSV: hue→32°, sat×0.5); `bog_*` на камень не переносились.
+- **D. Метрики (наблюдение, не гейт) в `generation_report`:** `road_junctions`*, `road_duplicates`*,
+  `road_trunk_share`, `road_wiggle`*, `biome_object_mismatch`, `object_center_ratio`
+  (* — грубые при полосе 3 клетки: degree 4 даёт любая прямая). На 320×240 seed 101:
+  `biome_object_mismatch=0`, `object_center_ratio=0.398`, large+mid 2753, small 6336, decals 794.
+- **Гейты:** `run_tests` 2404/0, `campaign_maps` failures=0.
+
