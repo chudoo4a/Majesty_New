@@ -470,6 +470,7 @@ func _init() -> void:
 	_test_ai_profiles()
 	_test_drive_telemetry()
 	_test_profile_curve_dispatch()
+	_test_profile_weights()
 	print("[TEST] Done. passed=%d failed=%d" % [_passed, _failed])
 	if _failed > 0:
 		quit(1)
@@ -8307,6 +8308,68 @@ func _test_profile_curve_dispatch() -> void:
 	G.curves_enabled_for = ["hunger", "fear"]
 	g2.free()
 	print("[TEST] profile_curve_dispatch done")
+
+func _test_profile_weights() -> void:
+	# Этап6 CurvesRollout: веса кандидатов из пресета (carry/raid/loot/bravado).
+	var G = load("res://scripts/goblin.gd")
+	var B = load("res://scripts/goblin_brain.gd")
+	var g = G.new()
+	g.personality = "normal"
+	_assert(absf(g._profile_weight("carry_weight") - 1.0) < 0.0001 and absf(g._profile_weight("raid_weight") - 1.0) < 0.0001
+		and absf(g._profile_weight("loot_weight") - 1.0) < 0.0001 and absf(g._profile_weight("bravado_weight") - 1.0) < 0.0001,
+		"profile weights: normal is 1.0 (bit-identical default)")
+	g.personality = "greedy"
+	_assert(absf(g._profile_weight("carry_weight") - 0.9) < 0.0001 and absf(g._profile_weight("raid_weight") - 1.15) < 0.0001
+		and absf(g._profile_weight("loot_weight") - 1.2) < 0.0001 and absf(g._profile_weight("bravado_weight") - 1.0) < 0.0001,
+		"profile weights: greedy presets")
+	g.personality = "coward"
+	_assert(absf(g._profile_weight("carry_weight") - 1.1) < 0.0001 and absf(g._profile_weight("raid_weight") - 0.7) < 0.0001
+		and absf(g._profile_weight("loot_weight") - 0.8) < 0.0001 and absf(g._profile_weight("bravado_weight") - 0.8) < 0.0001,
+		"profile weights: coward presets")
+	_assert(absf(g._profile_weight("unknown_weight") - 1.0) < 0.0001, "profile weights: unknown key falls back to 1.0")
+	# Шаг A (carry_weight) отклонён ai-tuner — вес не применяется (carry_score без множителя).
+	var k = StubKing.new()
+	k.has_target = true
+	k.free_slot_available = true
+	k.attached_carriers = 0
+	k.carriers_needed = 4
+	k.global_position = Vector2.ZERO
+	g.king = k
+	g.world = null
+	g.carry_motivation = 80.0
+	g.global_position = Vector2.ZERO
+	g.personality = "normal"
+	var s_n: float = B.carry_score_raw(g)
+	g.personality = "greedy"
+	var s_g: float = B.carry_score_raw(g)
+	g.personality = "coward"
+	var s_c: float = B.carry_score_raw(g)
+	_assert(s_n > 0.1 and absf(s_g - s_n) < 0.0001 and absf(s_c - s_n) < 0.0001,
+		"profile weights: carry_weight not applied (step A rejected, identical carry_score)")
+	k.free()
+	g.free()
+	# Этап6 шаг B: loot_weight (greedy 1.2) масштабирует greed-слагаемое raid-score (0.25*greed).
+	var world2 = StubWorld.new()
+	var king2 = StubKing.new()
+	var g2 = load("res://scripts/goblin.gd").new()
+	g2.world = world2
+	g2.king = king2
+	g2.hp = g2.max_hp
+	g2.attack_damage = 50
+	var vill = load("res://scripts/village.gd").new()
+	vill.village_id = 1
+	vill.position = Vector2(100, 0)
+	world2.villages_list = [vill]
+	g2.drives["greed"] = 0.5
+	g2.drives["fear"] = 0.0
+	g2.personality = "normal"
+	var sc_n: float = float(g2._find_raid_candidate().get("score", 0.0))
+	g2.personality = "greedy"
+	var sc_g: float = float(g2._find_raid_candidate().get("score", 0.0))
+	_assert(sc_n > 0.0 and absf((sc_g - sc_n) - 0.025) < 0.0005,
+		"profile weights: loot_weight scales greed term in raid score (1.0 vs 1.2)")
+	vill.free(); g2.free(); king2.free(); world2.free()
+	print("[TEST] profile_weights done")
 
 func _test_ai_curves() -> void:
 	var C = load("res://scripts/goblin_curves.gd")

@@ -217,7 +217,8 @@ func evaluate_needs(g: Variant, policy_pref: String) -> Dictionary:
 			# don't wander into exploration when unsafe
 			if not g._free_for_self() and dexp > 120.0:
 				explore_score *= 0.15
-			explore_score += float(g.drives.get("greed", 0.0)) * 0.12 + float(g.drives.get("bravado", 0.0)) * 0.10 + (1.0 - float(g.drives.get("fear", 0.0))) * 0.04
+			var loot_w_ex: float = float(g._profile_weight("loot_weight")) if g.has_method("_profile_weight") else 1.0
+			explore_score += float(g.drives.get("greed", 0.0)) * 0.12 * loot_w_ex + float(g.drives.get("bravado", 0.0)) * 0.10 + (1.0 - float(g.drives.get("fear", 0.0))) * 0.04
 			if g.has_method("_skill_gold_desire_bonus"):
 				explore_score += float(g._skill_gold_desire_bonus()) * 0.8
 			if float(g._roam_timer) > 0.0 and dexp < 400.0:
@@ -414,7 +415,8 @@ func evaluate_gold(g: Variant, free_self: bool) -> Dictionary:
 				sc *= 0.35
 			else:
 				sc *= 0.55
-		sc += float(g.drives.get("greed", 0.0)) * 0.22
+		var loot_w_g: float = float(g._profile_weight("loot_weight")) if g.has_method("_profile_weight") else 1.0
+		sc += float(g.drives.get("greed", 0.0)) * 0.22 * loot_w_g
 		if not is_lure and g.has_method("_skill_gold_desire_bonus"):
 			sc += float(g._skill_gold_desire_bonus())
 		sc += g._policy_bonus_for("gold", 0.25, g.POLICY_BONUS_MAX)

@@ -139,7 +139,24 @@ deaths 6.3→7.1 (aggressive_108 31 смерть, stealth_108 25); регрес�
   фллип-переключений raid по осциллометру (`aba_10s`, `action_switches` ловить, не winrate).
 - **Откат:** step-версия `threshold(softness=0)` / прежняя формула.
 
-## Этап 6 — веса кандидатов (по одному за прогон)
+## Этап 6 — веса кандидатов (по одному за прогон): В РАБОТЕ (30.12.2026)
+
+**Точки (ai-tuner, `_profile_weight(key)` в `goblin.gd`):** carry_weight — весь сырой
+`carry_score_raw`; loot_weight — все 4 greed-слагаемых (explore ×0.12, gold ×0.22,
+raid score ×0.15/×0.25, lair ×0.10); raid_weight — unmarked raid score и `best_lair_plan.score`
+(marked не трогать); bravado_weight — аддитивные bravado-слагаемые (explore `drives.bravado*0.10`,
+raid `0.10*_bravado()`, lair `*0.10`), не трогать `0.12*brav_eff` в базовой формуле.
+
+**Шаг A — `carry_weight` (ОТКЛОНЁН, откачен):** серия r11_carry vs r10_card2: 29/30, deaths
+6.1/5.9/5.6 (↓), но `carry_attach` coward −8.4% (гипотеза +3–8% не подтвердилась), raids
+125→102 (−18%), stealth gold −44%, `aba_10s` +23%, `action_switches` +18.6%, `close_gap` +33%;
+регрессия PASS (mismatches 1/12, deaths 7.08, seconds −10.3%). Причина: ±10% на carry_score
+(±0.06–0.09) ≈ `NEEDS_SWITCH_MARGIN=0.08` → бьёт прямо в порог переключения. `carry_weight`
+оставлен в PRESETS как «не применяется», `_profile_weight` сохранён для других весов.
+**Шаг B — `loot_weight`:** применяется к 4 greed-слагаемым (greedy 1.2 / coward 0.8 /
+normal,brave 1.0); тесты 2390/0; прогоны r12_loot + регрессия — в работе.
+
+## Этап 6 (исходный план) — веса кандидатов
 
 - **Что:** читать веса пресета **только на personality-зависимом слагаемом** (не на весь score,
   иначе ломается гистерезис `NEEDS_SWITCH_MARGIN=0.08`): `carry_score_raw`
