@@ -6,6 +6,7 @@ extends Node2D
 class_name MapGenerator
 const RunMetrics = preload("res://scripts/run_metrics.gd")
 const BiomeObjects = preload("res://scripts/biome_objects.gd")
+const MapgenWeights = preload("res://scripts/mapgen_weights.gd")
 
 signal map_generated
 
@@ -37,6 +38,12 @@ var route_world: PackedVector2Array = PackedVector2Array()
 var route_dist: Array = [] # 2D int: расстояние в клетках до маршрута (8-соседство)
 var reserved_sites: Array[Dictionary] = [] # {kind, cell, radius}
 var generation_report: Dictionary = {}
+# Этап1 MapgenSpecReview: поля весов биомов по спеке — ТОЛЬКО диагностика (отчёт/debug),
+# генерация (biome_grid/дороги/объекты) их не читает. Веса считаются только на больших картах.
+var weight_fields_enabled: bool = false
+var weight_grid: Array = []  # 4×PackedFloat32Array [meadow, dark_forest, bog, rocky_ridge] (сглаженные)
+var weight_debug: bool = false  # включить отладочный слой весов в debug_draw
+var weight_debug_cost: bool = false  # вместо весов рисовать стоимость дорожного A*
 var _ridge_anchors: Array[Vector2i] = []
 # --- Этап B: биомные регионы (Вороной), граф дорог ---
 var region_grid: Array = [] # 2D int: индекс региона
@@ -234,10 +241,13 @@ const BIOME_CARRY_MULT := {
 }
 
 func generate() -> void:
+	var t_gen0: int = Time.get_ticks_usec()
 	generate_data()
 	_pick_biome_texture_set()
 	queue_redraw()
 	map_generated.emit()
+	if generation_report is Dictionary:
+		generation_report["gen_ms"] = snappedf(float(Time.get_ticks_usec() - t_gen0) / 1000.0, 0.1)
 
 # Генерация атласа не требует текстур, сигналов или доступа к дереву сцены.
 func generate_data() -> void:
@@ -1558,6 +1568,10 @@ func _finalize_generation_report(route_connected: bool) -> void:
 	generation_report["road_edges"] = road_edges.size()
 	generation_report["river_cells"] = river_cells.size()
 	generation_report["fords"] = ford_cells.size()
+	_compute_weight_diagnostics()
+	if weight_debug and not weight_grid.is_empty():
+		generation_report["weight_shares"] = _weight_diag_shares()
+		generation_report["weight_single_islands"] = int(weight_diag_islands)
 	if not height_grid.is_empty():
 		var hmin: float = 1.0; var hmax: float = 0.0
 		for hy in range(height_grid.size()):
@@ -1565,6 +1579,61 @@ func _finalize_generation_report(route_connected: bool) -> void:
 				var hv: float = float(height_grid[hy][hx])
 				hmin = minf(hmin, hv); hmax = maxf(hmax, hv)
 		generation_report["height_range"] = [snappedf(hmin, 0.01), snappedf(hmax, 0.01)]
+
+var weight_diag_islands: int = 0
+
+## Этап1: диагностические веса (микрослой, §1-2). Не влияют на генерацию.
+func _compute_weight_diagnostics() -> void:
+	weight_grid = []
+	weight_diag_islands = 0
+	# Малые карты/фикстуры (≤160×120) отчёт не трогает — как и объекты.
+	if not weight_fields_enabled or map_width * map_height <= 160 * 120:
+		generation_report.erase("weight_shares")
+		generation_report.erase("weight_single_islands")
+		return
+	var res: Dictionary = MapgenWeights.compute(map_width, map_height, map_seed)
+	weight_grid = res.get("weights", [])
+	if weight_grid.size() == 4:
+		var dom: Dictionary = MapgenWeights.dominance_and_shares(weight_grid, map_width * map_height)
+		weight_diag_islands = MapgenWeights.count_single_islands(dom.get("dominant", PackedInt32Array()), map_width, map_height)
+		generation_report["weight_shares"] = dom.get("shares", {})
+		generation_report["weight_single_islands"] = weight_diag_islands
+
+func _weight_diag_shares() -> Dictionary:
+	if weight_grid.size() != 4:
+		return {}
+	return MapgenWeights.dominance_and_shares(weight_grid, map_width * map_height).get("shares", {})
+
+## Отладочный цвет весов клетки (полупрозрачный слой): биом с максимальным весом.
+func weight_debug_color(cell: Vector2i) -> Color:
+	if weight_grid.size() != 4 or cell.x < 0 or cell.y < 0 or cell.x >= map_width or cell.y >= map_height:
+		return Color(0, 0, 0, 0)
+	var idx: int = cell.y * map_width + cell.x
+	var best: int = 0
+	var bw: float = float(weight_grid[0][idx])
+	for k in range(1, 4):
+		if float(weight_grid[k][idx]) > bw:
+			bw = float(weight_grid[k][idx])
+			best = k
+	var cols: Array = [Color(0.55, 0.75, 0.35), Color(0.12, 0.35, 0.15), Color(0.45, 0.40, 0.20), Color(0.55, 0.55, 0.55)]
+	var c: Color = cols[best]
+	c.a = 0.35
+	return c
+
+## Этап3 MapgenSpecReview: стоимость клетки для дорожного A* (§5.2, стартовые коэффициенты:
+## 1 + 3·bog + 5·rocky_ridge + 0.5·dark_forest). Без весов возвращает 1.0 (нейтрально).
+func road_cell_cost(cell: Vector2i) -> float:
+	if weight_grid.size() != 4 or cell.x < 0 or cell.y < 0 or cell.x >= map_width or cell.y >= map_height:
+		return 1.0
+	var idx: int = cell.y * map_width + cell.x
+	return 1.0 + 3.0 * float(weight_grid[2][idx]) + 5.0 * float(weight_grid[3][idx]) + 0.5 * float(weight_grid[1][idx])
+
+## Отладочный цвет стоимости дорожного A*: 1.0 (дёшево) → 9.5 (дорого), синий→красный.
+func weight_debug_cost_color(cell: Vector2i) -> Color:
+	var t: float = clampf((road_cell_cost(cell) - 1.0) / 8.5, 0.0, 1.0)
+	var c: Color = Color(0.15, 0.35, 0.85).lerp(Color(0.9, 0.2, 0.15), t)
+	c.a = 0.35
+	return c
 
 func _region_biome_summary() -> Dictionary:
 	var out: Dictionary = {}
@@ -2247,6 +2316,17 @@ func _draw() -> void:
 			var sr: float = float(int(sd.get("radius", 0)) + 1) * float(tile_size)
 			var center := grid_to_world(sc) + Vector2(tile_size / 2.0, tile_size / 2.0)
 			draw_arc(center, sr, 0.0, TAU, 24, Color(0.45, 0.85, 1.0, 0.55), 1.5)
+	if weight_debug and weight_grid.size() == 4:
+		# §9: отладочный слой весов биомов (цвет доминирующего биома) / стоимости дорожного A*.
+		var vc0: int = maxi(0, vis_rc.position.x * CHUNK_CELLS)
+		var vc1: int = mini(map_width, (vis_rc.position.x + vis_rc.size.x) * CHUNK_CELLS)
+		var vr0: int = maxi(0, vis_rc.position.y * CHUNK_CELLS)
+		var vr1: int = mini(map_height, (vis_rc.position.y + vis_rc.size.y) * CHUNK_CELLS)
+		for wy in range(vr0, vr1):
+			for wx in range(vc0, vc1):
+				var wcell := Vector2i(wx, wy)
+				var wcol: Color = weight_debug_cost_color(wcell) if weight_debug_cost else weight_debug_color(wcell)
+				draw_rect(Rect2(Vector2(wx * ts, wy * ts), Vector2(ts, ts)), wcol)
 	# Start / Finish markers
 	_draw_marker(start_cell, START_COLOR, "СТАРТ")
 	_draw_marker(finish_cell, FINISH_COLOR, "ФИНИШ")

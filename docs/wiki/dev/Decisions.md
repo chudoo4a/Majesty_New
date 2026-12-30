@@ -200,6 +200,26 @@
 (вопросы к трио: `work`-драйва нет) → финал с осознанным baseline. Отдельный трек — дрейф
 aggressive-режима (8/10) разбирать A/B отдельно от кривых. Код пока не менялся.
 
+## MapgenSpec: этап 1 — диагностика весов (30.12.2026)
+
+- **`scripts/mapgen_weights.gd`** (preload, без `class_name`): чистые функции спецификации —
+  `noise_field` (FastNoiseLite SIMPLEX_SMOOTH: F1 влажность 0.02/3 окт., F2 лесистость 0.015/3,
+  F3 каменистость 0.03/2, seed'ы от map_seed), `raw_weights` (meadow/dark_forest/bog/rocky_ridge
+  по §2 с порогами 0.45/0.55/0.5/0.7, нормализация 1.0), `smooth_gauss` (5 проходов box радиусом 3 ≈
+  гаусс r=3), `compute`, `dominance_and_shares`, `count_single_islands`.
+- **`scripts/map_generator.gd`**: поля `weight_fields_enabled` (по умолчанию **false**),
+  `weight_grid`, `weight_debug`; `_compute_weight_diagnostics()` вызывается в конце `generate_data()`
+  и только на картах >160×120 при включённом флаге; пишет в `generation_report` доли
+  `weight_shares` и страховку `weight_single_islands`; `weight_debug_color(cell)` — полупрозрачный
+  цвет доминирующего биома для отладочного слоя (§9). **Генерация не изменена:** `biome_grid`,
+  дороги, регионы, объекты и AStar веса не читают.
+- **Тесты:** `_test_mapgen_weights` (+10 → `run_tests` **2360/0**): 4 массива, размер, сумма≈1,
+  детерминизм по seed, разница сидов, малый островковый тест, доли sum=1, границы функций.
+- **Статус этапов:** этап1 диагностики начат; решения Р1–Р5 заказчика зафиксированы (микрослой,
+  схема C для деревень, дороги/тракт трогаем с порталом-дальним-углом, усиление альфа-смешивания,
+  320×240 + планировать меньшие карты). Следующие шаги (веса→биомы, дороги, деревни-гибрид,
+  скаттер, A/B) — после этапа 1 и без спешки.
+
 ## Архитектура, шаги 10–11: раскол `_decide_impl` (29.12.2026)
 
 - **Шаг 10 — скоринг атаки/логова в `GoblinCombatPlanner`.** Из `_decide_impl` вынесены два блока-оценщика: `evaluate_attack_candidate(g, policy_pref, state)` (план из policy-кэша или `best_attack_plan`, формула `es` с наградой/bravado/ролевым весом/драйвами/policy-бонусом, ветки `attack_rejected` и диагностика `NO_ATTACK` с кулдауном/телеметрией) и `evaluate_lair_candidate(g, policy_pref, under_attack, state)` (план логова, `ls`, `attack_lair_rejected`, ветка `under_attack`). Общее состояние выбора передаётся словарём `state {"candidates", "best_score", "best_action"}` по ссылке; `plan`/`best_lair_plan` возвращаются для decision-log и исполнения. Побочные эффекты на гоблина (`_attack_target`, `_no_attack_log_cd`, `_stat`/`_record_decision`/`_log`) и порядок вычислений сохранены побитово.

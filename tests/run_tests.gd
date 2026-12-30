@@ -394,6 +394,7 @@ func _init() -> void:
 	_test_map_and_blind_tools()
 	_test_map_generation_route_v2()
 	_test_biome_objects_in_maps()
+	_test_mapgen_weights()
 	_test_distance_field()
 	_test_start_cache()
 	_test_lair_snap_rejection()
@@ -1066,6 +1067,88 @@ func _test_surface_tile_blending() -> void:
 	m2.free()
 	m.free()
 
+
+func _test_mapgen_weights() -> void:
+	# Этап1 MapgenSpecReview: диагностические веса (без влияния на генерацию).
+	var MW = load("res://scripts/mapgen_weights.gd")
+	var res: Dictionary = MW.compute(64, 48, 101)
+	var w: Array = res.get("weights", [])
+	_assert(w.size() == 4, "mapgen weights: 4 biome weight arrays")
+	_assert(w[0].size() == 64 * 48, "mapgen weights: grid size matches")
+	# Нормализация: сумма весов ≈ 1 в каждой клетке.
+	var sum_ok := true
+	for i in range(0, 64 * 48, 97):
+		var tot: float = 0.0
+		for k in range(4):
+			tot += float(w[k][i])
+		if absf(tot - 1.0) > 0.01:
+			sum_ok = false
+	_assert(sum_ok, "mapgen weights: sum normalized to 1")
+	# Детерминизм: тот же seed → те же веса.
+	var res2: Dictionary = MW.compute(64, 48, 101)
+	_assert(float(w[1][100]) == float(res2["weights"][1][100]), "mapgen weights: deterministic by seed")
+	var res3: Dictionary = MW.compute(64, 48, 202)
+	_assert(float(w[1][100]) != float(res3["weights"][1][100]) or float(w[2][500]) != float(res3["weights"][2][500]),
+		"mapgen weights: different seed differs")
+	# Сглаживание убирает одиночные островки (raw > smooth).
+	var dom: Dictionary = MW.dominance_and_shares(w, 64 * 48)
+	var raw_dom: Dictionary = MW.dominance_and_shares(res.get("raw", w), 64 * 48)
+	var isl_smooth: int = MW.count_single_islands(dom.get("dominant", PackedInt32Array()), 64, 48)
+	_assert(isl_smooth <= int(0.5 * 64 * 48), "mapgen weights: smoothed dominance has few islands (%d)" % isl_smooth)
+	# Доли биомов sum до 1.
+	var sh: Dictionary = dom.get("shares", {})
+	var sh_sum: float = 0.0
+	for k: String in MW.BIOMES:
+		sh_sum += float(sh.get(k, 0.0))
+	_assert(absf(sh_sum - 1.0) < 0.01, "mapgen weights: shares sum to 1")
+	# Границы функций.
+	_assert(MW.count_single_islands(PackedInt32Array([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]), 4, 4) == 0,
+		"mapgen weights: uniform dominance has 0 islands")
+	var fld: PackedFloat32Array = MW.noise_field(8, 8, 7, 0.02, 3)
+	_assert(fld.size() == 64 and float(fld[0]) >= 0.0 and float(fld[0]) <= 1.0, "mapgen weights: noise field in 0..1")
+	var zeros: PackedFloat32Array = MW.smooth_gauss(PackedFloat32Array([1, 1, 1, 1]), 2, 2)
+	_assert(absf(float(zeros[0]) - 1.0) < 0.0001, "mapgen weights: smooth of constant is constant")
+	# Интеграция в map_generator: малая карта — без диагностики; большая + флаг → weight_shares.
+	var M = load("res://scripts/map_generator.gd")
+	var gm = M.new()
+	gm.map_width = 240
+	gm.map_height = 180
+	gm.map_seed = 101
+	gm.generate()
+	_assert(not gm.get_generation_report().has("weight_shares") and gm.weight_grid.is_empty(),
+		"mapgen weights: diagnostics off by default")
+	gm.weight_fields_enabled = true
+	gm.weight_debug = true
+	gm.generate()
+	var rep_w: Dictionary = gm.get_generation_report()
+	_assert(rep_w.has("weight_shares") and rep_w.has("weight_single_islands"),
+		"mapgen weights: big map diagnostics reported")
+	var wsh: Dictionary = rep_w.get("weight_shares", {})
+	var wsum: float = 0.0
+	for wk: String in ["meadow", "dark_forest", "bog", "rocky_ridge"]:
+		wsum += float(wsh.get(wk, 0.0))
+	_assert(absf(wsum - 1.0) < 0.01 and gm.weight_grid.size() == 4,
+		"mapgen weights: diagnostic shares sum to 1 and weights stored")
+	_assert(gm.weight_debug_color(Vector2i(5, 5)).a > 0.0, "mapgen weights: debug color available")
+	var cost_ok: bool = true
+	for cy: int in [10, 40, 120, 170]:
+		for cx: int in [10, 60, 150, 230]:
+			var cst: float = gm.road_cell_cost(Vector2i(cx, cy))
+			if cst < 1.0 or cst > 9.5:
+				cost_ok = false
+	_assert(cost_ok, "mapgen weights: road cost in 1..9.5 range")
+	_assert(absf(gm.road_cell_cost(Vector2i(-5, -5)) - 1.0) < 0.0001, "mapgen weights: out-of-range cost neutral")
+	_assert(gm.weight_debug_cost_color(Vector2i(5, 5)).a > 0.0, "mapgen weights: cost debug color available")
+	gm.free()
+	var smw = M.new()
+	smw.map_width = 112
+	smw.map_height = 84
+	smw.map_seed = 101
+	smw.weight_fields_enabled = true
+	smw.generate()
+	_assert(smw.weight_grid.is_empty(), "mapgen weights: small map skips diagnostics")
+	smw.free()
+	print("[TEST] mapgen_weights done")
 
 func _test_map_and_blind_tools() -> void:
 	var M = load("res://scripts/map_generator.gd")

@@ -24,6 +24,7 @@ var seed_val: int = 101
 var mode: String = "balanced"
 var sim_seconds: float = 240.0
 var policy_tree: bool = false
+var curves_arg: String = ""
 var verbose: bool = false
 var data_only: bool = true
 var out_path: String = ""
@@ -128,6 +129,7 @@ func _run_bot() -> void:
 		mode = "balanced"
 	sim_seconds = float(_get_arg("sim-seconds", "240"))
 	policy_tree = _get_arg("policy-tree", "0") in ["1", "true", "yes"]
+	curves_arg = _get_arg("curves", "")
 	verbose = _get_arg("verbose", "0") in ["1", "true", "yes"]
 	data_only = _get_arg("data-only", "1") in ["1", "true", "yes"]
 	out_path = _get_arg("out", "")
@@ -156,6 +158,11 @@ func _run_bot() -> void:
 	await process_frame
 	await process_frame
 	main.policy_tree_enabled = policy_tree
+	# Этап3 CurvesRollout.md: переключаемый список драйвов кривых ("hunger"|""|"hunger,fear").
+	# Пустой аргумент — дефолт goblin.gd; "none" — выключить все.
+	if curves_arg != "":
+		var gscript = load("res://scripts/goblin.gd")
+		gscript.curves_enabled_for = [] if curves_arg == "none" else Array(curves_arg.split(","))
 
 	fixed_fps = _get_arg("fixed-fps", "0") not in ["0", "false", "no", ""]
 	if not fixed_fps:
