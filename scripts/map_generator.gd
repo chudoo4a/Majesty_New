@@ -1865,6 +1865,31 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1) 
 	generation_report["weighted_roads"] = out.duplicate()
 	return out
 
+## Этап4 (схема C): средний вес биома (meadow/dark_forest/bog/rocky_ridge) в радиусе клеток.
+## Без весов (малые карты/legacy) возвращает -1.0 — вызывающий код пропускает условие.
+func get_biome_weight_avg(cell: Vector2i, biome: String, radius: int) -> float:
+	if weight_grid.size() != 4 or radius < 0:
+		return -1.0
+	var names: Array = ["meadow", "dark_forest", "bog", "rocky_ridge"]
+	var bi: int = names.find(biome)
+	if bi < 0:
+		return -1.0
+	var x0: int = maxi(0, cell.x - radius)
+	var x1: int = mini(map_width - 1, cell.x + radius)
+	var y0: int = maxi(0, cell.y - radius)
+	var y1: int = mini(map_height - 1, cell.y + radius)
+	var acc: float = 0.0
+	var cnt: int = 0
+	for yy in range(y0, y1 + 1):
+		for xx in range(x0, x1 + 1):
+			if (xx - cell.x) * (xx - cell.x) + (yy - cell.y) * (yy - cell.y) > radius * radius:
+				continue
+			acc += float(weight_grid[bi][yy * map_width + xx])
+			cnt += 1
+	if cnt <= 0:
+		return -1.0
+	return acc / float(cnt)
+
 func _nearest_edge_walkable(edge_x: int, y_hint: int) -> Vector2i:
 	# Ближайшая проходимая клетка у края (внутри стены-периметра border_thickness).
 	var x: int = border_thickness if edge_x <= 0 else map_width - 1 - border_thickness

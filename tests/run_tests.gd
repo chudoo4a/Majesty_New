@@ -1187,6 +1187,17 @@ func _test_mapgen_weights() -> void:
 	_assert(not rm.get_generation_report().get("weighted_roads", {}).is_empty(), "mapgen roads: report entry")
 	_assert(rm.route_cells.size() >= 2 and int(rw.get("route_cells", 0)) > 0,
 		"mapgen roads: tract thread rebuilt via villages and edges")
+	# Этап4 (схема C): средний вес биома в радиусе (для правил размещения деревень).
+	var w_avg: float = rm.get_biome_weight_avg(Vector2i(100, 90), "bog", 8)
+	var w_bad: float = rm.get_biome_weight_avg(Vector2i(100, 90), "nope", 8)
+	_assert(w_avg >= 0.0 and w_avg <= 1.0 and w_bad < 0.0, "mapgen weights: biome avg weight in radius")
+	var smw2 = M.new()
+	smw2.map_width = 112
+	smw2.map_height = 84
+	smw2.map_seed = 101
+	smw2.generate()
+	_assert(smw2.get_biome_weight_avg(Vector2i(50, 40), "bog", 8) < 0.0, "mapgen weights: avg weight legacy -1 on small map")
+	smw2.free()
 	_assert(not rm.build_weighted_roads([], 2).get("ok", true), "mapgen roads: no anchors no-op")
 	rm.free()
 	var smr = M.new()
