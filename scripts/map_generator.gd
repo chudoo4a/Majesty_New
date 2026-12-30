@@ -1614,8 +1614,8 @@ func _is_shade_source(def: Dictionary) -> bool:
 	return id.find("spruce") >= 0 or id.find("tree") >= 0 or id.find("stump") >= 0
 
 func _shade_near(x: int, y: int) -> bool:
-	for yy in range(maxi(0, y - 5), mini(map_height - 1, y + 5) + 1):
-		for xx in range(maxi(0, x - 5), mini(map_width - 1, x + 5) + 1):
+	for yy in range(maxi(0, y - 3), mini(map_height - 1, y + 3) + 1):
+		for xx in range(maxi(0, x - 3), mini(map_width - 1, x + 3) + 1):
 			var oi: int = int(object_grid[yy * map_width + xx])
 			if oi > 0 and oi <= _object_defs.size() and _is_shade_source(_object_defs[oi - 1]):
 				return true
@@ -1682,8 +1682,8 @@ func place_biome_objects() -> void:
 	occ_mid.fill(0)
 	# --- Проход 1: крупные (сетка 4 ±1, рощи по grove-шуму, занятость r2, не в переходной зоне) ---
 	var has_edge: bool = edge_mask.size() == total_cells
-	for gy in range(2, map_height - 2, 4):
-		for gx in range(2, map_width - 2, 4):
+	for gy in range(2, map_height - 2, 3):
+		for gx in range(2, map_width - 2, 3):
 			var x: int = clampi(gx + rng.randi_range(-1, 1), 0, map_width - 1)
 			var y: int = clampi(gy + rng.randi_range(-1, 1), 0, map_height - 1)
 			if not _object_cell_ok(x, y):
@@ -1699,14 +1699,25 @@ func place_biome_objects() -> void:
 				continue
 			var w: float = _dom_weight_at(x, y, dom)
 			var gn: float = grove.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
-			var grove_k: float = smoothstep(0.38, 0.62, gn)
-			# Калибровка р2: база крупных вне рощ 0.25 (центр биома не пустой), в переходной зоне ×0.5.
-			var prob_l: float = w * (0.25 + 0.75 * grove_k)
+			# Калибровка р3 (ai-tuner): мягкая роща (0.25..0.75), w_eff=sqrt(w) — без двойного
+			# штрафа у границ биома, база 0.30 + 0.45*grove, переходная зона ×0.75.
+			var grove_k: float = smoothstep(0.25, 0.75, gn)
+			var w_l: float = sqrt(clampf(w, 0.0, 1.0))
+			var prob_l: float = w_l * (0.30 + 0.45 * grove_k)
 			if in_edge_b:
-				prob_l *= 0.5
+				prob_l *= 0.75
 			if rng.randf() > prob_l:
 				continue
 			if int(occupied[cidx]) != 0:
+				continue
+			# Лимит «≤2 крупных в радиусе 4» (вместо жёсткой занятости r2).
+			var near_large: int = 0
+			for yy4 in range(maxi(0, y - 4), mini(map_height, y + 5)):
+				for xx4 in range(maxi(0, x - 4), mini(map_width, x + 5)):
+					var oi4: int = int(object_grid[yy4 * map_width + xx4])
+					if oi4 > 0 and oi4 <= _object_defs.size() and str(_object_defs[oi4 - 1].get("size_class", "")) == "large":
+						near_large += 1
+			if near_large >= 2:
 				continue
 			var pick_i: int = int(ids[rng.randi_range(0, ids.size() - 1)])
 			var def: Dictionary = _object_defs[pick_i - 1]
@@ -1744,7 +1755,7 @@ func place_biome_objects() -> void:
 			for _sj in range(n_sm):
 				var sx2: int = clampi(x + rng.randi_range(-3, 3), 1, map_width - 2)
 				var sy2: int = clampi(y + rng.randi_range(-3, 3), 1, map_height - 2)
-				if int(small_grid[sy2 * map_width + sx2]) != 0 or not _object_cell_ok(sx2, sy2):
+				if int(small_grid[sy2 * map_width + sx2]) != 0 or int(object_grid[sy2 * map_width + sx2]) != 0 or not _object_cell_ok(sx2, sy2):
 					continue
 				var dom_s: String = str(biome_grid[sy2][sx2])
 				var ids_s: Array = _class_ids("small", dom_s)
@@ -1768,7 +1779,7 @@ func place_biome_objects() -> void:
 				continue
 			var w2: float = _dom_weight_at(x2, y2, dom2)
 			var in_edge: bool = has_edge and int(edge_mask[y2 * map_width + x2]) != 0
-			var prob: float = w2 * 0.16 + (0.08 if in_edge else 0.0)
+			var prob: float = sqrt(clampf(w2, 0.0, 1.0)) * 0.16 + (0.08 if in_edge else 0.0)
 			if rng.randf() > prob:
 				continue
 			if int(occupied[y2 * map_width + x2]) != 0 or int(occ_mid[y2 * map_width + x2]) != 0:
@@ -1787,8 +1798,10 @@ func place_biome_objects() -> void:
 			var ids3: Array = _class_ids("small", dom3)
 			if ids3.is_empty():
 				continue
+			if int(object_grid[y3 * map_width + x3]) != 0:
+				continue  # small не на клетках large/mid
 			var w3: float = _dom_weight_at(x3, y3, dom3)
-			var prob3: float = w3 * 0.18
+			var prob3: float = sqrt(clampf(w3, 0.0, 1.0)) * 0.18
 			# Обочина: у дороги повышенный вес травы/камней (мелкие +25%).
 			if road_dist.size() > y3 and road_dist[y3].size() > x3 and int(road_dist[y3][x3]) <= 2:
 				prob3 *= 1.25
@@ -1796,9 +1809,10 @@ func place_biome_objects() -> void:
 				continue
 			var pick3: int = int(ids3[rng.randi_range(0, ids3.size() - 1)])
 			var def3: Dictionary = _object_defs[pick3 - 1]
-			# Грибы — только в свите у деревьев/пней (P2), независимо не ставим.
+			# Калибровка р3: грибы (needs_shade) — вероятность 0.3 при дереве/пне в радиусе 3.
 			if bool(def3.get("needs_shade", false)):
-				continue
+				if not _shade_near(x3, y3) or rng.randf() > 0.3:
+					continue
 			small_grid[y3 * map_width + x3] = pick3
 	# --- Проход 4: декали (prob 0.05) ---
 	for y4 in range(map_height):

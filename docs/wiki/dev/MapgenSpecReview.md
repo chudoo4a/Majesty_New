@@ -425,3 +425,10 @@ crossing-спурт в `old_road` (A4), `road_cells` = только сеть (A3
 small не на клетках large/mid, mid/small тоже на `w_eff`.
 Гейты: `run_tests` 2404/0, `campaign_maps` failures=0.
 
+**р3-B2 (распределение объектов):** после правок — `obj_share` meadow 0.24 / forest 0.16 /
+bog 0.24 / rocky 0.24 (было forest 0.096), L/1000 ≈ 24 по всем биомам, M/1000 ≈ 47–51,
+S/1000 meadow 169 / bog 162 / rocky 157 / forest 73, D/1000 0/19/17/18 (у meadow нет decal в
+каталоге), `center_ratio=0.394`, `mismatch=0`; large+mid 2900→5435, small 10461, decals 899.
+Дальше (данные каталога): meadow + decal, forest + nonshade small, bog + small (против монополии
+`bog_wet_pebbles`), old_road плиты → mid/decal; затем серия/скриншоты.
+
