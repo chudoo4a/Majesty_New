@@ -1159,6 +1159,41 @@ func _test_mapgen_weights() -> void:
 	_assert(smw.weight_grid.is_empty(), "mapgen weights: small map skips diagnostics")
 	_assert(smw.get_generation_report().get("weight_shares", null) == null, "mapgen weights: small map no weight shares")
 	smw.free()
+	# Этап3: дорожная сеть по стоимости биомов (A* по road_cell_cost + MST + выходы к краям).
+	var rm = M.new()
+	rm.map_width = 240
+	rm.map_height = 180
+	rm.map_seed = 101
+	rm.generate()
+	var anchors_t: Array = []
+	var rng_t := RandomNumberGenerator.new()
+	rng_t.seed = 5
+	for _k3 in range(6):
+		for _try3 in range(60):
+			var c3 := Vector2i(rng_t.randi_range(20, 220), rng_t.randi_range(20, 160))
+			if rm.is_walkable(c3) and not anchors_t.has(c3):
+				anchors_t.append(c3)
+				break
+	var rw: Dictionary = rm.build_weighted_roads(anchors_t, 2)
+	_assert(bool(rw.get("ok", false)) and int(rw.get("paths", 0)) >= 5 and int(rw.get("cells", 0)) > 10,
+		"mapgen roads: weighted network built (MST + exits)")
+	_assert(int(rw.get("exits", 0)) == 2, "mapgen roads: two exits to edges")
+	var old_road_after: int = 0
+	for yy in range(rm.map_height):
+		for xx in range(rm.map_width):
+			if str(rm.biome_grid[yy][xx]) == "old_road":
+				old_road_after += 1
+	_assert(old_road_after > 0, "mapgen roads: old_road painted")
+	_assert(not rm.get_generation_report().get("weighted_roads", {}).is_empty(), "mapgen roads: report entry")
+	_assert(not rm.build_weighted_roads([], 2).get("ok", true), "mapgen roads: no anchors no-op")
+	rm.free()
+	var smr = M.new()
+	smr.map_width = 112
+	smr.map_height = 84
+	smr.map_seed = 101
+	smr.generate()
+	_assert(smr.build_weighted_roads([Vector2i(10, 10), Vector2i(90, 70)], 2).get("ok", true) == false, "mapgen roads: small map no-op")
+	smr.free()
 	print("[TEST] mapgen_weights done")
 
 func _test_map_and_blind_tools() -> void:

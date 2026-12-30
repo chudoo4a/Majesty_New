@@ -141,6 +141,15 @@ func generate(place_objects: bool = true) -> void:
 					continue
 				mini_pois.append({"kind": str(md["kind"]), "pos": mp})
 				map.reserve_site("mini_poi", map.world_to_grid(mp), 3)
+	# Этап3 MapgenSpecReview: дорожная сеть по стоимости биомов (A* + MST между деревнями
+	# и 1–2 выходами к краям; сглаживание, полоса 3 клетки, old_road). После деревень,
+	# до биомных объектов (они видят обновлённый road_dist).
+	if map != null and map.has_method("build_weighted_roads") and not villages.is_empty():
+		var road_anchors: Array = []
+		for vv_r: Variant in villages:
+			var vr: Dictionary = vv_r
+			road_anchors.append(map.world_to_grid(vr.get("pos", Vector2.ZERO)))
+		map.build_weighted_roads(road_anchors, 2)
 	# Биомные объекты — после всех резерваций POI (визуальный слой этапа 1).
 	if place_objects and map.has_method("place_biome_objects"):
 		map.place_biome_objects()

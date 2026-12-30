@@ -352,22 +352,44 @@ func _generate_main_map() -> void:
 		reserve_site("crossing", crossing, 3)
 
 func _choose_campaign_route(rng: RandomNumberGenerator, margin: int) -> void:
-	# Порталы у противоположных краёв. Оцениваем клетки, а не центры Вороного.
+	# Зоны сложности: три зоны по удалённости от спавна (ближняя/средняя/дальняя треть карты).
+	# Спавн — у левого края; портал — в третьей (дальней) зоне, в противоположной от спавна
+	# части карты, не в углу (решение заказчика 30.12.2026).
 	var left_y := rng.randi_range(margin, map_height - margin - 1)
+	# Вызов сохранён ради прежнего потока RNG (раньше задавал высоту финиша на правом краю).
 	var right_y := rng.randi_range(margin, map_height - margin - 1)
 	start_cell = Vector2i(margin, left_y)
 	var origin := get_region_at_cell(start_cell)
-	var best := -INF
-	for x in range(map_width - margin - 1, margin + ceili(map_width * 0.5) - 1, -1):
-		for y in range(margin, map_height - margin):
-			if get_region_at_cell(Vector2i(x,y)) == origin:
+	var edge_pad: int = 8  # «не в углу»: отступ от периметра
+	var x_lo: int = mini(map_width - margin - edge_pad - 1, int(ceil(float(map_width) * 2.0 / 3.0)))
+	var x_hi: int = map_width - margin - edge_pad
+	var top_half: bool = left_y < map_height / 2
+	var y_lo: int = margin + edge_pad if top_half else int(map_height / 2)
+	var y_hi: int = int(map_height / 2) if top_half else map_height - margin - edge_pad
+	var cands: Array = []
+	for y in range(y_lo, y_hi):
+		for x in range(x_lo, x_hi):
+			if grid[y][x] == 1:
 				continue
-			var score := -float(absi(y - right_y))
-			if score > best:
-				best = score
-				finish_cell = Vector2i(x,y)
-		if best > -INF:
-			break
+			if get_region_at_cell(Vector2i(x, y)) == origin:
+				continue
+			cands.append(Vector2i(x, y))
+	if not cands.is_empty():
+		# Случайный кандидат в дальней зоне (не в углу — отступ edge_pad уже применён).
+		finish_cell = cands[rng.randi_range(0, cands.size() - 1)]
+	else:
+		# Фолбэк: прежний скан правого края (другой регион).
+		var best := -INF
+		for x in range(map_width - margin - 1, margin + ceili(map_width * 0.5) - 1, -1):
+			for y in range(margin, map_height - margin):
+				if get_region_at_cell(Vector2i(x, y)) == origin:
+					continue
+				var score := -float(absi(y - left_y))
+				if score > best:
+					best = score
+					finish_cell = Vector2i(x, y)
+			if best > -INF:
+				break
 	route_regions = _region_path(origin, get_region_at_cell(finish_cell))
 
 func _build_biome_regions(rng: RandomNumberGenerator) -> void:
@@ -1669,6 +1691,169 @@ func weight_debug_cost_color(cell: Vector2i) -> Color:
 	var c: Color = Color(0.15, 0.35, 0.85).lerp(Color(0.9, 0.2, 0.15), t)
 	c.a = 0.35
 	return c
+
+## Этап3 MapgenSpecReview (решения Р3+Б): дорожная сеть по стоимости биомов.
+## Якоря (клетки деревень) соединяются MST по A*-стоимости (`road_cell_cost`), плюс 1–2
+## выхода к краям карты. Пути сглаживаются (2 итерации усреднения) и расширяются до полосы
+## 3 клетки (ось ±1) с покраской в old_road. Малые карты/без весов — no-op.
+func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1) -> Dictionary:
+	var out: Dictionary = {"ok": false, "paths": 0, "cells": 0, "exits": 0, "anchors": 0}
+	if map_width * map_height <= 160 * 120 or weight_grid.size() != 4 or grid.is_empty():
+		return out
+	var nodes: Array = []
+	for a: Variant in anchors:
+		if not (a is Vector2i):
+			continue
+		var c: Vector2i = a
+		if c.x < 1 or c.y < 1 or c.x >= map_width - 1 or c.y >= map_height - 1:
+			continue
+		if not is_walkable(c) or nodes.has(c):
+			continue
+		nodes.append(c)
+	if nodes.size() < 2:
+		return out
+	# A* по стоимости биомов (диагонали запрещены — дорога 4-связная).
+	var ra := AStarGrid2D.new()
+	ra.region = Rect2i(0, 0, map_width, map_height)
+	ra.cell_size = Vector2(1, 1)
+	ra.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	ra.default_compute_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
+	ra.default_estimate_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
+	ra.update()
+	for y in range(map_height):
+		for x in range(map_width):
+			var cc := Vector2i(x, y)
+			if grid[y][x] == 1:
+				ra.set_point_solid(cc, true)
+			else:
+				ra.set_point_weight_scale(cc, road_cell_cost(cc))
+	# Полный граф путей между якорями (n ≤ ~12, A* быстрый).
+	var n: int = nodes.size()
+	var best_cost: Array = []
+	var paths: Array = []
+	for i in range(n):
+		best_cost.append([])
+		paths.append([])
+		for j in range(n):
+			best_cost[i].append(0.0 if i == j else INF)
+			paths[i].append([])
+	for i in range(n):
+		for j in range(i + 1, n):
+			var pth: Array = ra.get_id_path(nodes[i], nodes[j])
+			if pth.is_empty():
+				continue
+			var cst: float = 0.0
+			for cell: Vector2i in pth:
+				cst += road_cell_cost(cell)
+			best_cost[i][j] = cst
+			best_cost[j][i] = cst
+			paths[i][j] = pth
+			paths[j][i] = pth
+	# MST (Prim) по стоимости пути.
+	var in_tree: Array = [false]
+	in_tree.resize(n)
+	in_tree.fill(false)
+	in_tree[0] = true
+	var selected: Array = []
+	for _step in range(n - 1):
+		var bi: int = -1
+		var bj: int = -1
+		var bc: float = INF
+		for i in range(n):
+			if not bool(in_tree[i]):
+				continue
+			for j in range(n):
+				if bool(in_tree[j]):
+					continue
+				if float(best_cost[i][j]) < bc and not (paths[i][j] as Array).is_empty():
+					bc = float(best_cost[i][j])
+					bi = i
+					bj = j
+		if bj < 0:
+			break
+		in_tree[bj] = true
+		selected.append(paths[bi][bj])
+	# Выходы к краям: западный якорь → левый край, восточный → правый (или один на edge_exits).
+	var west_i: int = 0
+	var east_i: int = 0
+	for i in range(n):
+		if nodes[i].x < nodes[west_i].x:
+			west_i = i
+		if nodes[i].x > nodes[east_i].x:
+			east_i = i
+	var exits: Array = []
+	if edge_exits >= 1:
+		var target_e := _nearest_edge_walkable(map_width - 1, nodes[east_i].y)
+		if target_e.x >= 0:
+			exits.append(ra.get_id_path(nodes[east_i], target_e))
+	if edge_exits >= 2:
+		var target_w := _nearest_edge_walkable(0, nodes[west_i].y)
+		if target_w.x >= 0:
+			exits.append(ra.get_id_path(nodes[west_i], target_w))
+	for e: Array in exits:
+		if not e.is_empty():
+			selected.append(e)
+			out["exits"] = int(out["exits"]) + 1
+	# Сглаживание (2 итерации усреднения) + расширение полосой и покраска в old_road.
+	var painted: Dictionary = {}
+	var road_added: Array = []
+	for pth_v: Variant in selected:
+		var pth: Array = pth_v
+		if pth.size() < 2:
+			continue
+		var sm: Array = pth.duplicate()
+		for _it in range(2):
+			var nxt: Array = [sm[0]]
+			for k in range(1, sm.size() - 1):
+				var a: Vector2i = sm[k - 1]
+				var b: Vector2i = sm[k]
+				var c: Vector2i = sm[k + 1]
+				nxt.append(Vector2i(roundi((a.x + b.x + c.x) / 3.0), roundi((a.y + b.y + c.y) / 3.0)))
+			nxt.append(sm[sm.size() - 1])
+			sm = nxt
+		out["paths"] = int(out["paths"]) + 1
+		for cell: Vector2i in sm:
+			for dy in range(-radius, radius + 1):
+				for dx in range(-radius, radius + 1):
+					if dx * dx + dy * dy > radius * radius:
+						continue
+					var q := Vector2i(cell.x + dx, cell.y + dy)
+					if q.x < 0 or q.y < 0 or q.x >= map_width or q.y >= map_height:
+						continue
+					if grid[q.y][q.x] == 1:
+						continue
+					var key: int = q.y * map_width + q.x
+					if painted.has(key):
+						continue
+					painted[key] = true
+					if str(biome_grid[q.y][q.x]) != "old_road":
+						biome_grid[q.y][q.x] = "old_road"
+					road_added.append(q)
+	out["cells"] = painted.size()
+	out["anchors"] = n
+	out["ok"] = int(out["paths"]) > 0
+	if out["ok"]:
+		for rc: Vector2i in road_added:
+			if not road_cells.has(rc):
+				road_cells.append(rc)
+		road_dist = _distance_field(road_cells)
+		_invalidate_chunks()
+	generation_report["weighted_roads"] = out.duplicate()
+	return out
+
+func _nearest_edge_walkable(edge_x: int, y_hint: int) -> Vector2i:
+	# Ближайшая проходимая клетка у края (внутри стены-периметра border_thickness).
+	var x: int = border_thickness if edge_x <= 0 else map_width - 1 - border_thickness
+	for dy in range(0, map_height):
+		for sgn: int in [1, -1]:
+			var y: int = y_hint + dy * sgn
+			if y < border_thickness or y >= map_height - border_thickness:
+				continue
+			if grid[y][x] == 0:
+				return Vector2i(x, y)
+			if dy == 0:
+				break
+	return Vector2i(-1, -1)
 
 func _region_biome_summary() -> Dictionary:
 	var out: Dictionary = {}
