@@ -1837,6 +1837,30 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1) 
 			if not road_cells.has(rc):
 				road_cells.append(rc)
 		road_dist = _distance_field(road_cells)
+		# 3.2b (решение Б): «нить тракта» = западный край → деревни по x → восточный край
+		# по сети дорог. Тракт больше не ведёт к порталу и соединяет крупные деревни/края.
+		var chain: Array[Vector2i] = []
+		var w_node: Vector2i = _nearest_edge_walkable(0, nodes[west_i].y)
+		var e_node: Vector2i = _nearest_edge_walkable(map_width - 1, nodes[east_i].y)
+		var by_x: Array = nodes.duplicate()
+		by_x.sort_custom(func(a, b): return a.x < b.x)
+		var seq: Array = []
+		if w_node.x >= 0:
+			seq.append(w_node)
+		for c0: Variant in by_x:
+			seq.append(c0)
+		if e_node.x >= 0:
+			seq.append(e_node)
+		for k0 in range(seq.size() - 1):
+			var seg: Array = ra.get_id_path(seq[k0], seq[k0 + 1])
+			for sc0: Variant in seg:
+				var scv: Vector2i = sc0
+				chain.append(scv)
+		if chain.size() >= 2:
+			route_cells = chain
+			_rebuild_route_world()
+			route_dist = _distance_field(route_cells)
+			out["route_cells"] = chain.size()
 		_invalidate_chunks()
 	generation_report["weighted_roads"] = out.duplicate()
 	return out

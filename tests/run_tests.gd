@@ -1185,6 +1185,8 @@ func _test_mapgen_weights() -> void:
 				old_road_after += 1
 	_assert(old_road_after > 0, "mapgen roads: old_road painted")
 	_assert(not rm.get_generation_report().get("weighted_roads", {}).is_empty(), "mapgen roads: report entry")
+	_assert(rm.route_cells.size() >= 2 and int(rw.get("route_cells", 0)) > 0,
+		"mapgen roads: tract thread rebuilt via villages and edges")
 	_assert(not rm.build_weighted_roads([], 2).get("ok", true), "mapgen roads: no anchors no-op")
 	rm.free()
 	var smr = M.new()
