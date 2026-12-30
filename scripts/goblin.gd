@@ -440,6 +440,12 @@ var _last_candidates_summary: String = ""
 var _last_candidates_debug: Array = []
 # П.2: событие «увидел угрозу» — краткий буст страха и мгновенный пересмотр намерения.
 var _fear_event_boost: float = 0.0
+# Этап1 CurvesRollout.md: диспетчер кривых по характеру. Пустой список (по умолчанию) —
+# применяются только кривые, побитово эквивалентные текущей формуле (нулевая дельта);
+# неэквивалентные ждут включения поимённо (этап3+ → ["hunger"], этап4 → +["fear"]...).
+static var curves_enabled_for: Array = []
+# Теги применённых кривых текущего цикла решений: {"<drive>": "identity"|"applied"}.
+var _curve_tags: Dictionary = {}
 var _threat_event_cd: Dictionary = {}
 var _no_attack_log_cd: float = 0.0
 var _stuck_check_t: float = 0.0
@@ -1801,7 +1807,48 @@ func _count_allies_in_radius(radius: float, limit: int = 2147483647) -> int:
 				break
 	return n
 
+const CURVE_FUNCTION_NAMES := ["clamp01", "linear", "quadratic", "inverse", "exp_decay", "bell", "threshold"]
+
+## Этап1: кривая из пресета характера для драйва. Эквивалентная текущей формуле кривая
+## помечается identity и возвращает ИСХОДНОЕ значение (побитовый no-op); неэквивалентная
+## применяется только если драйв в curves_enabled_for, иначе — без изменений.
+func _apply_profile_curve(prof: Dictionary, drive_key: String, x: float, current: float) -> float:
+	_curve_tags.erase(drive_key)
+	var curves_v: Variant = prof.get("curves", null)
+	if not (curves_v is Dictionary):
+		return current
+	var cname: String = str((curves_v as Dictionary).get(drive_key, ""))
+	if cname == "" or not (cname in CURVE_FUNCTION_NAMES):
+		return current
+	var cand: float = _curve_call(cname, x)
+	if absf(cand - current) <= 0.000001:
+		_curve_tags[drive_key] = "identity"
+		return current
+	if drive_key in curves_enabled_for:
+		_curve_tags[drive_key] = "applied"
+		return cand
+	return current
+
+static func _curve_call(cname: String, x: float) -> float:
+	match cname:
+		"clamp01":
+			return GoblinCurvesScript.clamp01(x)
+		"linear":
+			return GoblinCurvesScript.linear(x)
+		"quadratic":
+			return GoblinCurvesScript.quadratic(x)
+		"inverse":
+			return GoblinCurvesScript.inverse(x)
+		"exp_decay":
+			return GoblinCurvesScript.exp_decay(x)
+		"bell":
+			return GoblinCurvesScript.bell(x)
+		"threshold":
+			return GoblinCurvesScript.threshold(x)
+	return x
+
 func _update_drives(delta: float) -> void:
+	_curve_tags.clear()
 	var hp_ratio: float = float(hp) / float(maxi(1, max_hp))
 	var motiv_norm: float = clampf(carry_motivation / 100.0, 0.0, 1.0)
 	var enemy_d: float = 9999.0
@@ -1822,7 +1869,7 @@ func _update_drives(delta: float) -> void:
 		_time_since_rest = 0.0
 	else:
 		_time_since_rest = clampf(_time_since_rest + delta, 0.0, 240.0)
-	drives["hunger"] = GoblinCurvesScript.inverse(motiv_norm)
+	drives["hunger"] = _apply_profile_curve(prof, "hunger", motiv_norm, GoblinCurvesScript.inverse(motiv_norm))
 	drives["safety"] = GoblinCurvesScript.clamp01((1.0 - hp_ratio) * 0.5 + danger_prox * 0.3 + (1.0 - _morale) * 0.2)
 	drives["greed"] = clampf(base_greed + float(personal_gold) / 100.0 * 0.2, 0.0, 1.0)
 	king_loyalty_boost_timer = maxf(0.0, king_loyalty_boost_timer - delta)
@@ -3785,6 +3832,8 @@ func _record_decision(action: String, reason: String, score: float, target: Vari
 	extra["target_id"] = target_id
 	extra["personality"] = personality
 	extra["drives"] = drives.duplicate()
+	if not _curve_tags.is_empty() and extra.has("drives"):
+		extra["curves"] = _curve_tags.duplicate()
 	if not alts.is_empty():
 		var slim: Array = []
 		for c in alts:

@@ -468,6 +468,7 @@ func _init() -> void:
 	_test_ai_curves()
 	_test_ai_profiles()
 	_test_drive_telemetry()
+	_test_profile_curve_dispatch()
 	print("[TEST] Done. passed=%d failed=%d" % [_passed, _failed])
 	if _failed > 0:
 		quit(1)
@@ -8108,6 +8109,43 @@ func _test_drive_telemetry() -> void:
 	_assert(int(st.get("drv_fear_n", 0)) == 2, "drive telemetry: non-drive decisions ignored")
 	m.free()
 	print("[TEST] drive_telemetry done")
+
+func _test_profile_curve_dispatch() -> void:
+	# Этап1 CurvesRollout.md: диспетчер кривых — пресеты, fallback, поимённый флаг, no-op.
+	var G = load("res://scripts/goblin.gd")
+	var P = load("res://scripts/goblin_profile.gd")
+	var C = load("res://scripts/goblin_curves.gd")
+	G.curves_enabled_for = []
+	# normal/brave/greedy: hunger = inverse ≡ текущая формула → identity, значение не меняется.
+	for pname: String in ["normal", "brave", "greedy"]:
+		var prof: Dictionary = P.for_personality(pname)
+		var g = G.new()
+		var cur: float = C.inverse(0.37)
+		var got: float = g._apply_profile_curve(prof, "hunger", 0.37, cur)
+		_assert(absf(got - cur) < 0.0000001 and str(g._curve_tags.get("hunger", "")) == "identity",
+			"profile curve: %s hunger is identity (no-op)" % pname)
+		g.free()
+	# coward: hunger = threshold ≠ inverse → при выключенном драйве не применяется.
+	var prof_c: Dictionary = P.for_personality("coward")
+	var g2 = G.new()
+	var cur2: float = C.inverse(0.37)
+	var got2: float = g2._apply_profile_curve(prof_c, "hunger", 0.37, cur2)
+	_assert(absf(got2 - cur2) < 0.0000001 and not g2._curve_tags.has("hunger"),
+		"profile curve: coward hunger blocked while drive disabled")
+	# Включённый драйв: coward hunger применяет threshold (реальная дельта).
+	G.curves_enabled_for = ["hunger"]
+	var got3: float = g2._apply_profile_curve(prof_c, "hunger", 0.37, cur2)
+	_assert(absf(got3 - C.threshold(0.37)) < 0.0000001 and str(g2._curve_tags.get("hunger", "")) == "applied",
+		"profile curve: coward hunger applies threshold with drive enabled")
+	# Неизвестная кривая и пустой профиль → fallback на текущее значение без тега.
+	g2._curve_tags.clear()
+	var got4: float = g2._apply_profile_curve({"curves": {"hunger": "__nope__"}}, "hunger", 0.37, cur2)
+	var got5: float = g2._apply_profile_curve({}, "hunger", 0.37, cur2)
+	_assert(absf(got4 - cur2) < 0.0000001 and absf(got5 - cur2) < 0.0000001 and g2._curve_tags.is_empty(),
+		"profile curve: unknown curve and missing profile fall back")
+	G.curves_enabled_for = []
+	g2.free()
+	print("[TEST] profile_curve_dispatch done")
 
 func _test_ai_curves() -> void:
 	var C = load("res://scripts/goblin_curves.gd")
