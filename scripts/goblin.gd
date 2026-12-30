@@ -443,7 +443,7 @@ var _fear_event_boost: float = 0.0
 # Этап1 CurvesRollout.md: диспетчер кривых по характеру. Пустой список (по умолчанию) —
 # применяются только кривые, побитово эквивалентные текущей формуле (нулевая дельта);
 # неэквивалентные ждут включения поимённо (этап3+ → ["hunger"], этап4 → +["fear"]...).
-static var curves_enabled_for: Array = ["hunger"]
+static var curves_enabled_for: Array = ["hunger", "fear"]
 # Теги применённых кривых текущего цикла решений: {"<drive>": "identity"|"applied"}.
 var _curve_tags: Dictionary = {}
 var _threat_event_cd: Dictionary = {}
@@ -1808,6 +1808,10 @@ func _count_allies_in_radius(radius: float, limit: int = 2147483647) -> int:
 	return n
 
 const CURVE_FUNCTION_NAMES := ["clamp01", "linear", "quadratic", "inverse", "exp_decay", "bell", "threshold"]
+# Этап4 (ai-tuner): калибровка fear-кривых (endpoints 0→0, 1→1, порог 0.85 достижим на x≈0.81):
+# exp_decay → «страх = 1 − спокойствие»: (1 − exp(−FEAR_EXP_K·x)) / (1 − exp(−FEAR_EXP_K)).
+const FEAR_EXP_K := 0.6
+const FEAR_EXP_DEN := 0.451188
 
 ## Этап1: кривая из пресета характера для драйва. Эквивалентная текущей формуле кривая
 ## помечается identity и возвращает ИСХОДНОЕ значение (побитовый no-op); неэквивалентная
@@ -1821,6 +1825,13 @@ func _apply_profile_curve(prof: Dictionary, drive_key: String, x: float, current
 	if cname == "" or not (cname in CURVE_FUNCTION_NAMES):
 		return current
 	var cand: float = _curve_call(cname, x)
+	if drive_key == "fear":
+		var xf: float = GoblinCurvesScript.clamp01(x)
+		match cname:
+			"exp_decay":
+				cand = (1.0 - exp(-FEAR_EXP_K * xf)) / FEAR_EXP_DEN
+			"quadratic":
+				cand = GoblinCurvesScript.quadratic(xf, 2.0)
 	if absf(cand - current) <= 0.000001:
 		_curve_tags[drive_key] = "identity"
 		return current

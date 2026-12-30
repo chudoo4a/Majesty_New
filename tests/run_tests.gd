@@ -1108,21 +1108,30 @@ func _test_mapgen_weights() -> void:
 	_assert(fld.size() == 64 and float(fld[0]) >= 0.0 and float(fld[0]) <= 1.0, "mapgen weights: noise field in 0..1")
 	var zeros: PackedFloat32Array = MW.smooth_gauss(PackedFloat32Array([1, 1, 1, 1]), 2, 2)
 	_assert(absf(float(zeros[0]) - 1.0) < 0.0001, "mapgen weights: smooth of constant is constant")
-	# Интеграция в map_generator: малая карта — без диагностики; большая + флаг → weight_shares.
+	# Интеграция в map_generator (этап2): большая карта — биомы по весам (weights_v1) по умолчанию.
 	var M = load("res://scripts/map_generator.gd")
 	var gm = M.new()
 	gm.map_width = 240
 	gm.map_height = 180
 	gm.map_seed = 101
 	gm.generate()
-	_assert(not gm.get_generation_report().has("weight_shares") and gm.weight_grid.is_empty(),
-		"mapgen weights: diagnostics off by default")
+	var rep_def: Dictionary = gm.get_generation_report()
+	_assert(gm.weight_grid.size() == 4 and str(rep_def.get("biome_mode", "")) == "weights_v1",
+		"mapgen weights: biome weights layer active by default")
+	_assert(rep_def.has("weight_shares"), "mapgen weights: shares reported with weights layer")
+	gm.biome_weights_enabled = false
 	gm.weight_fields_enabled = true
 	gm.weight_debug = true
 	gm.generate()
 	var rep_w: Dictionary = gm.get_generation_report()
 	_assert(rep_w.has("weight_shares") and rep_w.has("weight_single_islands"),
 		"mapgen weights: big map diagnostics reported")
+	_assert(str(rep_w.get("biome_mode", "")) == "biome_regions",
+		"mapgen weights: legacy biome mode when disabled")
+	gm.biome_weights_enabled = true
+	gm.generate()
+	_assert(str(gm.get_generation_report().get("biome_mode", "")) == "weights_v1",
+		"mapgen weights: new mode restores weights_v1")
 	var wsh: Dictionary = rep_w.get("weight_shares", {})
 	var wsum: float = 0.0
 	for wk: String in ["meadow", "dark_forest", "bog", "rocky_ridge"]:
@@ -1147,6 +1156,7 @@ func _test_mapgen_weights() -> void:
 	smw.weight_fields_enabled = true
 	smw.generate()
 	_assert(smw.weight_grid.is_empty(), "mapgen weights: small map skips diagnostics")
+	_assert(smw.get_generation_report().get("weight_shares", null) == null, "mapgen weights: small map no weight shares")
 	smw.free()
 	print("[TEST] mapgen_weights done")
 
@@ -8256,8 +8266,32 @@ func _test_profile_curve_dispatch() -> void:
 	var got8: float = g3._apply_profile_curve(P.for_personality("brave"), "fear", 0.5, 0.5)
 	_assert(absf(got8 - 0.5) < 0.0000001 and not g3._curve_tags.has("fear"),
 		"profile curve: brave fear quadratic blocked while drive disabled")
+	# Этап4: fear — калибровка (endpoints, порог 0.85, quadratic) и применение по флагу.
+	G.curves_enabled_for = ["fear"]
+	var f_exp: float = g3._apply_profile_curve(prof_g, "fear", 0.5, 0.5)
+	_assert(absf(f_exp - 0.574) < 0.002 and str(g3._curve_tags.get("fear", "")) == "applied",
+		"profile curve: fear exp_decay calibrated (0.5→0.574) applied")
+	var f_zero: float = g3._apply_profile_curve(prof_g, "fear", 0.0, 0.0)
+	var f_one: float = g3._apply_profile_curve(prof_g, "fear", 1.0, 1.0)
+	_assert(absf(f_zero - 0.0) < 0.0001 and absf(f_one - 1.0) < 0.0001,
+		"profile curve: fear exp_decay endpoints 0→0 and 1→1")
+	var f_85: float = g3._apply_profile_curve(prof_g, "fear", 0.81, 0.81)
+	_assert(f_85 >= 0.85, "profile curve: fear exp_decay reaches 0.85 gate at x~0.81")
+	var f_q: float = g3._apply_profile_curve(P.for_personality("brave"), "fear", 0.5, 0.5)
+	_assert(absf(f_q - 0.25) < 0.0001 and str(g3._curve_tags.get("fear", "")) == "applied",
+		"profile curve: brave fear quadratic (0.5→0.25) applied")
+	var f_q85: float = g3._apply_profile_curve(P.for_personality("brave"), "fear", 0.92, 0.92)
+	_assert(f_q85 >= 0.84, "profile curve: brave fear quadratic near 0.85 gate at x~0.92")
+	var f_mono: bool = true
+	for k: int in range(0, 20):
+		var xi: float = float(k) / 20.0
+		var yi: float = g3._apply_profile_curve(prof_g, "fear", xi, xi)
+		var yi2: float = g3._apply_profile_curve(prof_g, "fear", xi + 0.05, xi + 0.05)
+		if yi2 < yi - 0.0001:
+			f_mono = false
+	_assert(f_mono, "profile curve: fear exp_decay monotonic over 0..1")
 	g3.free()
-	G.curves_enabled_for = ["hunger"]
+	G.curves_enabled_for = ["hunger", "fear"]
 	g2.free()
 	print("[TEST] profile_curve_dispatch done")
 

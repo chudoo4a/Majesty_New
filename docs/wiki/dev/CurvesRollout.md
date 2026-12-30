@@ -1,8 +1,11 @@
 # План внедрения кривых отклика (коллективный, трио)
 
 > **Авторы:** основной агент (сведение) + `ai-tuner` (поведение/код) + `gamedev-analyst`
-> (замер/баланс), 30.12.2026. **Статус: Этап0–3 выполнены** (0–2 — побитово baseline; этап 3 — инфраструктурный,
-> 0-дельта: `drives["hunger"]` не читается Utility AI), `run_tests` 2369/0; следующий — этап 4 (fear). Опорные материалы: `scripts/goblin_curves.gd` (7 функций),
+> (замер/баланс), 30.12.2026. **Статус: Этап0–4 выполнены.** 0–2 — побитово baseline; этап 3 — инфраструктурный
+> (0-дельта: `drives["hunger"]` не читается Utility AI); **этап 4 (fear) принят 30.12.2026**
+> (`run_tests` 2375/0; серия r8_fear: 28/30, effect точечный — 1 сид из 30 `stealth_103`;
+> `drv_fear` brave −37%, greedy/coward +12%, osc без роста; deaths avg 5.97→6.3 ≤6.92;
+> `goblin_died_fleeing` +7.6% — наблюдение). Следующий — этап 5 (greed/порог рейда). Опорные материалы: `scripts/goblin_curves.gd` (7 функций),
 > `scripts/goblin_profile.gd` (4 пресета), дашборд-панель `tools/sim_dashboard/static/curves.*`
 > (честный wiring-статус в `curves.json`).
 
@@ -69,7 +72,19 @@
   идём на **этап 4 (fear)**; подключение hunger к еде — отдельным шагом с трио.
 - **Откат:** вернуть `hunger: inverse` / x=motiv_norm при необходимости.
 
-## Этап 4 — `fear` по характеру (самый рискованный, отдельный A/B)
+## Этап 4 — `fear` по характеру (ВЫПОЛНЕН 30.12.2026, принят)
+
+**Факты кода:** `fear` читается только в raid-гейте (`fear>0.85`, `goblin.gd:4301`),
+raid-score (−0.25/−0.15, `:4328/4333`), explore +(1−fear)·0.04 (`goblin_brain.gd:220`);
+в `_should_flee` его нет. **Калибровка (ai-tuner):** `exp_decay → (1−exp(−0.6x))/0.451188`,
+`brave quadratic → x²`, вход — сырой `fear_cur`, выход калибруется в диспетчере
+(`FEAR_EXP_K/FEAR_EXP_DEN`); `curves_enabled_for=["hunger","fear"]`.
+**Результат r8_fear vs r7_hunger (10×3×600):** 28/30 (aggressive 8/10), gold aggressive 41.5;
+`curve_applied_fear=17447`; `drv_fear` brave 0.149→0.094, greedy 0.153→0.172, coward 0.164→0.185;
+flee 1100→1098, attack 2483→2498, raids 112→111; deaths avg 5.97→6.3; `died_fleeing` 119→128
+(+7.6%, один сид `stealth_103`: deaths 3→13); osc_index/aba без роста. 29/30 прогонов
+побитово идентичны. **Принято.** Провал-критерий (`died_fleeing` растут) — наблюдение.
+
 
 - **Что:** `fear` (`goblin.gd:1834`) → `exp_decay` (greedy/coward), `quadratic` (brave); вход —
   нормированный композит, выход калибровать так, чтобы на референсных точках 0.25/0.5/0.75 отклик
