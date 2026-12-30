@@ -43,6 +43,10 @@ var generation_report: Dictionary = {}
 var weight_fields_enabled: bool = false
 var weight_grid: Array = []  # 4×PackedFloat32Array [meadow, dark_forest, bog, rocky_ridge] (сглаженные)
 var weight_debug: bool = false  # включить отладочный слой весов в debug_draw
+# Этап2 MapgenSpecReview: биомы клеток считаются как argmax весов F1/F2/F3 с региональным
+# баз-бонусом (регион остаётся якорем). false — прежние пороги height/moisture (откат/сравнение).
+var biome_weights_enabled: bool = true
+const REGION_ANCHOR_BONUS := 0.22
 var weight_debug_cost: bool = false  # вместо весов рисовать стоимость дорожного A*
 var _ridge_anchors: Array[Vector2i] = []
 # --- Этап B: биомные регионы (Вороной), граф дорог ---
@@ -340,6 +344,8 @@ func _generate_main_map() -> void:
 
 	_clear_around(start_cell, 5)
 	_clear_around(finish_cell, 4)
+	if biome_weights_enabled:
+		_prepare_biome_weights()
 	_apply_region_biomes()
 	_reserve_initial_sites()
 	if crossing.x >= 0:
@@ -949,8 +955,33 @@ func _clear_road_corridors() -> void:
 	_clear_around(start_cell, 4)
 	_clear_around(finish_cell, 4)
 
+func _prepare_biome_weights() -> void:
+	weight_grid = []
+	weight_diag_islands = 0
+	if map_width * map_height <= 160 * 120:
+		return  # фикстуры/малые карты не трогаем
+	var res: Dictionary = MapgenWeights.compute(map_width, map_height, map_seed)
+	weight_grid = res.get("weights", [])
+
+## Этап2: биом клетки по весам F1/F2/F3 (микрослой) с баз-бонусом биома региона-якоря.
+func _weighted_biome_at(x: int, y: int, base: String) -> String:
+	var names: Array = ["meadow", "dark_forest", "bog", "rocky_ridge"]
+	var idx: int = y * map_width + x
+	var best_i: int = 0
+	var best_w: float = -1.0
+	for k in range(4):
+		var w: float = float(weight_grid[k][idx])
+		if names[k] == base:
+			w += REGION_ANCHOR_BONUS
+		if w > best_w:
+			best_w = w
+			best_i = k
+	return str(names[best_i])
+
 func _apply_region_biomes() -> void:
-	# Биом = базовый биом региона + высота/влажность + псевдорека; дороги и броды — old_road.
+	# Биом = базовый биом региона + высота/влажность (старый режим) ИЛИ веса F1/F2/F3
+	# с региональным якорем (этап2, микрослой); псевдорека; дороги и броды — old_road.
+	var use_weights: bool = biome_weights_enabled and weight_grid.size() == 4
 	for y in range(map_height):
 		for x in range(map_width):
 			var rid: int = int(region_grid[y][x])
@@ -961,13 +992,16 @@ func _apply_region_biomes() -> void:
 				var rd: float = float(river_dist[y][x])
 				m = clampf(m + maxf(0.0, 1.0 - rd / 7.0) * 0.42, 0.0, 1.0)
 			var biome: String = base
-			if base == "meadow" or base == "dark_forest":
-				if h >= 0.78 and m < 0.60:
+			if use_weights:
+				biome = _weighted_biome_at(x, y, base)
+			else:
+				if base == "meadow" or base == "dark_forest":
+					if h >= 0.78 and m < 0.60:
+						biome = "rocky_ridge"
+					elif h <= 0.30 and m >= 0.62:
+						biome = "bog"
+				elif base == "bog" and h >= 0.86 and m < 0.50:
 					biome = "rocky_ridge"
-				elif h <= 0.30 and m >= 0.62:
-					biome = "bog"
-			elif base == "bog" and h >= 0.86 and m < 0.50:
-				biome = "rocky_ridge"
 			biome_grid[y][x] = biome
 	for rc: Vector2i in river_cells:
 		if grid[rc.y][rc.x] == 1:
@@ -1584,20 +1618,21 @@ var weight_diag_islands: int = 0
 
 ## Этап1: диагностические веса (микрослой, §1-2). Не влияют на генерацию.
 func _compute_weight_diagnostics() -> void:
-	weight_grid = []
-	weight_diag_islands = 0
-	# Малые карты/фикстуры (≤160×120) отчёт не трогает — как и объекты.
-	if not weight_fields_enabled or map_width * map_height <= 160 * 120:
-		generation_report.erase("weight_shares")
-		generation_report.erase("weight_single_islands")
-		return
-	var res: Dictionary = MapgenWeights.compute(map_width, map_height, map_seed)
-	weight_grid = res.get("weights", [])
+	if weight_grid.is_empty():
+		weight_diag_islands = 0
+		# Малые карты/фикстуры (≤160×120) отчёт не трогает — как и объекты.
+		if not weight_fields_enabled or map_width * map_height <= 160 * 120:
+			generation_report.erase("weight_shares")
+			generation_report.erase("weight_single_islands")
+			return
+		var res: Dictionary = MapgenWeights.compute(map_width, map_height, map_seed)
+		weight_grid = res.get("weights", [])
 	if weight_grid.size() == 4:
 		var dom: Dictionary = MapgenWeights.dominance_and_shares(weight_grid, map_width * map_height)
 		weight_diag_islands = MapgenWeights.count_single_islands(dom.get("dominant", PackedInt32Array()), map_width, map_height)
 		generation_report["weight_shares"] = dom.get("shares", {})
 		generation_report["weight_single_islands"] = weight_diag_islands
+		generation_report["biome_mode"] = "weights_v1" if biome_weights_enabled else "biome_regions"
 
 func _weight_diag_shares() -> Dictionary:
 	if weight_grid.size() != 4:

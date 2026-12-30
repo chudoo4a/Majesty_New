@@ -2350,9 +2350,17 @@ func _test_policy_tree() -> void:
 	gd._apply_type_base_stats()
 	gd._recalc_stats()
 	gd.carry_motivation = 80.0
+	# _apply_type_base_stats() роллит характер (randf) — фиксируем normal, чтобы формула
+	# hunger=дефицит проверялась детерминированно (у coward теперь threshold от дефицита).
+	gd.personality = "normal"
 	gd._update_drives(1.0)
 	_assert(gd.drives.size() == 8, "drives: 8 drives present")
 	_assert(absf(float(gd.drives.get("hunger", -1.0)) - 0.2) < 0.01, "drives: hunger = 1 - motivation")
+	gd.personality = "coward"
+	gd.carry_motivation = 80.0
+	gd._update_drives(1.0)
+	_assert(absf(float(gd.drives.get("hunger", -1.0)) - 0.0) < 0.01,
+		"drives: coward hunger = threshold(deficit 0.2) = 0")
 	var all_in_range: bool = true
 	for k: Variant in gd.drives.keys():
 		var v: float = float(gd.drives[k])

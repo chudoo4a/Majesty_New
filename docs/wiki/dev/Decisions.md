@@ -220,6 +220,27 @@ aggressive-режима (8/10) разбирать A/B отдельно от кр
   320×240 + планировать меньшие карты). Следующие шаги (веса→биомы, дороги, деревни-гибрид,
   скаттер, A/B) — после этапа 1 и без спешки.
 
+## MapgenSpec этап 2: веса → биомы, пороги по статистике (30.12.2026)
+
+- **`scripts/map_generator.gd`:** `biome_weights_enabled=true` (откат/сравнение — false);
+  `_prepare_biome_weights()` (только карты >160×120), `_weighted_biome_at` — argmax весов
+  F1/F2/F3 с `REGION_ANCHOR_BONUS=0.22` к биому региона-якоря; `_apply_region_biomes`
+  переключён; река/дороги/броды/старт-meadow/финиш-old_road без изменений;
+  отчёт `biome_mode=weights_v1|biome_regions`.
+- **`scripts/mapgen_weights.gd`:** стартовые пороги спеки дали meadow 68% (>60%) и bog 3% (<10%)
+  — по правилу автора («биом <10% или >60% — править пороги») выполнены правки:
+  `forest (F2−0.42)×3.0`, `bog (F1−0.48)×5.0`, `rocky (F3−0.45)×4.0`.
+  Итог на 12 сидах (320×240, `tools/mapgen_stats.gd`): meadow 32.2% (29.2–36.2),
+  dark_forest 25.6% (21.4–30.9), bog 17.0% (12.4–22.4), rocky_ridge 19.4% (14.9–23.9),
+  old_road ~5–6% — все в [10%, 60%].
+- **Тесты/гейты:** `run_tests` **2380/0** (покрытие 240×180, `biome_mode`, legacy-переключение);
+  `campaign_maps` failures=0 (AStar/профили/броды/8 деревень/22 логова); попутно исправлен
+  недетерминированный тест `drives: hunger` (после ролла характера в `_apply_type_base_stats`
+  тест теперь фиксирует `personality=normal` + отдельно проверяет coward threshold).
+- **Инструмент:** `tools/mapgen_stats.gd` — доли биомов/весов по сидам.
+- **Дальше:** этап 3 (дороги по стоимости A*, портал — дальний угол), этап 4 (деревни C +
+  декор-хуторы), этап 5 (скаттер 4 прохода/декали), этап 6–8 (A/B, миграция, baseline).
+
 ## Архитектура, шаги 10–11: раскол `_decide_impl` (29.12.2026)
 
 - **Шаг 10 — скоринг атаки/логова в `GoblinCombatPlanner`.** Из `_decide_impl` вынесены два блока-оценщика: `evaluate_attack_candidate(g, policy_pref, state)` (план из policy-кэша или `best_attack_plan`, формула `es` с наградой/bravado/ролевым весом/драйвами/policy-бонусом, ветки `attack_rejected` и диагностика `NO_ATTACK` с кулдауном/телеметрией) и `evaluate_lair_candidate(g, policy_pref, under_attack, state)` (план логова, `ls`, `attack_lair_rejected`, ветка `under_attack`). Общее состояние выбора передаётся словарём `state {"candidates", "best_score", "best_action"}` по ссылке; `plan`/`best_lair_plan` возвращаются для decision-log и исполнения. Побочные эффекты на гоблина (`_attack_target`, `_no_attack_log_cd`, `_stat`/`_record_decision`/`_log`) и порядок вычислений сохранены побитово.

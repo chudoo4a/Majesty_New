@@ -40,12 +40,14 @@ static func raw_weights(f1: PackedFloat32Array, f2: PackedFloat32Array, f3: Pack
 		var m: float = f1[i]
 		var fr: float = f2[i]
 		var rk: float = f3[i]
-		var w_forest: float = clampf((fr - 0.45) * 2.5, 0.0, 1.0)
+		# Правка порогов по правилу автора спеки (первая генерация: meadow 68% >60, bog 3% <10):
+		# F2-0.42 ×3.0 / F1-0.48 ×5.0 / F3-0.45 ×4.0 (перебор V8 по 12 сидам: 35/25/14/26).
+		var w_forest: float = clampf((fr - 0.42) * 3.0, 0.0, 1.0)
 		# сырость вытесняет густой лес: ослабить при F1>0.7
 		if m > 0.7:
 			w_forest *= clampf(1.0 - (m - 0.7) * 2.0, 0.0, 1.0)
-		var w_bog: float = clampf((m - 0.55) * 3.0, 0.0, 1.0) * clampf(1.2 - rk, 0.0, 1.0)
-		var w_rocky: float = clampf((rk - 0.5) * 2.8, 0.0, 1.0) * clampf(1.3 - m, 0.0, 1.0)
+		var w_bog: float = clampf((m - 0.48) * 5.0, 0.0, 1.0) * clampf(1.2 - rk, 0.0, 1.0)
+		var w_rocky: float = clampf((rk - 0.45) * 4.0, 0.0, 1.0) * clampf(1.3 - m, 0.0, 1.0)
 		var w_meadow: float = maxf(0.0, 1.0 - (w_forest + w_bog + w_rocky))
 		var total: float = w_meadow + w_forest + w_bog + w_rocky
 		if total <= 0.000001:
