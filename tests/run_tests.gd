@@ -1187,6 +1187,20 @@ func _test_mapgen_weights() -> void:
 	_assert(not rm.get_generation_report().get("weighted_roads", {}).is_empty(), "mapgen roads: report entry")
 	_assert(rm.route_cells.size() >= 2 and int(rw.get("route_cells", 0)) > 0,
 		"mapgen roads: tract thread rebuilt via villages and edges")
+	# р7: нить идёт по сглаженной сети без сырых A*-дублей и без разрывов/стен.
+	_assert(int(rw.get("chain_extra_cells", -1)) == 0, "mapgen roads: no raw A* duplicate lanes (chain_extra=0)")
+	var route_bad: int = 0
+	for ri in range(rm.route_cells.size() - 1):
+		var ra_c: Vector2i = rm.route_cells[ri]
+		var rb_c: Vector2i = rm.route_cells[ri + 1]
+		if maxi(absi(ra_c.x - rb_c.x), absi(ra_c.y - rb_c.y)) > 1:
+			route_bad += 1
+	_assert(route_bad == 0, "mapgen roads: route walk continuous (jumps=%d)" % route_bad)
+	var route_wall: int = 0
+	for rc2: Vector2i in rm.route_cells:
+		if not rm.is_walkable(rc2):
+			route_wall += 1
+	_assert(route_wall == 0, "mapgen roads: route cells walkable (walls=%d)" % route_wall)
 	# Этап4 (схема C): средний вес биома в радиусе (для правил размещения деревень).
 	var w_avg: float = rm.get_biome_weight_avg(Vector2i(100, 90), "bog", 8)
 	var w_bad: float = rm.get_biome_weight_avg(Vector2i(100, 90), "nope", 8)

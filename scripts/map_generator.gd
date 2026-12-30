@@ -2208,7 +2208,7 @@ func _road_rasterize(points: Array) -> Array[Vector2i]:
 			if cx < 0 or cy < 0 or cx >= map_width or cy >= map_height:
 				break
 			var cc := Vector2i(cx, cy)
-			if not out.has(cc):
+			if out.is_empty() or out[out.size() - 1] != cc:
 				out.append(cc)
 			if cx == bx and cy == by:
 				break
@@ -2243,7 +2243,98 @@ func _road_smooth_cells(pth: Array, wiggle: float, iters: int) -> Array[Vector2i
 				var n1: float = _road_wiggle_noise.get_noise_2d(float(c.x) * 1.7, float(c.y) * 1.7)
 				off = perp * (n1 * wiggle)
 		pts.append(Vector2(c.x, c.y) + off)
-	return _road_rasterize(_road_chaikin(pts, iters))
+	var res: Array[Vector2i] = _road_rasterize(_road_chaikin(pts, iters))
+	if grid.is_empty():
+		return res
+	# р7: сглаживание/вигл может задеть стену — заменяем на ближайшую проходимую
+	# (иначе нить/дорога пересекает скалу, а покраска клетку-стену пропускает).
+	var safe: Array[Vector2i] = []
+	for cc: Vector2i in res:
+		if cc.x >= 1 and cc.y >= 1 and cc.x < map_width - 1 and cc.y < map_height - 1 and int(grid[cc.y][cc.x]) == 0:
+			safe.append(cc)
+			continue
+		var prev_c: Vector2i = safe[safe.size() - 1] if not safe.is_empty() else cc
+		var best_c: Vector2i = cc
+		var best_d: int = 1 << 30
+		for rad in range(1, 4):
+			var found: bool = false
+			for dy in range(-rad, rad + 1):
+				for dx in range(-rad, rad + 1):
+					if absi(dx) != rad and absi(dy) != rad:
+						continue
+					var nx: int = cc.x + dx
+					var ny: int = cc.y + dy
+					if nx < 1 or ny < 1 or nx >= map_width - 1 or ny >= map_height - 1:
+						continue
+					if int(grid[ny][nx]) != 0:
+						continue
+					var d2: int = (nx - prev_c.x) * (nx - prev_c.x) + (ny - prev_c.y) * (ny - prev_c.y)
+					if d2 < best_d:
+						best_d = d2
+						best_c = Vector2i(nx, ny)
+						found = true
+			if found:
+				break
+		if best_c == cc:
+			continue
+		if safe.is_empty() or safe[safe.size() - 1] != best_c:
+			safe.append(best_c)
+	# р7: если сглаживание перепрыгнуло стену — обходим её по проходимым клеткам.
+	var bridged: Array[Vector2i] = []
+	for i_s in range(safe.size()):
+		if not bridged.is_empty():
+			var pa: Vector2i = bridged[bridged.size() - 1]
+			var pb: Vector2i = safe[i_s]
+			if maxi(absi(pa.x - pb.x), absi(pa.y - pb.y)) > 1:
+				for mid_c: Vector2i in _walk_bridge_cells(pa, pb):
+					if bridged.is_empty() or bridged[bridged.size() - 1] != mid_c:
+						bridged.append(mid_c)
+		if bridged.is_empty() or bridged[bridged.size() - 1] != safe[i_s]:
+			bridged.append(safe[i_s])
+	return bridged
+
+func _walk_bridge_cells(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
+	# Короткий обход стен 4-связностью в окне ±6 клеток (для сглаженной дороги).
+	var out: Array[Vector2i] = []
+	if a == b:
+		return out
+	var bx0: int = maxi(1, mini(a.x, b.x) - 6)
+	var bx1: int = mini(map_width - 2, maxi(a.x, b.x) + 6)
+	var by0: int = maxi(1, mini(a.y, b.y) - 6)
+	var by1: int = mini(map_height - 2, maxi(a.y, b.y) + 6)
+	var prev: Dictionary = {a: a}
+	var q: Array[Vector2i] = [a]
+	var head: int = 0
+	var found: bool = false
+	while head < q.size():
+		var cur: Vector2i = q[head]
+		head += 1
+		if cur == b:
+			found = true
+			break
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nx: int = cur.x + d.x
+			var ny: int = cur.y + d.y
+			if nx < bx0 or nx > bx1 or ny < by0 or ny > by1:
+				continue
+			if int(grid[ny][nx]) != 0:
+				continue
+			var nc := Vector2i(nx, ny)
+			if prev.has(nc):
+				continue
+			prev[nc] = cur
+			q.append(nc)
+	if not found:
+		return out
+	var rev: Array[Vector2i] = []
+	var cur2: Vector2i = b
+	while cur2 != a:
+		rev.append(cur2)
+		cur2 = prev[cur2] as Vector2i
+	rev.reverse()
+	for i_r in range(maxi(0, rev.size() - 1)):
+		out.append(rev[i_r])
+	return out
 
 func _dfs_euler(adj: Dictionary, u: int, parent: int, tour: Array) -> void:
 	tour.append(u)
@@ -2347,7 +2438,9 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 			best_cost[i][j] = cst
 			best_cost[j][i] = cst
 			paths[i][j] = pth
-			paths[j][i] = pth
+			var rpth: Array = pth.duplicate()
+			rpth.reverse()
+			paths[j][i] = rpth
 	# MST (Prim) по стоимости пути.
 	var in_tree: Array = [false]
 	in_tree.resize(n)
@@ -2426,11 +2519,16 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 	# Сглаживание (2 итерации усреднения) + расширение полосой и покраска в old_road.
 	var painted: Dictionary = {}
 	var road_added: Array = []
-	for pth_v: Variant in selected:
-		var pth: Array = pth_v
+	var sm_mst: Array = []
+	for si_sel in range(selected.size()):
+		var pth: Array = selected[si_sel]
 		if pth.size() < 2:
+			if si_sel < mst_edges.size():
+				sm_mst.append([])
 			continue
 		var sm: Array[Vector2i] = _road_smooth_cells(pth, 2.5, 2)
+		if si_sel < mst_edges.size():
+			sm_mst.append(sm)
 		out["paths"] = int(out["paths"]) + 1
 		for cell: Vector2i in sm:
 			for dy in range(-radius, radius + 1):
@@ -2493,12 +2591,25 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 				start_idx = i_s
 		var tour: Array = []
 		_dfs_euler(adj, start_idx, -1, tour)
+		# р6: ориентация сглаженных клеток MST-ребра для пары (a,b).
+		var sm_edge_map: Dictionary = {}
+		for ei in range(mst_edges.size()):
+			if ei >= sm_mst.size():
+				break
+			var em0: Array = mst_edges[ei]
+			var s_arr: Array = sm_mst[ei]
+			if (s_arr as Array).is_empty():
+				continue
+			sm_edge_map["%d_%d" % [int(em0[0]), int(em0[1])]] = s_arr
+			var s_rev: Array = s_arr.duplicate()
+			s_rev.reverse()
+			sm_edge_map["%d_%d" % [int(em0[1]), int(em0[0])]] = s_rev
 		for ti in range(tour.size() - 1):
 			var a_i: int = int(tour[ti])
 			var b_i: int = int(tour[ti + 1])
 			if a_i == b_i:
 				continue
-			var seg_e: Array = paths[a_i][b_i]
+			var seg_e: Array = sm_edge_map.get("%d_%d" % [a_i, b_i], paths[a_i][b_i])
 			for sc0: Variant in seg_e:
 				var scv: Vector2i = sc0
 				chain.append(scv)
@@ -2520,7 +2631,9 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 							var scv3: Vector2i = sc3
 							if not route_cells.has(scv3):
 								route_cells.append(scv3)
-			# A4: нить — видимая дорога (красим в old_road, добавляем в painted/road_added).
+			# A4: нить — видимая дорога; после р6 идёт по сглаженным клеткам сети,
+			# поэтому новых клеток не добавляет (chain_extra=0; сырых A*-дублей нет).
+			var chain_extra: int = 0
 			for chc: Vector2i in route_cells:
 				if chc.x < 0 or chc.y < 0 or chc.x >= map_width or chc.y >= map_height:
 					continue
@@ -2530,9 +2643,11 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 				if painted.has(chk):
 					continue
 				painted[chk] = true
+				chain_extra += 1
 				if str(biome_grid[chc.y][chc.x]) != "old_road":
 					biome_grid[chc.y][chc.x] = "old_road"
 				road_added.append(chc)
+			out["chain_extra_cells"] = chain_extra
 			_rebuild_route_world()
 			route_dist = _distance_field(route_cells)
 			out["route_cells"] = route_cells.size()
