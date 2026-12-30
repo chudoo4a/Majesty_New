@@ -1703,7 +1703,8 @@ func place_biome_objects() -> void:
 			# штрафа у границ биома, база 0.30 + 0.45*grove, переходная зона ×0.75.
 			var grove_k: float = smoothstep(0.25, 0.75, gn)
 			var w_l: float = sqrt(clampf(w, 0.0, 1.0))
-			var prob_l: float = w_l * (0.30 + 0.45 * grove_k)
+			# р4 (C): зональность леса — в чаще (grove_k→1) деревья густо, на поляне (grove_k→0) почти нет.
+			var prob_l: float = w_l * (0.05 + 0.60 * grove_k)
 			if in_edge_b:
 				prob_l *= 0.75
 			if rng.randf() > prob_l:
@@ -1745,6 +1746,8 @@ func place_biome_objects() -> void:
 					continue
 				if not _object_cell_ok(mx2, my2):
 					continue
+				if road_dist.size() > my2 and road_dist[my2].size() > mx2 and int(road_dist[my2][mx2]) <= 1:
+					continue
 				var dom_m: String = str(biome_grid[my2][mx2])
 				var ids_m: Array = _class_ids("mid", dom_m)
 				if ids_m.is_empty():
@@ -1773,13 +1776,18 @@ func place_biome_objects() -> void:
 			var y2: int = clampi(gy + rng.randi_range(-1, 1), 0, map_height - 1)
 			if not _object_cell_ok(x2, y2):
 				continue
+			# р4 (B): mid (64 px) не вплотную к дороге (спрайт выступает за клетку).
+			if road_dist.size() > y2 and road_dist[y2].size() > x2 and int(road_dist[y2][x2]) <= 1:
+				continue
 			var dom2: String = str(biome_grid[y2][x2])
 			var ids2: Array = _class_ids("mid", dom2)
 			if ids2.is_empty():
 				continue
 			var w2: float = _dom_weight_at(x2, y2, dom2)
 			var in_edge: bool = has_edge and int(edge_mask[y2 * map_width + x2]) != 0
-			var prob: float = sqrt(clampf(w2, 0.0, 1.0)) * 0.16 + (0.08 if in_edge else 0.0)
+			var gn2: float = grove.get_noise_2d(float(x2), float(y2)) * 0.5 + 0.5
+			var shrub_k: float = smoothstep(0.15, 0.40, gn2) * (1.0 - smoothstep(0.65, 0.85, gn2))
+			var prob: float = sqrt(clampf(w2, 0.0, 1.0)) * (0.12 + 0.20 * shrub_k) + (0.08 if in_edge else 0.0)
 			if rng.randf() > prob:
 				continue
 			if int(occupied[y2 * map_width + x2]) != 0 or int(occ_mid[y2 * map_width + x2]) != 0:
@@ -1801,7 +1809,9 @@ func place_biome_objects() -> void:
 			if int(object_grid[y3 * map_width + x3]) != 0:
 				continue  # small не на клетках large/mid
 			var w3: float = _dom_weight_at(x3, y3, dom3)
-			var prob3: float = sqrt(clampf(w3, 0.0, 1.0)) * 0.18
+			var gn3: float = grove.get_noise_2d(float(x3), float(y3)) * 0.5 + 0.5
+			var clear_k: float = smoothstep(0.45, 0.20, gn3)
+			var prob3: float = sqrt(clampf(w3, 0.0, 1.0)) * 0.18 * (1.0 + 0.8 * clear_k)
 			# Обочина: у дороги повышенный вес травы/камней (мелкие +25%).
 			if road_dist.size() > y3 and road_dist[y3].size() > x3 and int(road_dist[y3][x3]) <= 2:
 				prob3 *= 1.25
@@ -1818,6 +1828,8 @@ func place_biome_objects() -> void:
 	for y4 in range(map_height):
 		for x4 in range(map_width):
 			if not _object_cell_ok(x4, y4):
+				continue
+			if road_dist.size() > y4 and road_dist[y4].size() > x4 and int(road_dist[y4][x4]) <= 1:
 				continue
 			var dom4: String = str(biome_grid[y4][x4])
 			var ids4: Array = _class_ids("decal", dom4)
@@ -2168,6 +2180,15 @@ func _road_smooth_cells(pth: Array, wiggle: float, iters: int) -> Array[Vector2i
 		pts.append(Vector2(c.x, c.y) + off)
 	return _road_rasterize(_road_chaikin(pts, iters))
 
+func _dfs_euler(adj: Dictionary, u: int, parent: int, tour: Array) -> void:
+	tour.append(u)
+	for v: Variant in (adj[u] as Array):
+		var vv: int = int(v)
+		if vv == parent:
+			continue
+		_dfs_euler(adj, vv, u, tour)
+		tour.append(u)
+
 func _chain_order_cost(order: Array, node_idx: Dictionary, best_cost: Array) -> float:
 	var tot: float = 0.0
 	for k in range(order.size() - 1):
@@ -2247,6 +2268,7 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 	in_tree.fill(false)
 	in_tree[0] = true
 	var selected: Array = []
+	var mst_edges: Array = []
 	for _step in range(n - 1):
 		var bi: int = -1
 		var bj: int = -1
@@ -2265,6 +2287,7 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 			break
 		in_tree[bj] = true
 		selected.append(paths[bi][bj])
+		mst_edges.append([bi, bj])
 	# Выходы к краям: западный якорь → левый край, восточный → правый (или один на edge_exits).
 	var west_i: int = 0
 	var east_i: int = 0
@@ -2365,54 +2388,32 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 		var chain: Array[Vector2i] = []
 		var w_node: Vector2i = _nearest_edge_walkable(0, nodes[west_i].y)
 		var e_node: Vector2i = _nearest_edge_walkable(map_width - 1, nodes[east_i].y)
-		var order: Array = []
-		var left_nodes: Array = nodes.duplicate()
-		var cur_p: Vector2 = Vector2(w_node) if w_node.x >= 0 else Vector2(nodes[west_i])
-		while not left_nodes.is_empty():
-			var bi2: int = 0
-			var bd2: float = INF
-			for ii in range(left_nodes.size()):
-				var nd: Vector2i = left_nodes[ii]
-				var dd2: float = Vector2(nd).distance_squared_to(cur_p)
-				if dd2 < bd2:
-					bd2 = dd2
-					bi2 = ii
-			order.append(left_nodes[bi2])
-			cur_p = Vector2(left_nodes[bi2])
-			left_nodes.remove_at(bi2)
-		# 2-opt по стоимости A* (best_cost между узлами) — порядок прохода через деревни.
-		var node_idx: Dictionary = {}
-		for i_n in range(nodes.size()):
-			node_idx[nodes[i_n]] = i_n
-		var ch_cost: float = _chain_order_cost(order, node_idx, best_cost)
-		for _pass_2opt in range(3):
-			var improved: bool = false
-			for i2 in range(order.size() - 1):
-				for j2 in range(i2 + 2, order.size()):
-					var cand: Array = order.duplicate()
-					var seg2: Array = []
-					for k2 in range(i2, j2 + 1):
-						seg2.append(cand[k2])
-					seg2.reverse()
-					for k2 in range(i2, j2 + 1):
-						cand[k2] = seg2[k2 - i2]
-					var c_cost: float = _chain_order_cost(cand, node_idx, best_cost)
-					if c_cost + 0.001 < ch_cost:
-						order = cand
-						ch_cost = c_cost
-						improved = true
-			if not improved:
-				break
-		var seq: Array = []
-		if w_node.x >= 0:
-			seq.append(w_node)
-		for c0: Variant in order:
-			seq.append(c0)
-		if e_node.x >= 0:
-			seq.append(e_node)
-		for k0 in range(seq.size() - 1):
-			var seg: Array = ra.get_id_path(seq[k0], seq[k0 + 1])
-			for sc0: Variant in seg:
+		# р4 (A): нить тракта = Euler-обход MST-дерева — все переходы идут по рёбрам сети
+		# (уже в selected/painted), отдельных A*-путей нет → параллельных «нить vs MST» дорог нет.
+		var adj: Dictionary = {}
+		for i_e in range(nodes.size()):
+			adj[i_e] = []
+		for e_m: Variant in mst_edges:
+			var em: Array = e_m
+			(adj[int(em[0])] as Array).append(int(em[1]))
+			(adj[int(em[1])] as Array).append(int(em[0]))
+		var start_idx: int = 0
+		var best_dw: int = 1 << 30
+		var w_ref: Vector2i = w_node if w_node.x >= 0 else nodes[west_i]
+		for i_s in range(nodes.size()):
+			var dw: int = (nodes[i_s].x - w_ref.x) * (nodes[i_s].x - w_ref.x) + (nodes[i_s].y - w_ref.y) * (nodes[i_s].y - w_ref.y)
+			if dw < best_dw:
+				best_dw = dw
+				start_idx = i_s
+		var tour: Array = []
+		_dfs_euler(adj, start_idx, -1, tour)
+		for ti in range(tour.size() - 1):
+			var a_i: int = int(tour[ti])
+			var b_i: int = int(tour[ti + 1])
+			if a_i == b_i:
+				continue
+			var seg_e: Array = paths[a_i][b_i]
+			for sc0: Variant in seg_e:
 				var scv: Vector2i = sc0
 				chain.append(scv)
 		if chain.size() >= 2:
