@@ -1,10 +1,13 @@
 {
   "schema_version": 1,
   "status": "visual_in_maps",
-  "note": "Биомные объекты расставляются в map_generator.place_biome_objects() (после резерваций POI) и запекаются в чанк-текстуры; множители/API читаются из сетки object_grid, но в ИИ/скорость/шум пока не подключены (этап 1).",
+  "note": "Биомные объекты расставляются в map_generator.place_biome_objects() (после резерваций POI) и запекаются в чанк-текстуры; множители/API читаются из сетки object_grid, но в ИИ/скорость/шум пока не подключены (этап 1). 30.12.2026: каталог расширен до 75 объектов — художественные спрайты из 6 карточек (см. docs/prompts/world/biome_objects_v2.md); 8 прежних процедурных заглушек заменены на рисованные спрайты тех же id.",
   "spec": {
     "format": "PNG с альфа-каналом, top-down 2D в стиле биомных тайлов",
-    "size_px": [64, 64],
+    "size_px": [
+      64,
+      64
+    ],
     "anchor": "bottom-center",
     "sides": "без текста, надписей и встроенных теней-плашек"
   },
@@ -14,12 +17,15 @@
       "biome": "dark_forest",
       "name_ru": "Лесная заросль",
       "asset": "res://assets/sprites/biome_objects/forest_thicket.png",
-      "size_px": [64, 64],
+      "size_px": [
+        64,
+        64
+      ],
       "solid": false,
       "cover": true,
-      "detect_mult": 0.70,
-      "move_mult": 0.80,
-      "sound_mult": 0.50,
+      "detect_mult": 0.7,
+      "move_mult": 0.8,
+      "sound_mult": 0.5,
       "vision_mult": 0.85,
       "ranged_damage_taken_mult": 1.0,
       "effect_ru": "Укрытие: враги и каратели замечают гоблина с 70% радиуса; цена — скорость 80%, обзор гоблина 85%, шаги тише (50% шума)."
@@ -29,14 +35,17 @@
       "biome": "dark_forest",
       "name_ru": "Бурелом",
       "asset": "res://assets/sprites/biome_objects/forest_windfall.png",
-      "size_px": [64, 64],
+      "size_px": [
+        64,
+        64
+      ],
       "solid": true,
       "cover": true,
       "detect_mult": 0.85,
-      "move_mult": 0.60,
-      "sound_mult": 0.90,
-      "vision_mult": 0.90,
-      "ranged_damage_taken_mult": 0.80,
+      "move_mult": 0.6,
+      "sound_mult": 0.9,
+      "vision_mult": 0.9,
+      "ranged_damage_taken_mult": 0.8,
       "effect_ru": "Непроходимый бурелом: замедляет движение до 60%, разрывает линию обзора и снижает входящий дальний урон до 80%; цена — сужение обзора."
     },
     {
@@ -44,12 +53,15 @@
       "biome": "meadow",
       "name_ru": "Высокая трава",
       "asset": "res://assets/sprites/biome_objects/meadow_tall_grass.png",
-      "size_px": [64, 64],
+      "size_px": [
+        64,
+        64
+      ],
       "solid": false,
       "cover": true,
       "detect_mult": 0.85,
       "move_mult": 0.95,
-      "sound_mult": 0.70,
+      "sound_mult": 0.7,
       "vision_mult": 0.95,
       "ranged_damage_taken_mult": 1.0,
       "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%; не спасает от карателей в упор."
@@ -59,15 +71,20 @@
       "biome": "meadow",
       "name_ru": "Стог",
       "asset": "res://assets/sprites/biome_objects/meadow_haystack.png",
-      "size_px": [64, 64],
+      "size_px": [
+        64,
+        64
+      ],
       "solid": false,
       "cover": true,
-      "detect_mult": 0.90,
-      "move_mult": 0.80,
-      "sound_mult": 0.80,
-      "vision_mult": 0.90,
+      "detect_mult": 0.9,
+      "move_mult": 0.8,
+      "sound_mult": 0.8,
+      "vision_mult": 0.9,
       "ranged_damage_taken_mult": 1.0,
-      "interact_reward": {"gold": 6},
+      "interact_reward": {
+        "gold": 6
+      },
       "effect_ru": "Одноразовый схрон-фураж: +6 золота при первом подходе гоблина; цена — замедление 80% и лёгкая потеря обзора."
     },
     {
@@ -75,13 +92,16 @@
       "biome": "bog",
       "name_ru": "Камыш",
       "asset": "res://assets/sprites/biome_objects/bog_reeds.png",
-      "size_px": [64, 64],
+      "size_px": [
+        64,
+        64
+      ],
       "solid": false,
       "cover": true,
       "detect_mult": 0.75,
       "move_mult": 0.85,
-      "sound_mult": 0.60,
-      "vision_mult": 0.90,
+      "sound_mult": 0.6,
+      "vision_mult": 0.9,
       "ranged_damage_taken_mult": 1.0,
       "effect_ru": "Укрытие топей: обнаружение 75%, шум 60%, скорость 85%; плохой обзор 90%."
     },
@@ -90,13 +110,16 @@
       "biome": "bog",
       "name_ru": "Топь",
       "asset": "res://assets/sprites/biome_objects/bog_mire.png",
-      "size_px": [64, 64],
+      "size_px": [
+        64,
+        64
+      ],
       "solid": false,
       "cover": false,
-      "detect_mult": 1.00,
-      "move_mult": 0.50,
-      "sound_mult": 1.50,
-      "vision_mult": 1.00,
+      "detect_mult": 1.0,
+      "move_mult": 0.5,
+      "sound_mult": 1.5,
+      "vision_mult": 1.0,
       "ranged_damage_taken_mult": 1.0,
       "effect_ru": "Сильно замедляет всех (50% скорости) и демаскирует громким плеском (шум 150%); ловушка для преследователей и для гоблинов."
     },
@@ -105,14 +128,17 @@
       "biome": "rocky_ridge",
       "name_ru": "Валун",
       "asset": "res://assets/sprites/biome_objects/rocky_boulder.png",
-      "size_px": [64, 64],
+      "size_px": [
+        64,
+        64
+      ],
       "solid": true,
       "cover": true,
-      "detect_mult": 1.00,
-      "move_mult": 1.00,
-      "sound_mult": 1.00,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
       "vision_mult": 0.85,
-      "ranged_damage_taken_mult": 0.80,
+      "ranged_damage_taken_mult": 0.8,
       "effect_ru": "Непроходимое укрытие: входящий дальний урон 80%, сужает обзор до 85%; не замедляет движение вокруг."
     },
     {
@@ -120,13 +146,16 @@
       "biome": "rocky_ridge",
       "name_ru": "Осыпь",
       "asset": "res://assets/sprites/biome_objects/rocky_scree.png",
-      "size_px": [64, 64],
+      "size_px": [
+        64,
+        64
+      ],
       "solid": false,
       "cover": false,
       "detect_mult": 0.95,
-      "move_mult": 0.70,
-      "sound_mult": 1.20,
-      "vision_mult": 1.00,
+      "move_mult": 0.7,
+      "sound_mult": 1.2,
+      "vision_mult": 1.0,
       "ranged_damage_taken_mult": 1.0,
       "effect_ru": "Замедление 70% и шум 120%: рискованно идти через осыпь, зато слегка снижает обнаружение (95%)."
     },
@@ -135,15 +164,1206 @@
       "biome": "old_road",
       "name_ru": "Придорожные заросли",
       "asset": "res://assets/sprites/biome_objects/old_road_roadside_thicket.png",
-      "size_px": [64, 64],
+      "size_px": [
+        64,
+        64
+      ],
       "solid": false,
       "cover": true,
       "detect_mult": 0.85,
-      "move_mult": 0.90,
-      "sound_mult": 0.60,
+      "move_mult": 0.9,
+      "sound_mult": 0.6,
       "vision_mult": 0.95,
       "ranged_damage_taken_mult": 1.0,
       "effect_ru": "Редкая засада у тракта: обнаружение 85%, шум 60%, скорость 90%; на открытой дороге обзор полный."
+    },
+    {
+      "id": "road_stone_slab",
+      "biome": "old_road",
+      "name_ru": "Каменная плита",
+      "asset": "res://assets/sprites/biome_objects/road_stone_slab.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг."
+    },
+    {
+      "id": "road_stone_slabs",
+      "biome": "old_road",
+      "name_ru": "Мощение (плиты)",
+      "asset": "res://assets/sprites/biome_objects/road_stone_slabs.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг."
+    },
+    {
+      "id": "road_stone_beam",
+      "biome": "old_road",
+      "name_ru": "Каменный брус",
+      "asset": "res://assets/sprites/biome_objects/road_stone_beam.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг."
+    },
+    {
+      "id": "road_cracked_slab",
+      "biome": "old_road",
+      "name_ru": "Треснувшая плита",
+      "asset": "res://assets/sprites/biome_objects/road_cracked_slab.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг."
+    },
+    {
+      "id": "road_signpost",
+      "biome": "old_road",
+      "name_ru": "Столб-указатель",
+      "asset": "res://assets/sprites/biome_objects/road_signpost.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Декор без игровых эффектов."
+    },
+    {
+      "id": "road_barrel_wheel",
+      "biome": "old_road",
+      "name_ru": "Бочка с колесом",
+      "asset": "res://assets/sprites/biome_objects/road_barrel_wheel.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Декор без игровых эффектов."
+    },
+    {
+      "id": "road_rut_track",
+      "biome": "old_road",
+      "name_ru": "Колея",
+      "asset": "res://assets/sprites/biome_objects/road_rut_track.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 0.5,
+      "sound_mult": 1.5,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Мокрый грунт: замедление 50%, шаги громче (150% шума)."
+    },
+    {
+      "id": "road_gravestone",
+      "biome": "old_road",
+      "name_ru": "Надгробие",
+      "asset": "res://assets/sprites/biome_objects/road_gravestone.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Декор без игровых эффектов."
+    },
+    {
+      "id": "road_moss_a",
+      "biome": "old_road",
+      "name_ru": "Мох (пятно)",
+      "asset": "res://assets/sprites/biome_objects/road_moss_a.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Декор без игровых эффектов."
+    },
+    {
+      "id": "road_moss_b",
+      "biome": "old_road",
+      "name_ru": "Мох (заросль)",
+      "asset": "res://assets/sprites/biome_objects/road_moss_b.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Декор без игровых эффектов."
+    },
+    {
+      "id": "road_dry_grass_stone",
+      "biome": "old_road",
+      "name_ru": "Сухая трава на камне",
+      "asset": "res://assets/sprites/biome_objects/road_dry_grass_stone.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.85,
+      "move_mult": 0.95,
+      "sound_mult": 0.7,
+      "vision_mult": 0.95,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%, обзор 95%."
+    },
+    {
+      "id": "road_mud_puddle",
+      "biome": "old_road",
+      "name_ru": "Грязная лужа",
+      "asset": "res://assets/sprites/biome_objects/road_mud_puddle.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 0.5,
+      "sound_mult": 1.5,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Мокрый грунт: замедление 50%, шаги громче (150% шума)."
+    },
+    {
+      "id": "road_grass_a",
+      "biome": "old_road",
+      "name_ru": "Трава (заросль)",
+      "asset": "res://assets/sprites/biome_objects/road_grass_a.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.85,
+      "move_mult": 0.95,
+      "sound_mult": 0.7,
+      "vision_mult": 0.95,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%, обзор 95%."
+    },
+    {
+      "id": "road_gravel_pile",
+      "biome": "old_road",
+      "name_ru": "Гравийная куча",
+      "asset": "res://assets/sprites/biome_objects/road_gravel_pile.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 0.95,
+      "move_mult": 0.7,
+      "sound_mult": 1.2,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Сыпучий грунт: замедление 70%, шаги громче (120% шума)."
+    },
+    {
+      "id": "road_grass_b",
+      "biome": "old_road",
+      "name_ru": "Трава (куртина)",
+      "asset": "res://assets/sprites/biome_objects/road_grass_b.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.85,
+      "move_mult": 0.95,
+      "sound_mult": 0.7,
+      "vision_mult": 0.95,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%, обзор 95%."
+    },
+    {
+      "id": "rocky_boulder_pair",
+      "biome": "rocky_ridge",
+      "name_ru": "Валуны (пара)",
+      "asset": "res://assets/sprites/biome_objects/rocky_boulder_pair.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг."
+    },
+    {
+      "id": "rocky_boulder_cluster",
+      "biome": "rocky_ridge",
+      "name_ru": "Группа валунов",
+      "asset": "res://assets/sprites/biome_objects/rocky_boulder_cluster.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг."
+    },
+    {
+      "id": "rocky_ledge",
+      "biome": "rocky_ridge",
+      "name_ru": "Каменный уступ",
+      "asset": "res://assets/sprites/biome_objects/rocky_ledge.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг."
+    },
+    {
+      "id": "rocky_dead_tree",
+      "biome": "rocky_ridge",
+      "name_ru": "Сухое дерево",
+      "asset": "res://assets/sprites/biome_objects/rocky_dead_tree.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимое дерево: закрывает линию обзора, обход по сторонам."
+    },
+    {
+      "id": "rocky_dark_bush",
+      "biome": "rocky_ridge",
+      "name_ru": "Тёмный куст",
+      "asset": "res://assets/sprites/biome_objects/rocky_dark_bush.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.7,
+      "move_mult": 0.8,
+      "sound_mult": 0.5,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Плотная заросль-укрытие: обнаружение 70%, скорость 80%, шаги тише (50% шума), обзор 85%."
+    },
+    {
+      "id": "rocky_dry_grass",
+      "biome": "rocky_ridge",
+      "name_ru": "Сухая трава",
+      "asset": "res://assets/sprites/biome_objects/rocky_dry_grass.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.85,
+      "move_mult": 0.95,
+      "sound_mult": 0.7,
+      "vision_mult": 0.95,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%, обзор 95%."
+    },
+    {
+      "id": "rocky_mossy_boulder",
+      "biome": "rocky_ridge",
+      "name_ru": "Мшистый валун",
+      "asset": "res://assets/sprites/biome_objects/rocky_mossy_boulder.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг."
+    },
+    {
+      "id": "rocky_mossy_slab",
+      "biome": "rocky_ridge",
+      "name_ru": "Мшистая плита",
+      "asset": "res://assets/sprites/biome_objects/rocky_mossy_slab.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг."
+    },
+    {
+      "id": "rocky_dry_grass_wheat",
+      "biome": "rocky_ridge",
+      "name_ru": "Сухая трава с колосками",
+      "asset": "res://assets/sprites/biome_objects/rocky_dry_grass_wheat.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.85,
+      "move_mult": 0.95,
+      "sound_mult": 0.7,
+      "vision_mult": 0.95,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%, обзор 95%."
+    },
+    {
+      "id": "rocky_flower_grass",
+      "biome": "rocky_ridge",
+      "name_ru": "Трава с цветами",
+      "asset": "res://assets/sprites/biome_objects/rocky_flower_grass.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.85,
+      "move_mult": 0.95,
+      "sound_mult": 0.7,
+      "vision_mult": 0.95,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%, обзор 95%."
+    },
+    {
+      "id": "rocky_gravel_pile",
+      "biome": "rocky_ridge",
+      "name_ru": "Осыпь",
+      "asset": "res://assets/sprites/biome_objects/rocky_gravel_pile.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 0.95,
+      "move_mult": 0.7,
+      "sound_mult": 1.2,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Сыпучий грунт: замедление 70%, шаги громче (120% шума)."
+    },
+    {
+      "id": "rocky_boulder_b",
+      "biome": "rocky_ridge",
+      "name_ru": "Валун (округлый)",
+      "asset": "res://assets/sprites/biome_objects/rocky_boulder_b.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг."
+    },
+    {
+      "id": "rocky_dead_roots",
+      "biome": "rocky_ridge",
+      "name_ru": "Сухие корни",
+      "asset": "res://assets/sprites/biome_objects/rocky_dead_roots.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Декор без игровых эффектов."
+    },
+    {
+      "id": "rocky_mossy_ledge",
+      "biome": "rocky_ridge",
+      "name_ru": "Уступ с мхом",
+      "asset": "res://assets/sprites/biome_objects/rocky_mossy_ledge.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг."
+    },
+    {
+      "id": "rocky_split_boulders",
+      "biome": "rocky_ridge",
+      "name_ru": "Расколотые валуны",
+      "asset": "res://assets/sprites/biome_objects/rocky_split_boulders.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг."
+    },
+    {
+      "id": "rocky_rock_group",
+      "biome": "rocky_ridge",
+      "name_ru": "Камни с галькой",
+      "asset": "res://assets/sprites/biome_objects/rocky_rock_group.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг."
+    },
+    {
+      "id": "rocky_moss_a",
+      "biome": "rocky_ridge",
+      "name_ru": "Мох (пятно)",
+      "asset": "res://assets/sprites/biome_objects/rocky_moss_a.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Декор без игровых эффектов."
+    },
+    {
+      "id": "rocky_moss_b",
+      "biome": "rocky_ridge",
+      "name_ru": "Мох (островок)",
+      "asset": "res://assets/sprites/biome_objects/rocky_moss_b.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Декор без игровых эффектов."
+    },
+    {
+      "id": "rocky_dry_grass_mound",
+      "biome": "rocky_ridge",
+      "name_ru": "Сухая трава на кочке",
+      "asset": "res://assets/sprites/biome_objects/rocky_dry_grass_mound.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.85,
+      "move_mult": 0.95,
+      "sound_mult": 0.7,
+      "vision_mult": 0.95,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%, обзор 95%."
+    },
+    {
+      "id": "rocky_grass_a",
+      "biome": "rocky_ridge",
+      "name_ru": "Трава (светлая)",
+      "asset": "res://assets/sprites/biome_objects/rocky_grass_a.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.85,
+      "move_mult": 0.95,
+      "sound_mult": 0.7,
+      "vision_mult": 0.95,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%, обзор 95%."
+    },
+    {
+      "id": "rocky_grass_b",
+      "biome": "rocky_ridge",
+      "name_ru": "Трава (жёлтая)",
+      "asset": "res://assets/sprites/biome_objects/rocky_grass_b.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.85,
+      "move_mult": 0.95,
+      "sound_mult": 0.7,
+      "vision_mult": 0.95,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%, обзор 95%."
+    },
+    {
+      "id": "rocky_sand_patch",
+      "biome": "rocky_ridge",
+      "name_ru": "Песчаное пятно",
+      "asset": "res://assets/sprites/biome_objects/rocky_sand_patch.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 0.95,
+      "move_mult": 0.7,
+      "sound_mult": 1.2,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Сыпучий грунт: замедление 70%, шаги громче (120% шума)."
+    },
+    {
+      "id": "rocky_grass_c",
+      "biome": "rocky_ridge",
+      "name_ru": "Трава (распростёртая)",
+      "asset": "res://assets/sprites/biome_objects/rocky_grass_c.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.85,
+      "move_mult": 0.95,
+      "sound_mult": 0.7,
+      "vision_mult": 0.95,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%, обзор 95%."
+    },
+    {
+      "id": "bog_cattails_b",
+      "biome": "bog",
+      "name_ru": "Рогоз (низкий)",
+      "asset": "res://assets/sprites/biome_objects/bog_cattails_b.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.75,
+      "move_mult": 0.85,
+      "sound_mult": 0.6,
+      "vision_mult": 0.9,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Болотная заросль-укрытие: обнаружение 75%, скорость 85%, шум 60%, обзор 90%."
+    },
+    {
+      "id": "bog_moss_mound_b",
+      "biome": "bog",
+      "name_ru": "Мшистая кочка",
+      "asset": "res://assets/sprites/biome_objects/bog_moss_mound_b.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 0.5,
+      "sound_mult": 1.5,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Мокрый грунт: замедление 50%, шаги громче (150% шума)."
+    },
+    {
+      "id": "bog_tussock",
+      "biome": "bog",
+      "name_ru": "Осока (куртина)",
+      "asset": "res://assets/sprites/biome_objects/bog_tussock.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.75,
+      "move_mult": 0.85,
+      "sound_mult": 0.6,
+      "vision_mult": 0.9,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Болотная заросль-укрытие: обнаружение 75%, скорость 85%, шум 60%, обзор 90%."
+    },
+    {
+      "id": "bog_water_reeds",
+      "biome": "bog",
+      "name_ru": "Тростник",
+      "asset": "res://assets/sprites/biome_objects/bog_water_reeds.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.75,
+      "move_mult": 0.85,
+      "sound_mult": 0.6,
+      "vision_mult": 0.9,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Болотная заросль-укрытие: обнаружение 75%, скорость 85%, шум 60%, обзор 90%."
+    },
+    {
+      "id": "bog_stump_fungi",
+      "biome": "bog",
+      "name_ru": "Пень с трутовиками",
+      "asset": "res://assets/sprites/biome_objects/bog_stump_fungi.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Декор без игровых эффектов."
+    },
+    {
+      "id": "bog_log_thicket",
+      "biome": "bog",
+      "name_ru": "Бревно с зарослями",
+      "asset": "res://assets/sprites/biome_objects/bog_log_thicket.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 0.85,
+      "move_mult": 0.6,
+      "sound_mult": 0.9,
+      "vision_mult": 0.9,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимое бревно: замедляет обход, дальний урон 80%, обзор 90%."
+    },
+    {
+      "id": "bog_dead_tree",
+      "biome": "bog",
+      "name_ru": "Мёртвое дерево",
+      "asset": "res://assets/sprites/biome_objects/bog_dead_tree.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимое дерево: закрывает линию обзора, обход по сторонам."
+    },
+    {
+      "id": "bog_duckweed_pond",
+      "biome": "bog",
+      "name_ru": "Водная плесень",
+      "asset": "res://assets/sprites/biome_objects/bog_duckweed_pond.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 0.5,
+      "sound_mult": 1.5,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Мокрый грунт: замедление 50%, шаги громче (150% шума)."
+    },
+    {
+      "id": "bog_reed_clump",
+      "biome": "bog",
+      "name_ru": "Куртина тростника",
+      "asset": "res://assets/sprites/biome_objects/bog_reed_clump.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.75,
+      "move_mult": 0.85,
+      "sound_mult": 0.6,
+      "vision_mult": 0.9,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Болотная заросль-укрытие: обнаружение 75%, скорость 85%, шум 60%, обзор 90%."
+    },
+    {
+      "id": "bog_wet_pebbles",
+      "biome": "bog",
+      "name_ru": "Мокрая галька",
+      "asset": "res://assets/sprites/biome_objects/bog_wet_pebbles.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 0.95,
+      "move_mult": 0.7,
+      "sound_mult": 1.2,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Сыпучий грунт: замедление 70%, шаги громче (120% шума)."
+    },
+    {
+      "id": "forest_spruce_a",
+      "biome": "dark_forest",
+      "name_ru": "Ель",
+      "asset": "res://assets/sprites/biome_objects/forest_spruce_a.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимое дерево: закрывает линию обзора, обход по сторонам."
+    },
+    {
+      "id": "forest_spruce_b",
+      "biome": "dark_forest",
+      "name_ru": "Ель (узкая)",
+      "asset": "res://assets/sprites/biome_objects/forest_spruce_b.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимое дерево: закрывает линию обзора, обход по сторонам."
+    },
+    {
+      "id": "forest_fir_bush",
+      "biome": "dark_forest",
+      "name_ru": "Пихтовый куст",
+      "asset": "res://assets/sprites/biome_objects/forest_fir_bush.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.7,
+      "move_mult": 0.8,
+      "sound_mult": 0.5,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Плотная заросль-укрытие: обнаружение 70%, скорость 80%, шаги тише (50% шума), обзор 85%."
+    },
+    {
+      "id": "forest_ferns",
+      "biome": "dark_forest",
+      "name_ru": "Папоротники",
+      "asset": "res://assets/sprites/biome_objects/forest_ferns.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.7,
+      "move_mult": 0.8,
+      "sound_mult": 0.5,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Плотная заросль-укрытие: обнаружение 70%, скорость 80%, шаги тише (50% шума), обзор 85%."
+    },
+    {
+      "id": "forest_stump_fungi",
+      "biome": "dark_forest",
+      "name_ru": "Пень с трутовиками",
+      "asset": "res://assets/sprites/biome_objects/forest_stump_fungi.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Декор без игровых эффектов."
+    },
+    {
+      "id": "forest_ferns_dense",
+      "biome": "dark_forest",
+      "name_ru": "Папоротники (густые)",
+      "asset": "res://assets/sprites/biome_objects/forest_ferns_dense.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.7,
+      "move_mult": 0.8,
+      "sound_mult": 0.5,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Плотная заросль-укрытие: обнаружение 70%, скорость 80%, шаги тише (50% шума), обзор 85%."
+    },
+    {
+      "id": "forest_bush_dark",
+      "biome": "dark_forest",
+      "name_ru": "Тёмный куст",
+      "asset": "res://assets/sprites/biome_objects/forest_bush_dark.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.7,
+      "move_mult": 0.8,
+      "sound_mult": 0.5,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Плотная заросль-укрытие: обнаружение 70%, скорость 80%, шаги тише (50% шума), обзор 85%."
+    },
+    {
+      "id": "forest_leaf_litter",
+      "biome": "dark_forest",
+      "name_ru": "Палая листва",
+      "asset": "res://assets/sprites/biome_objects/forest_leaf_litter.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Декор без игровых эффектов."
+    },
+    {
+      "id": "forest_mushrooms_a",
+      "biome": "dark_forest",
+      "name_ru": "Грибы (куртина)",
+      "asset": "res://assets/sprites/biome_objects/forest_mushrooms_a.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Декор без игровых эффектов."
+    },
+    {
+      "id": "forest_mushrooms_b",
+      "biome": "dark_forest",
+      "name_ru": "Грибы (малые)",
+      "asset": "res://assets/sprites/biome_objects/forest_mushrooms_b.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Декор без игровых эффектов."
+    },
+    {
+      "id": "meadow_tree_a",
+      "biome": "meadow",
+      "name_ru": "Лиственное дерево",
+      "asset": "res://assets/sprites/biome_objects/meadow_tree_a.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимое дерево: закрывает линию обзора, обход по сторонам."
+    },
+    {
+      "id": "meadow_tree_b",
+      "biome": "meadow",
+      "name_ru": "Дерево (молодое)",
+      "asset": "res://assets/sprites/biome_objects/meadow_tree_b.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": true,
+      "cover": true,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 0.8,
+      "effect_ru": "Непроходимое дерево: закрывает линию обзора, обход по сторонам."
+    },
+    {
+      "id": "meadow_bush_round",
+      "biome": "meadow",
+      "name_ru": "Куст (округлый)",
+      "asset": "res://assets/sprites/biome_objects/meadow_bush_round.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.7,
+      "move_mult": 0.8,
+      "sound_mult": 0.5,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Плотная заросль-укрытие: обнаружение 70%, скорость 80%, шаги тише (50% шума), обзор 85%."
+    },
+    {
+      "id": "meadow_flower_grass_a",
+      "biome": "meadow",
+      "name_ru": "Трава с ромашками",
+      "asset": "res://assets/sprites/biome_objects/meadow_flower_grass_a.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.85,
+      "move_mult": 0.95,
+      "sound_mult": 0.7,
+      "vision_mult": 0.95,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%, обзор 95%."
+    },
+    {
+      "id": "meadow_bush_low",
+      "biome": "meadow",
+      "name_ru": "Куст (низкий)",
+      "asset": "res://assets/sprites/biome_objects/meadow_bush_low.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.7,
+      "move_mult": 0.8,
+      "sound_mult": 0.5,
+      "vision_mult": 0.85,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Плотная заросль-укрытие: обнаружение 70%, скорость 80%, шаги тише (50% шума), обзор 85%."
+    },
+    {
+      "id": "meadow_flower_grass_b",
+      "biome": "meadow",
+      "name_ru": "Трава с цветами",
+      "asset": "res://assets/sprites/biome_objects/meadow_flower_grass_b.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.85,
+      "move_mult": 0.95,
+      "sound_mult": 0.7,
+      "vision_mult": 0.95,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%, обзор 95%."
+    },
+    {
+      "id": "meadow_clover_grass",
+      "biome": "meadow",
+      "name_ru": "Клевер",
+      "asset": "res://assets/sprites/biome_objects/meadow_clover_grass.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": true,
+      "detect_mult": 0.85,
+      "move_mult": 0.95,
+      "sound_mult": 0.7,
+      "vision_mult": 0.95,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%, обзор 95%."
+    },
+    {
+      "id": "meadow_stump",
+      "biome": "meadow",
+      "name_ru": "Пень",
+      "asset": "res://assets/sprites/biome_objects/meadow_stump.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "solid": false,
+      "cover": false,
+      "detect_mult": 1.0,
+      "move_mult": 1.0,
+      "sound_mult": 1.0,
+      "vision_mult": 1.0,
+      "ranged_damage_taken_mult": 1.0,
+      "effect_ru": "Декор без игровых эффектов."
     }
   ]
 }

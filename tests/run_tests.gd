@@ -7866,17 +7866,25 @@ func _test_stage_world_balance_fixes() -> void:
 	# Биомные объекты: каталог/загрузчик ассетов (этап подготовлен, в мир пока не включён).
 	var BO = load("res://scripts/biome_objects.gd")
 	var bcat: Dictionary = BO.load_catalog()
-	_assert(bool(bcat.get("ok", false)) and (bcat.get("order", []) as Array).size() == 9,
-		"biome_objects: catalog valid with 9 objects")
+	_assert(bool(bcat.get("ok", false)) and (bcat.get("order", []) as Array).size() == 75,
+		"biome_objects: catalog valid with 75 objects")
 	_assert((bcat.get("objects", {}) as Dictionary).has("forest_thicket") and str((bcat.get("objects", {}) as Dictionary)["forest_thicket"].get("biome", "")) == "dark_forest",
 		"biome_objects: forest_thicket is dark_forest cover")
 	_assert(BO.texture_for_id("forest_thicket", bcat) != null, "biome_objects: forest_thicket texture loads from assets")
-	_assert(BO.missing_assets(bcat).is_empty(), "biome_objects: all 9 asset PNGs are present")
+	_assert(BO.missing_assets(bcat).is_empty(), "biome_objects: all 75 asset PNGs are present")
 	var bo_all_ok: bool = true
 	for bo_id: Variant in (bcat.get("order", []) as Array):
 		if BO.texture_for_id(str(bo_id), bcat) == null:
 			bo_all_ok = false
 	_assert(bo_all_ok, "biome_objects: every catalog object resolves to a Texture2D")
+	var bo_biomes: Dictionary = {}
+	for bo_id2: Variant in (bcat.get("order", []) as Array):
+		var bo_def: Dictionary = (bcat.get("objects", {}) as Dictionary).get(str(bo_id2), {})
+		bo_biomes[str(bo_def.get("biome", ""))] = int(bo_biomes.get(str(bo_def.get("biome", "")), 0)) + 1
+	for bo_biome: String in ["meadow", "dark_forest", "bog", "rocky_ridge", "old_road"]:
+		_assert(int(bo_biomes.get(bo_biome, 0)) >= 2, "biome_objects: biome %s has >=2 objects" % bo_biome)
+	_assert(int(bo_biomes.get("meadow", 0)) == 10 and int(bo_biomes.get("rocky_ridge", 0)) == 25,
+		"biome_objects: expanded catalog distribution (meadow 10 / rocky 25)")
 	_assert(BO.texture_for_def({"asset": "res://assets/sprites/biome_objects/__missing__.png"}) == null,
 		"biome_objects: missing asset still returns null fallback")
 	_assert(not bool(BO.validate_catalog({"schema_version": 1, "objects": []}).get("ok", true)),

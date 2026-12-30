@@ -1,5 +1,10 @@
 # Биомные объекты — 9 отдельных спрайтов (64×64 RGBA)
 
+> **Обновлено 30.12.2026:** каталог вырос до **75 объектов** (художественные спрайты из 6 карточек),
+> 8 из 9 PNG ниже заменены рисованным артом тех же id (остался процедурным только `meadow_haystack` —
+> стога на карточках нет). Актуальные промпты рисованных спрайтов — в
+> [biome_objects_v2.md](biome_objects_v2.md); промпты ниже сохранены для регенерации процедурных заглушек.
+
 > **Ассеты в git:** [Лесная заросль](../../../assets/sprites/biome_objects/forest_thicket.png) · [Бурелом](../../../assets/sprites/biome_objects/forest_windfall.png) · [Высокая трава](../../../assets/sprites/biome_objects/meadow_tall_grass.png) · [Стог](../../../assets/sprites/biome_objects/meadow_haystack.png) · [Камыш](../../../assets/sprites/biome_objects/bog_reeds.png) · [Топь](../../../assets/sprites/biome_objects/bog_mire.png) · [Валун](../../../assets/sprites/biome_objects/rocky_boulder.png) · [Осыпь](../../../assets/sprites/biome_objects/rocky_scree.png) · [Придорожные заросли](../../../assets/sprites/biome_objects/old_road_roadside_thicket.png)
 
 - **Код:** `scripts/biome_objects.gd` (каталог и загрузка PNG), `scripts/map_generator.gd` (`place_biome_objects`, `_overlay_biome_objects` — запекание в чанк-текстуры); каталог — `data/biome_objects/objects.json`.

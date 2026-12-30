@@ -1,10 +1,12 @@
 # Биомные объекты
 
-Статус: **этап 1 включён — 9/9 PNG готовы, объекты расставляются в картах, запекаются в
+Статус: **этап 1 включён — 75/75 PNG готовы, объекты расставляются в картах, запекаются в
 чанк-текстуры и доступны через API**. Каталог `data/biome_objects/objects.json`, загрузчик
 `scripts/biome_objects.gd` (preload, без `class_name`), папка
-`assets/sprites/biome_objects/` с 9 PNG 64×64 RGBA (генератор
-`tools/art/generate_biome_objects.py`, промпты — `docs/prompts/world/biome_objects.md`).
+`assets/sprites/biome_objects/` с 75 PNG 64×64 RGBA: с 30.12.2026 — художественные спрайты из
+6 карточек (66 новых + 8 замен процедурных заглушек, осталась заглушкой только `meadow_haystack`;
+промпты — `docs/prompts/world/biome_objects_v2.md`), ранее — процедурные заглушки
+(`tools/art/generate_biome_objects.py`, промпты `docs/prompts/world/biome_objects.md`).
 Множители укрытия/шума/скорости в ИИ и движение пока **не подключены** (этап 2, требуется
 согласование трио и прогон серий).
 
