@@ -443,7 +443,7 @@ var _fear_event_boost: float = 0.0
 # Этап1 CurvesRollout.md: диспетчер кривых по характеру. Пустой список (по умолчанию) —
 # применяются только кривые, побитово эквивалентные текущей формуле (нулевая дельта);
 # неэквивалентные ждут включения поимённо (этап3+ → ["hunger"], этап4 → +["fear"]...).
-static var curves_enabled_for: Array = []
+static var curves_enabled_for: Array = ["hunger"]
 # Теги применённых кривых текущего цикла решений: {"<drive>": "identity"|"applied"}.
 var _curve_tags: Dictionary = {}
 var _threat_event_cd: Dictionary = {}
@@ -1869,7 +1869,7 @@ func _update_drives(delta: float) -> void:
 		_time_since_rest = 0.0
 	else:
 		_time_since_rest = clampf(_time_since_rest + delta, 0.0, 240.0)
-	drives["hunger"] = _apply_profile_curve(prof, "hunger", motiv_norm, GoblinCurvesScript.inverse(motiv_norm))
+	drives["hunger"] = _apply_profile_curve(prof, "hunger", 1.0 - motiv_norm, GoblinCurvesScript.inverse(motiv_norm))
 	drives["safety"] = GoblinCurvesScript.clamp01((1.0 - hp_ratio) * 0.5 + danger_prox * 0.3 + (1.0 - _morale) * 0.2)
 	var greed_cur: float = clampf(base_greed + float(personal_gold) / 100.0 * 0.2, 0.0, 1.0)
 	drives["greed"] = _apply_profile_curve(prof, "greed", greed_cur, greed_cur)

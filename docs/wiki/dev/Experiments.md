@@ -406,6 +406,21 @@ Winrate ниже цели 48–55%. Это **не регрессия 7A**: ст�
 
 **Гейты:** `run_tests` **2305/0** (+проверки low-motivation attach/relay/грайса), `ui/living_world/campaign_maps/living_series/sim` — failures=0 (series p95 2.24 мс), `validate_bestiary.py` OK.
 
+## Кривые: этапы 0–3 (30.12.2026)
+
+- **Э0–2 (no-op):** замерный каркас (суммы/гистограммы драйвов, разрез по характеру,
+  `act_*/goblin_died_*`), диспетчер `_apply_profile_curve` с поимённым флагом, greed/fear
+  в диспетчере. Регрессия 12×1200 на каждом — побитово baseline (mismatches 0, deaths
+  6.92=6.92, seconds 397.88=397.88); серия ботов r6_base == r5 (28/30).
+- **Э3 (инфраструктурный, 0-дельта):** конвенция hunger → x=дефицит (1−motiv_norm);
+  `normal/brave/greedy`: `inverse→linear` (identity), `coward`: `threshold(дефицит, 0.5)`.
+  Серия r7_hunger 10×3×600: **побитово равно r6_base** (28/30; deaths 5.9/5.4/6.6; flee 1100;
+  carry_attach 1151); `curve_applied_hunger=13354`, но `drv_hunger` не участвует в решениях
+  (читать: только policy_tree/HUD; еда — от `carry_motivation` в `goblin_brain.gd:161-163`).
+  Прежнее наблюдение: до исправления конвенции `threshold(motiv_norm)` давал
+  `drv_hunger_coward 0.065→0.914` (инвертировано). Итог: «первый дельта-шаг» из плана
+  оказался нулевым — переходим к этапу 4 (fear).
+
 ## Что проверять в следующих экспериментах
 
 - Серии из нескольких карт с переносом лидеров (рост силы отряда).

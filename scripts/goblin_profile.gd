@@ -16,7 +16,7 @@ const PRESETS := {
 		"raid_weight": 1.0,
 		"loot_weight": 1.0,
 		"bravado_weight": 1.0,
-		"curves": {"fear": "exp_decay", "hunger": "inverse", "greed": "threshold", "work": "threshold"},
+		"curves": {"fear": "exp_decay", "hunger": "linear", "greed": "threshold", "work": "threshold"},
 	},
 	"brave": {
 		"greed_base": 0.2,
@@ -27,7 +27,7 @@ const PRESETS := {
 		"raid_weight": 1.05,
 		"loot_weight": 1.0,
 		"bravado_weight": 1.15,
-		"curves": {"fear": "quadratic", "hunger": "inverse", "greed": "threshold", "work": "threshold"},
+		"curves": {"fear": "quadratic", "hunger": "linear", "greed": "threshold", "work": "threshold"},
 	},
 	"greedy": {
 		"greed_base": 0.7,
@@ -38,7 +38,7 @@ const PRESETS := {
 		"raid_weight": 1.15,
 		"loot_weight": 1.2,
 		"bravado_weight": 1.0,
-		"curves": {"fear": "exp_decay", "hunger": "inverse", "greed": "linear", "work": "threshold"},
+		"curves": {"fear": "exp_decay", "hunger": "linear", "greed": "linear", "work": "threshold"},
 	},
 	"coward": {
 		"greed_base": 0.3,

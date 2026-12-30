@@ -8211,31 +8211,36 @@ func _test_profile_curve_dispatch() -> void:
 	var P = load("res://scripts/goblin_profile.gd")
 	var C = load("res://scripts/goblin_curves.gd")
 	G.curves_enabled_for = []
-	# normal/brave/greedy: hunger = inverse ≡ текущая формула → identity, значение не меняется.
+	# normal/brave/greedy: hunger = linear(дефицит) ≡ текущая формула → identity.
 	for pname: String in ["normal", "brave", "greedy"]:
 		var prof: Dictionary = P.for_personality(pname)
 		var g = G.new()
 		var cur: float = C.inverse(0.37)
-		var got: float = g._apply_profile_curve(prof, "hunger", 0.37, cur)
+		var got: float = g._apply_profile_curve(prof, "hunger", 1.0 - 0.37, cur)
 		_assert(absf(got - cur) < 0.0000001 and str(g._curve_tags.get("hunger", "")) == "identity",
 			"profile curve: %s hunger is identity (no-op)" % pname)
 		g.free()
-	# coward: hunger = threshold ≠ inverse → при выключенном драйве не применяется.
+	# coward: hunger = threshold(дефицит) ≠ inverse → при выключенном драйве не применяется.
 	var prof_c: Dictionary = P.for_personality("coward")
 	var g2 = G.new()
 	var cur2: float = C.inverse(0.37)
-	var got2: float = g2._apply_profile_curve(prof_c, "hunger", 0.37, cur2)
+	var got2: float = g2._apply_profile_curve(prof_c, "hunger", 1.0 - 0.37, cur2)
 	_assert(absf(got2 - cur2) < 0.0000001 and not g2._curve_tags.has("hunger"),
 		"profile curve: coward hunger blocked while drive disabled")
-	# Включённый драйв: coward hunger применяет threshold (реальная дельта).
+	# Включённый драйв: coward hunger применяет threshold от дефицита (реальная дельта).
 	G.curves_enabled_for = ["hunger"]
-	var got3: float = g2._apply_profile_curve(prof_c, "hunger", 0.37, cur2)
-	_assert(absf(got3 - C.threshold(0.37)) < 0.0000001 and str(g2._curve_tags.get("hunger", "")) == "applied",
-		"profile curve: coward hunger applies threshold with drive enabled")
+	var got3: float = g2._apply_profile_curve(prof_c, "hunger", 0.65, cur2)
+	_assert(absf(got3 - C.threshold(0.65)) < 0.0000001 and str(g2._curve_tags.get("hunger", "")) == "applied",
+		"profile curve: coward hunger applies threshold from deficit with drive enabled")
+	# Дефицит <0.5 → трус не голоден (threshold=0), дефицит >0.55 → голод 1.
+	var got_small: float = g2._apply_profile_curve(prof_c, "hunger", 0.2, cur2)
+	var got_big: float = g2._apply_profile_curve(prof_c, "hunger", 0.8, cur2)
+	_assert(got_small < 0.001 and got_big > 0.999,
+		"profile curve: coward hunger ignores until deficit 0.5 then rises")
 	# Неизвестная кривая и пустой профиль → fallback на текущее значение без тега.
 	g2._curve_tags.clear()
-	var got4: float = g2._apply_profile_curve({"curves": {"hunger": "__nope__"}}, "hunger", 0.37, cur2)
-	var got5: float = g2._apply_profile_curve({}, "hunger", 0.37, cur2)
+	var got4: float = g2._apply_profile_curve({"curves": {"hunger": "__nope__"}}, "hunger", 0.63, cur2)
+	var got5: float = g2._apply_profile_curve({}, "hunger", 0.63, cur2)
 	_assert(absf(got4 - cur2) < 0.0000001 and absf(got5 - cur2) < 0.0000001 and g2._curve_tags.is_empty(),
 		"profile curve: unknown curve and missing profile fall back")
 	# Этап2: greed/fear с x = текущее значение — greedy/linear ≡ identity, fear — blocked.
@@ -8252,7 +8257,7 @@ func _test_profile_curve_dispatch() -> void:
 	_assert(absf(got8 - 0.5) < 0.0000001 and not g3._curve_tags.has("fear"),
 		"profile curve: brave fear quadratic blocked while drive disabled")
 	g3.free()
-	G.curves_enabled_for = []
+	G.curves_enabled_for = ["hunger"]
 	g2.free()
 	print("[TEST] profile_curve_dispatch done")
 
