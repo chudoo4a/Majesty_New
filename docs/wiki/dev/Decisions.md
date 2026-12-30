@@ -172,6 +172,34 @@
 - **Статус по данным:** в gameplay входят `inverse` (hunger, danger_prox) и `clamp01` (safety, fear), пресетные `greed_base`, `loyalty_mult`, `flee_*_delta`. `PRESETS[*].curves` (выбор кривой по характеру) и веса `carry/raid/loot/bravado` пока не читаются — панель помечает их «не подключено», чтобы аналитики видели разрыв между декларацией и кодом.
 - **Синхронизация:** +17 тестов в `_test_map_and_blind_tools` — `curves.json` обязан бит-в-бит совпадать с `goblin_profile.PRESETS`, все 7 функций существовать в `goblin_curves.gd`, обе страницы содержать панель. Итого `run_tests` **2322/0**, все гейты зелёные.
 
+## Биомные объекты v2: художественные спрайты из карточек (30.12.2026)
+
+- **Источник:** 6 карточек-листов 1024×1024 из `C:\1`; нарезка — `connected components` (cv2) +
+  заливка дырок, склейка фрагментов ≤8 px по пикселям, вписывание в 60×60 с якорем bottom-center →
+  75 PNG 64×64 RGBA в `assets/sprites/biome_objects/` (отброшены3 крошечных камешка).
+- **Сопоставление:** `3a3a212a`→old_road (17), `413ca43b`→rocky_ridge (12), `413cd870`→bog (12),
+  `90cb089b`→dark_forest (12), `a49966a1`→rocky_ridge (15), `b1bd6c75`→meadow (9).
+- **Каталог:** `data/biome_objects/objects.json` — 9→**75** объектов (+66: rocky25/road16/forest12/
+  bog12/meadow10); 8 прежних id получили рисованный арт вместо процедурных заглушек
+  (осталась заглушкой только `meadow_haystack` — стога на карточках нет). Мультипликаторы новых —
+  по9 категориям-шаблонам (dense/light/bogveg/scree/mire/decor/solid_*), `interact_reward` новым
+  не добавлялся (баланс не трогаем без трио). Тесты:75/75 PNG, распределение по5 биомам (≥2 каждый).
+- **Документация:** новая страница промптов `docs/prompts/world/biome_objects_v2.md` (74 объекта,
+  полный промпт на каждый: мастер-блок + описание + негатив, ссылки на ассет, биом/роль/формат,
+  таблица сопоставления карточек и замен); `biome_objects.md` (v1) помечен как промпты процедурных
+  заглушек; обновлены `assets/sprites/biome_objects/README.md`, `docs/prompts/README.md`,
+  `docs/wiki/dev/BiomeObjects.md`. `run_tests` **2328/0**.
+
+## План внедрения кривых отклика — трио (30.12.2026)
+
+Сведён коллективный план `ai-tuner` (поведение/код) + `gamedev-analyst` (замер/баланс) +
+основной: `docs/wiki/dev/CurvesRollout.md`.8 этапов: замерный каркас (аддитивная телеметрия
+с разрезом по характеру) → диспетчер кривых с флагом → идентичные замены (0-дельта-гейт) →
+`hunger` у труса → `fear` по характеру (самый рискованный, aggressive-сенсоры102/109) →
+`greed`/мягкий порог рейда → веса кандидатов по одному (carry→raid→loot→bravado) → `bell`
+(вопросы к трио: `work`-драйва нет) → финал с осознанным baseline. Отдельный трек — дрейф
+aggressive-режима (8/10) разбирать A/B отдельно от кривых. Код пока не менялся.
+
 ## Архитектура, шаги 10–11: раскол `_decide_impl` (29.12.2026)
 
 - **Шаг 10 — скоринг атаки/логова в `GoblinCombatPlanner`.** Из `_decide_impl` вынесены два блока-оценщика: `evaluate_attack_candidate(g, policy_pref, state)` (план из policy-кэша или `best_attack_plan`, формула `es` с наградой/bravado/ролевым весом/драйвами/policy-бонусом, ветки `attack_rejected` и диагностика `NO_ATTACK` с кулдауном/телеметрией) и `evaluate_lair_candidate(g, policy_pref, under_attack, state)` (план логова, `ls`, `attack_lair_rejected`, ветка `under_attack`). Общее состояние выбора передаётся словарём `state {"candidates", "best_score", "best_action"}` по ссылке; `plan`/`best_lair_plan` возвращаются для decision-log и исполнения. Побочные эффекты на гоблина (`_attack_target`, `_no_attack_log_cd`, `_stat`/`_record_decision`/`_log`) и порядок вычислений сохранены побитово.

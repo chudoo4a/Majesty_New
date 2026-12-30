@@ -111,7 +111,7 @@ scripts/
   run_metrics.gd        schema=2, data_only, osc-метрики, git sha
   map_generator.gd      процедурная карта, AStarGrid2D, биомы, чанки/текстуры
 tests/
-  run_tests.gd          основной набор (сейчас 2322 проверки); _test_all_scripts_load
+  run_tests.gd          основной набор (сейчас 2328 проверки); _test_all_scripts_load
   living_world.gd, living_series.gd, campaign_maps.gd, journey.gd
   ui.gd                 интерфейс/ввод/раскладка/окна/Esc/команды
   campaign_player.gd, bot_autoplay.gd  бот кампании и сценарии
@@ -180,7 +180,7 @@ python3 tools/bestiary/validate_bestiary.py
 python3 tools/bestiary/generate_wiki.py
 ```
 
-- Ожидаемые результаты: `tests/run_tests.gd` — `[TEST] Done. passed=... failed=0` (сейчас 2322/0); `tests/ui.gd` — `[UI] failures=0`; `living_world.gd` — `[LIVING] failures=0`; `campaign_maps.gd` — `[MAPS] failures=0`. В `tests/journey.gd` есть 4 известных предсуществующих провала (`wrong revive`, `stale revive binding` ×2) — не путать с новыми регрессиями.
+- Ожидаемые результаты: `tests/run_tests.gd` — `[TEST] Done. passed=... failed=0` (сейчас 2328/0); `tests/ui.gd` — `[UI] failures=0`; `living_world.gd` — `[LIVING] failures=0`; `campaign_maps.gd` — `[MAPS] failures=0`. В `tests/journey.gd` есть 4 известных предсуществующих провала (`wrong revive`, `stale revive binding` ×2) — не путать с новыми регрессиями.
 - В WSL Windows-Godot запускается напрямую; путь к проекту передаётся как Windows-путь (`C:\...`), а не `/mnt/c/...`.
 - После изменения `project.godot`/ассетов нужен `--import` (или `tools/check`).
 
@@ -207,6 +207,7 @@ python3 tools/bestiary/generate_wiki.py
 - `docs/wiki/dev/Decisions.md` — принятые решения, экономика, слоты, этапы 1–7C и шаги 10–11.
 - `docs/wiki/dev/Experiments.md` — результаты A/B, P13–P15, этапов 0–7C и шагов 10–11, gate 7A (P15/long), известные отклонения.
 - `docs/wiki/dev/Architecture.md` — модули и точки расширения.
+- `docs/wiki/dev/CurvesRollout.md` — коллективный план внедрения кривых отклика (трио).
 - `docs/wiki/dev/Testing.md` — наборы тестов и команды; `CampaignPlayer.md` — аргументы бота кампании; `Telemetry-and-Dashboard.md` — формат SIM_JSON/live, дашборд.
 - `docs/wiki/dev/Roadmap.md` — долгосрочный план; `docs/wiki/bestiary/Bestiary.md` — бестиарий.
 - `docs/wiki/dev/agents/README.md` — ТЗ субагентов по ролям и краткие команды.
