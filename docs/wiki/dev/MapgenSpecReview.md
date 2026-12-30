@@ -309,8 +309,14 @@ AStar невзвешенный (`:1684-1697`) — гоблины не пойду
    в `_try_place_village` после `biome_here` — весовые правила: meadow/old_road/dark_forest —
    `w_bog + w_rocky < 0.4` в радиусе 8; `bog` — `w_bog ≥ 0.4`; `rocky_ridge` — `w_rocky ≥ 0.4`
    (адаптация под тип); для карт без весов условие пропускается. `run_tests` 2398/0,
-   `campaign_maps` failures=0. **4б (впереди):** 16–24 декор-хутора (новые спрайты, размещение
-   вне резервов, дороги-ответвления, отрисовка) — план ниже.
+   `campaign_maps` failures=0. **✅ 4б (30.12.2026):** 3 процедурных PNG 96×96
+   (`assets/textures/villages/hutor_a/b/c.png`, `tools/art/generate_hutors.py`); `map_generator`:
+   `place_decoration_hutors(16, 24, avoid)` (meadow/dark_forest, вне резервов/тракта/дорог,
+   ≥10 клеток от деревень и ≥9 друг от друга, резерв `hutor` r2, отчёт `hutors`),
+   `_overlay_hutors` (запекание в чанк-текстуры, 2×ts), `build_weighted_roads(..., hutors)` —
+   ответвления A* к ближайшей клетке сети (тропа radius 0, отчёт `hutors`); вызов из
+   `world_generator` после деревень, до сети (якоря-ответвления). Тесты 2402/0,
+   `campaign_maps` failures=0.
 5. **Скаттер4 прохода:** классы 6/3/1, радиусы занятости, бонус опушки, варианты
    спрайтов (`objects.json` расширить), декали последними; фикстуры ≤160×120 — без
    объектов (как сейчас `:1410`). Solid → AStar только после отдельного согласования.

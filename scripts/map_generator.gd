@@ -48,6 +48,10 @@ var weight_debug: bool = false  # включить отладочный слой
 var biome_weights_enabled: bool = true
 const REGION_ANCHOR_BONUS := 0.22
 var weight_debug_cost: bool = false  # вместо весов рисовать стоимость дорожного A*
+# Этап4б (схема C): декор-хуторы — 16–24 малых поселения как якоря дорог (визуальный слой).
+var decoration_hutors: Array = []  # [{cell: Vector2i, kind: int}]
+var _hutor_images: Array = []
+const HUTOR_PATHS := ["res://assets/textures/villages/hutor_a.png", "res://assets/textures/villages/hutor_b.png", "res://assets/textures/villages/hutor_c.png"]
 var _ridge_anchors: Array[Vector2i] = []
 # --- Этап B: биомные регионы (Вороной), граф дорог ---
 var region_grid: Array = [] # 2D int: индекс региона
@@ -1459,6 +1463,49 @@ func _reserve_initial_sites() -> void:
 ## Вызывается после генерации рельефа/биомов и повторно из world_generator.generate()
 ## после резерваций деревень/логов/боссов, чтобы объекты не попадали на площадки POI.
 ## Сетка не меняет grid/AStar/маршрут — это визуальный слой этапа 1.
+## Этап4б (схема C): размещение 16–24 декор-хуторов (meadow/dark_forest, вне резервов/тракта/дорог,
+## не ближе 10 клеток к деревням и 9 друг к другу). Резервируют площадку radius 2.
+func place_decoration_hutors(count_min: int = 16, count_max: int = 24, avoid_cells: Array = []) -> int:
+	decoration_hutors = []
+	generation_report["hutors"] = 0
+	if map_width * map_height <= 160 * 120 or weight_grid.size() != 4:
+		return 0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (int(map_seed) * 2654435761 + 9911) & 0x7FFFFFFF
+	var want: int = rng.randi_range(count_min, count_max)
+	var placed: Array = []
+	var pad: int = border_thickness + 8
+	for _attempt in range(want * 60):
+		if placed.size() >= want:
+			break
+		var c := Vector2i(rng.randi_range(pad, map_width - pad - 1), rng.randi_range(pad, map_height - pad - 1))
+		if not is_walkable(c) or is_site_reserved(c, 2):
+			continue
+		var b: String = str(biome_grid[c.y][c.x])
+		if b != "meadow" and b != "dark_forest":
+			continue
+		if route_dist.size() > c.y and route_dist[c.y].size() > c.x and int(route_dist[c.y][c.x]) <= 2:
+			continue
+		if road_dist.size() > c.y and road_dist[c.y].size() > c.x and int(road_dist[c.y][c.x]) <= 2:
+			continue
+		var too_close: bool = false
+		for a: Variant in avoid_cells:
+			if c.distance_to(a) < 10:
+				too_close = true
+				break
+		if not too_close:
+			for p: Variant in placed:
+				if c.distance_to(p) < 9:
+					too_close = true
+					break
+		if too_close:
+			continue
+		placed.append(c)
+		reserve_site("hutor", c, 2)
+		decoration_hutors.append({"cell": c, "kind": placed.size() % 3})
+	generation_report["hutors"] = decoration_hutors.size()
+	return decoration_hutors.size()
+
 func place_biome_objects() -> void:
 	var total_cells: int = maxi(0, map_width) * maxi(0, map_height)
 	if object_grid.size() != total_cells:
@@ -1696,7 +1743,7 @@ func weight_debug_cost_color(cell: Vector2i) -> Color:
 ## Якоря (клетки деревень) соединяются MST по A*-стоимости (`road_cell_cost`), плюс 1–2
 ## выхода к краям карты. Пути сглаживаются (2 итерации усреднения) и расширяются до полосы
 ## 3 клетки (ось ±1) с покраской в old_road. Малые карты/без весов — no-op.
-func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1) -> Dictionary:
+func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, hutors: Array = []) -> Dictionary:
 	var out: Dictionary = {"ok": false, "paths": 0, "cells": 0, "exits": 0, "anchors": 0}
 	if map_width * map_height <= 160 * 120 or weight_grid.size() != 4 or grid.is_empty():
 		return out
@@ -1794,6 +1841,32 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1) 
 		if not e.is_empty():
 			selected.append(e)
 			out["exits"] = int(out["exits"]) + 1
+	# 4б: ответвления к декор-хуторам — A* к ближайшей клетке основной сети (тропа radius 0).
+	var branch_paths: Array = []
+	if not hutors.is_empty():
+		var net_cells: Array = []
+		for pth_n: Variant in selected:
+			for cn: Vector2i in pth_n:
+				net_cells.append(cn)
+		for hc_v: Variant in hutors:
+			if not (hc_v is Vector2i):
+				continue
+			var hc: Vector2i = hc_v
+			if not is_walkable(hc):
+				continue
+			var near_c := Vector2i(-1, -1)
+			var best_d2: int = 1 << 30
+			for cn2: Vector2i in net_cells:
+				var dd: int = (cn2.x - hc.x) * (cn2.x - hc.x) + (cn2.y - hc.y) * (cn2.y - hc.y)
+				if dd < best_d2:
+					best_d2 = dd
+					near_c = cn2
+			if near_c.x < 0:
+				continue
+			var bp: Array = ra.get_id_path(hc, near_c)
+			if bp.size() >= 2:
+				branch_paths.append(bp)
+				out["hutors"] = int(out.get("hutors", 0)) + 1
 	# Сглаживание (2 итерации усреднения) + расширение полосой и покраска в old_road.
 	var painted: Dictionary = {}
 	var road_added: Array = []
@@ -1829,6 +1902,31 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1) 
 					if str(biome_grid[q.y][q.x]) != "old_road":
 						biome_grid[q.y][q.x] = "old_road"
 					road_added.append(q)
+	# Ответвления к хуторам: узкая тропа (radius 0), 1 итерация сглаживания.
+	for bp_v: Variant in branch_paths:
+		var bpath: Array = bp_v
+		var smb: Array = bpath.duplicate()
+		for _itb in range(1):
+			var nxt: Array = [smb[0]]
+			for kb in range(1, smb.size() - 1):
+				var a2: Vector2i = smb[kb - 1]
+				var b2: Vector2i = smb[kb]
+				var c2: Vector2i = smb[kb + 1]
+				nxt.append(Vector2i(roundi((a2.x + b2.x + c2.x) / 3.0), roundi((a2.y + b2.y + c2.y) / 3.0)))
+			nxt.append(smb[smb.size() - 1])
+			smb = nxt
+		for cellb: Vector2i in smb:
+			if cellb.x < 0 or cellb.y < 0 or cellb.x >= map_width or cellb.y >= map_height:
+				continue
+			if grid[cellb.y][cellb.x] == 1:
+				continue
+			var keyb: int = cellb.y * map_width + cellb.x
+			if painted.has(keyb):
+				continue
+			painted[keyb] = true
+			if str(biome_grid[cellb.y][cellb.x]) != "old_road":
+				biome_grid[cellb.y][cellb.x] = "old_road"
+			road_added.append(cellb)
 	out["cells"] = painted.size()
 	out["anchors"] = n
 	out["ok"] = int(out["paths"]) > 0
@@ -2442,7 +2540,43 @@ func _build_chunk_texture(cc: Vector2i) -> ImageTexture:
 	# 3) Биомные объекты: запекаем спрайты 64×64 (якорь bottom-center клетки),
 	# включая объекты соседних клеток, чьи спрайты заходят на границу чанка.
 	_overlay_biome_objects(img, x0, y0, x1, y1, ts)
+	_overlay_hutors(img, x0, y0, x1, y1, ts)
 	return ImageTexture.create_from_image(img)
+
+func _overlay_hutors(img: Image, x0: int, y0: int, x1: int, y1: int, ts: int) -> void:
+	if decoration_hutors.is_empty():
+		return
+	if _hutor_images.is_empty():
+		for p: String in HUTOR_PATHS:
+			if ResourceLoader.exists(p):
+				var tex: Resource = load(p)
+				_hutor_images.append((tex as Texture2D).get_image() if tex is Texture2D else null)
+			else:
+				_hutor_images.append(null)
+	var cw: int = img.get_width()
+	var ch: int = img.get_height()
+	if cw <= 0 or ch <= 0:
+		return
+	var size_px: int = ts * 2
+	for h: Variant in decoration_hutors:
+		var hd: Dictionary = h
+		var c: Vector2i = hd.get("cell", Vector2i(-1, -1))
+		if c.x < x0 - 2 or c.y < y0 - 2 or c.x >= x1 + 2 or c.y >= y1 + 2:
+			continue
+		var src: Image = _hutor_images[int(hd.get("kind", 0)) % 3] as Image
+		if src == null:
+			continue
+		var scaled: Image = src.duplicate()
+		scaled.resize(size_px, size_px, Image.INTERPOLATE_BILINEAR)
+		var dst_x: int = (c.x - x0) * ts + ts / 2 - size_px / 2
+		var dst_y: int = (c.y - y0) * ts + ts - size_px
+		var sx0: int = maxi(0, -dst_x)
+		var sy0: int = maxi(0, -dst_y)
+		var sx1: int = mini(size_px, cw - dst_x)
+		var sy1: int = mini(size_px, ch - dst_y)
+		if sx1 <= sx0 or sy1 <= sy0:
+			continue
+		img.blend_rect(scaled, Rect2i(sx0, sy0, sx1 - sx0, sy1 - sy0), Vector2i(dst_x + sx0, dst_y + sy0))
 
 func _overlay_biome_objects(img: Image, x0: int, y0: int, x1: int, y1: int, ts: int) -> void:
 	if object_grid.size() != map_width * map_height or _object_defs.is_empty():

@@ -1207,6 +1207,41 @@ func _test_mapgen_weights() -> void:
 	smr.generate()
 	_assert(smr.build_weighted_roads([Vector2i(10, 10), Vector2i(90, 70)], 2).get("ok", true) == false, "mapgen roads: small map no-op")
 	smr.free()
+	# Этап4б: декор-хуторы (16–24 на большой карте) + ответвления к ним.
+	var rm2 = M.new()
+	rm2.map_width = 240
+	rm2.map_height = 180
+	rm2.map_seed = 101
+	rm2.generate()
+	var h_anchors: Array = []
+	for k_h in range(6):
+		var hc_try := Vector2i(30 + k_h * 30, 40 + (k_h % 3) * 45)
+		if rm2.is_walkable(hc_try):
+			h_anchors.append(hc_try)
+	var h_n: int = rm2.place_decoration_hutors(16, 24, h_anchors)
+	_assert(h_n >= 8 and h_n <= 24 and int(rm2.get_generation_report().get("hutors", 0)) == h_n,
+		"mapgen hutors: decoration hutors placed in 16..24 range (%d)" % h_n)
+	var h_bad: int = 0
+	for hh2: Variant in rm2.decoration_hutors:
+		var hd2: Dictionary = hh2
+		var hc2: Vector2i = hd2.get("cell", Vector2i(-1, -1))
+		if not rm2.is_walkable(hc2) or not rm2.is_site_reserved(hc2, 2):
+			h_bad += 1
+			print("[DBG hutor] cell=", hc2, " walk=", rm2.is_walkable(hc2), " res=", rm2.is_site_reserved(hc2, 2))
+	_assert(h_bad == 0, "mapgen hutors: all hutors walkable and reserved (bad=%d)" % h_bad)
+	var h_cells: Array = []
+	for hh3: Variant in rm2.decoration_hutors:
+		h_cells.append((hh3 as Dictionary).get("cell", Vector2i.ZERO))
+	var rw2: Dictionary = rm2.build_weighted_roads(h_anchors, 2, 1, h_cells)
+	_assert(int(rw2.get("hutors", 0)) > 0, "mapgen hutors: road branches connected to hutors")
+	rm2.free()
+	var smh = M.new()
+	smh.map_width = 112
+	smh.map_height = 84
+	smh.map_seed = 101
+	smh.generate()
+	_assert(smh.place_decoration_hutors(16, 24, []) == 0, "mapgen hutors: small map gets no hutors")
+	smh.free()
 	print("[TEST] mapgen_weights done")
 
 func _test_map_and_blind_tools() -> void:

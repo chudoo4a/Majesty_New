@@ -84,7 +84,14 @@ func generate(place_objects: bool = true) -> void:
 		for vv_r: Variant in villages:
 			var vr: Dictionary = vv_r
 			road_anchors.append(map.world_to_grid(vr.get("pos", Vector2.ZERO)))
-		map.build_weighted_roads(road_anchors, 2)
+		# 4б: 16–24 декор-хутора (якоря-ответвления) — после деревень, до сети дорог.
+		var hutor_cells: Array = []
+		if map.has_method("place_decoration_hutors"):
+			map.place_decoration_hutors(16, 24, road_anchors)
+			for hh: Variant in map.decoration_hutors:
+				var hd: Dictionary = hh
+				hutor_cells.append(hd.get("cell", Vector2i.ZERO))
+		map.build_weighted_roads(road_anchors, 2, 1, hutor_cells)
 	var count: int = mini(11, 5 + int(round((_world_scale() - 1.0) * 5.0)))
 	# Этап 8 (320×240, sc≥4): инвариант 16–18 логов (кап 11 старой формулы на
 	# малых картах не достигается — поведение ≤160×120 не меняется).
