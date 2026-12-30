@@ -432,3 +432,10 @@ S/1000 meadow 169 / bog 162 / rocky 157 / forest 73, D/1000 0/19/17/18 (у meado
 Дальше (данные каталога): meadow + decal, forest + nonshade small, bog + small (против монополии
 `bog_wet_pebbles`), old_road плиты → mid/decal; затем серия/скриншоты.
 
+**Каталог (сделано, 30.12.2026):** meadow `meadow_clover_grass` → decal (2/4/3/1);
+dark_forest `forest_ferns` → small nonshade (36×40; 3/5/3/1); bog `bog_tussock` → small (36×36;
+2/6/2/2 против монополии `bog_wet_pebbles`); old_road плиты `road_stone_slab/slabs/cracked_slab`
+→ decal, `road_stone_beam` → mid (solid=false; 0/5/4/7). Регрессия р3 (389c3f0..4aa1630):
+**PASS** (11W/1L; mismatches 2/12 — 104 lost→won, 110 won→lost; deaths 6.58; seconds 327.72;
+progress 95.5; baseline 87920b1: 6.67 / 315.8 / 96.5). `run_tests` 2404/0, `campaign_maps` failures=0.
+

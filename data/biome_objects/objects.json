@@ -201,15 +201,15 @@
         80,
         64
       ],
-      "solid": true,
+      "solid": false,
       "cover": true,
       "detect_mult": 1.0,
       "move_mult": 1.0,
       "sound_mult": 1.0,
       "vision_mult": 0.85,
       "ranged_damage_taken_mult": 0.8,
-      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг.",
-      "size_class": "large"
+      "effect_ru": "Декаль: мощёная плита на старой дороге (плоская, без проходимости-блокировки).",
+      "size_class": "decal"
     },
     {
       "id": "road_stone_slabs",
@@ -220,15 +220,15 @@
         80,
         64
       ],
-      "solid": true,
+      "solid": false,
       "cover": true,
       "detect_mult": 1.0,
       "move_mult": 1.0,
       "sound_mult": 1.0,
       "vision_mult": 0.85,
       "ranged_damage_taken_mult": 0.8,
-      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг.",
-      "size_class": "large"
+      "effect_ru": "Декаль: мощёная плита на старой дороге (плоская, без проходимости-блокировки).",
+      "size_class": "decal"
     },
     {
       "id": "road_stone_beam",
@@ -239,15 +239,15 @@
         80,
         64
       ],
-      "solid": true,
-      "cover": true,
+      "solid": false,
+      "cover": false,
       "detect_mult": 1.0,
       "move_mult": 1.0,
       "sound_mult": 1.0,
       "vision_mult": 0.85,
       "ranged_damage_taken_mult": 0.8,
       "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг.",
-      "size_class": "large"
+      "size_class": "mid"
     },
     {
       "id": "road_cracked_slab",
@@ -258,15 +258,15 @@
         80,
         64
       ],
-      "solid": true,
+      "solid": false,
       "cover": true,
       "detect_mult": 1.0,
       "move_mult": 1.0,
       "sound_mult": 1.0,
       "vision_mult": 0.85,
       "ranged_damage_taken_mult": 0.8,
-      "effect_ru": "Непроходимый камень: обзор 85%, входящий дальний урон 80%; проход только вокруг.",
-      "size_class": "large"
+      "effect_ru": "Декаль: мощёная плита на старой дороге (плоская, без проходимости-блокировки).",
+      "size_class": "decal"
     },
     {
       "id": "road_signpost",
@@ -958,8 +958,8 @@
       "name_ru": "Осока (куртина)",
       "asset": "res://assets/sprites/biome_objects/bog_tussock.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -969,7 +969,7 @@
       "vision_mult": 0.9,
       "ranged_damage_taken_mult": 1.0,
       "effect_ru": "Болотная заросль-укрытие: обнаружение 75%, скорость 85%, шум 60%, обзор 90%.",
-      "size_class": "mid"
+      "size_class": "small"
     },
     {
       "id": "bog_water_reeds",
@@ -1167,8 +1167,8 @@
       "name_ru": "Папоротники",
       "asset": "res://assets/sprites/biome_objects/forest_ferns.png",
       "size_px": [
-        64,
-        72
+        36,
+        40
       ],
       "solid": false,
       "cover": true,
@@ -1177,8 +1177,8 @@
       "sound_mult": 0.5,
       "vision_mult": 0.85,
       "ranged_damage_taken_mult": 1.0,
-      "effect_ru": "Плотная заросль-укрытие: обнаружение 70%, скорость 80%, шаги тише (50% шума), обзор 85%.",
-      "size_class": "mid"
+      "effect_ru": "Мелкий подлесок: папоротник в тени леса (укрытие).",
+      "size_class": "small"
     },
     {
       "id": "forest_stump_fungi",
@@ -1426,8 +1426,8 @@
       "sound_mult": 0.7,
       "vision_mult": 0.95,
       "ranged_damage_taken_mult": 1.0,
-      "effect_ru": "Лёгкое укрытие: обнаружение 85%, шум 70%, скорость 95%, обзор 95%.",
-      "size_class": "small"
+      "effect_ru": "Декаль: пятно клевера на лугу (плоское, без эффектов).",
+      "size_class": "decal"
     },
     {
       "id": "meadow_stump",
