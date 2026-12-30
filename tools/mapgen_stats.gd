@@ -1,8 +1,9 @@
 extends SceneTree
-## Статистика долей биомов после этапа 2 MapgenSpecReview (веса F1/F2/F3 -> биомы, микрослой).
-## Запуск: godot --headless --path <proj> -s res://tools/mapgen_stats.gd -- --seeds=101-112 [--w=320 --h=240]
-## Печатает biome_coverage и weight_shares по каждому сиду + mean/min/max.
-## Правило автора спецификации: биом <10% или >60% — сигнал править стартовые пороги.
+## Быстрый чекер генерации карты (без ботов/регрессии): N сидов → доли биомов,
+## распределение биом-объектов по классам/биомам, дорожные метрики, сводка mean/min/max.
+## Запуск: godot --headless --path <proj> -s res://tools/mapgen_stats.gd -- --seeds=101-112 [--world=1] [--w=320 --h=240]
+## Без --world (по умолчанию 0) — только map.generate(); с --world=1 — плюс world_generator
+## (деревни/хуторы/дороги сети/POI) и place_biome_objects.
 
 func _arg(name: String, def_val: String) -> String:
 	for a: String in OS.get_cmdline_user_args():
@@ -22,17 +23,18 @@ func _parse_seeds(spec: String) -> Array:
 	return out
 
 func _init() -> void:
-	var seeds_spec: String = _arg("seeds", "101-112")
+	var seeds: Array = _parse_seeds(_arg("seeds", "101-112"))
 	var w: int = int(_arg("w", "320"))
 	var h: int = int(_arg("h", "240"))
-	var seeds: Array = _parse_seeds(seeds_spec)
+	var with_world: bool = _arg("world", "0") in ["1", "true", "yes"]
 	var M = load("res://scripts/map_generator.gd")
+	var G = load("res://scripts/world/world_generator.gd")
 	var biomes: Array = ["meadow", "dark_forest", "bog", "rocky_ridge", "old_road"]
-	var acc: Dictionary = {}
-	var mn: Dictionary = {}
-	var mx: Dictionary = {}
+	var acc_cov: Dictionary = {}
+	var mn_cov: Dictionary = {}
+	var mx_cov: Dictionary = {}
 	for b: String in biomes:
-		acc[b] = 0.0; mn[b] = 9.0; mx[b] = 0.0
+		acc_cov[b] = 0.0; mn_cov[b] = 9.0; mx_cov[b] = 0.0
 	var n: int = 0
 	for sd: Variant in seeds:
 		var m = M.new()
@@ -40,29 +42,29 @@ func _init() -> void:
 		m.map_height = h
 		m.map_seed = int(sd)
 		m.generate()
+		if with_world:
+			var gen = G.new(m, "")
+			gen.generate()
+		else:
+			m.place_biome_objects()
 		var rep: Dictionary = m.get_generation_report()
 		var cov: Dictionary = rep.get("biome_coverage", {})
-		var ws: Dictionary = rep.get("weight_shares", {})
-		var line: String = "seed %s mode=%s biome_mode=%s" % [str(sd), str(rep.get("mode", "")), str(rep.get("biome_mode", ""))]
 		for b2: String in biomes:
-			if b2 == "old_road":
-				line += " | old_road %.3f" % float(cov.get(b2, 0.0))
-				continue
 			var v: float = float(cov.get(b2, 0.0))
-			acc[b2] += v
-			mn[b2] = minf(float(mn[b2]), v)
-			mx[b2] = maxf(float(mx[b2]), v)
-			line += " | %s %.3f(w %.3f)" % [b2, v, float(ws.get(b2, 0.0))]
-		print(line)
+			acc_cov[b2] += v
+			mn_cov[b2] = minf(float(mn_cov[b2]), v)
+			mx_cov[b2] = maxf(float(mx_cov[b2]), v)
+		var line: String = "seed %s mode=%s gen=%sms" % [str(sd), str(rep.get("biome_mode", "")), str(rep.get("gen_ms", "?"))]
+		for b3: String in biomes:
+			line += " | %s %.3f" % [b3, float(cov.get(b3, 0.0))]
+		print(line, " | L+M=%s small=%s decals=%s center=%s mismatch=%s phantom=%s unpainted=%s" % [
+			str(rep.get("biome_object_count", "?")), str(rep.get("biome_object_small", "?")),
+			str(rep.get("biome_object_decals", "?")), str(rep.get("object_center_ratio", "?")),
+			str(rep.get("biome_object_mismatch", "?")), str(rep.get("road_phantom_cells", "?")),
+			str(rep.get("thread_unpainted_cells", "?"))])
 		n += 1
-		# сводка инвариантов
-		if not bool(rep.get("profile_valid", true)):
-			print("  WARN: profile_valid=false seed=%s" % str(sd))
 		m.free()
-	print("MEAN over %d seeds (%dx%d):" % [n, w, h])
-	for b3: String in biomes:
-		if b3 == "old_road":
-			print("  old_road mean=%.3f min=%.3f max=%.3f" % [float(acc[b3]) / float(maxi(1, n)), float(mn[b3]), float(mx[b3])])
-			continue
-		print("  %s mean=%.3f min=%.3f max=%.3f" % [b3, float(acc[b3]) / float(maxi(1, n)), float(mn[b3]), float(mx[b3])])
+	print("MEAN over %d seeds (%dx%d, world=%s):" % [n, w, h, str(with_world)])
+	for b4: String in biomes:
+		print("  %s mean=%.3f min=%.3f max=%.3f" % [b4, float(acc_cov[b4]) / float(maxi(1, n)), float(mn_cov[b4]), float(mx_cov[b4])])
 	quit(0)
