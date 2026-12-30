@@ -116,6 +116,14 @@ const BASE_GLOBAL_AUTO_ENEMY_CAP: int = 48
 const ENEMY_THINK_BUDGET_PER_FRAME: int = 8
 # P1: резерв глобального капа под волны давления (не-pressure спавны его не занимают).
 const PRESSURE_RESERVE_SLOTS: int = 28
+# Дистанция спавна волн давления от короля (увеличена: прежние 240–420 давали королю 0.5–2.5с
+# до burst-смерти; 300–520 — умеренный шаг +25%, проверен регрессией 12×1200; 480–720 на seed102
+# приводит к сходу трёх ранних волн в одну точку и вайпу, поэтому пока выбран этот диапазон).
+const PRESSURE_SPAWN_DIST_MIN: float = 300.0
+const PRESSURE_SPAWN_DIST_MAX: float = 520.0
+const PRESSURE_SPAWN_DIST_FALLBACK: float = 400.0
+const PRESSURE_SPAWN_MIN_KING_DIST: float = 280.0
+const PRESSURE_SPAWN_NOTIFY_RADIUS: float = 800.0
 # P0: флаг разведки — минимальная дистанция от короля и срок жизни.
 const EXPLORE_MIN_KING_DIST: float = 240.0
 const EXPLORE_FLAG_LIFETIME: float = 45.0
@@ -194,6 +202,9 @@ var world_pressure_level: int = 0
 var _pressure_timer: float = 0.0
 var _pressure_interval: float = 20.0
 var _raider_far_time: Dictionary = {}
+var _raider_cleanup_accum: float = 0.0
+var _recent_goblin_falls: Array = []
+var _goblin_fall_cluster_cd: float = 0.0
 var _distance_progress: float = 0.0
 var _last_king_pos: Vector2 = Vector2.ZERO
 var _ui_refresh_timer: float = 0.0
@@ -308,6 +319,7 @@ var sim_stats := {
 	"stone_picked": 0,
 	"stone_thrown": 0,
 	"carry_attached": 0,
+	"carry_relay": 0,
 	"carry_detached": 0,
 	"reward_claimed": 0,
 	"gold_picked": 0,
@@ -556,7 +568,7 @@ func get_ai_config() -> Dictionary:
 		},
 		"economy": {"start_gold": START_GOLD, "start_explore_reward_gold": 7, "start_explore_reward_exp": 14,
 			"explore_min_king_dist": EXPLORE_MIN_KING_DIST, "explore_flag_lifetime": EXPLORE_FLAG_LIFETIME},
-		"pressure": {"interval": _pressure_interval, "wave_min": 5, "wave_max": 15, "spawn_dist_min": 240.0, "spawn_dist_max": 420.0, "reserve_slots": PRESSURE_RESERVE_SLOTS, "hunter_fraction": 1.0, "hunter_max": 14, "ranged_max": 3, "brute_min_level": 2, "brute_chance": 0.30},
+		"pressure": {"interval": _pressure_interval, "wave_min": 5, "wave_max": 15, "spawn_dist_min": PRESSURE_SPAWN_DIST_MIN, "spawn_dist_max": PRESSURE_SPAWN_DIST_MAX, "spawn_dist_fallback": PRESSURE_SPAWN_DIST_FALLBACK, "spawn_min_king_dist": PRESSURE_SPAWN_MIN_KING_DIST, "notify_radius": PRESSURE_SPAWN_NOTIFY_RADIUS, "reserve_slots": PRESSURE_RESERVE_SLOTS, "hunter_fraction": 1.0, "hunter_max": 14, "ranged_max": 3, "brute_min_level": 2, "brute_chance": 0.30},
 		"lairs": Lair.get_config_all(),
 		"camp": Camp.get_config_all(),
 		"global_auto_enemy_cap": global_auto_enemy_cap(),
@@ -1886,6 +1898,9 @@ func _regenerate() -> void:
 	_distance_progress = 0.0
 	_last_king_pos = Vector2.ZERO
 	_world_time = 0.0
+	_raider_cleanup_accum = 0.0
+	_recent_goblin_falls.clear()
+	_goblin_fall_cluster_cd = 0.0
 	_noises.clear()
 	_recent_enemy_deaths.clear()
 	_pack_raid_timer = 0.0
@@ -2005,7 +2020,11 @@ func _update_king_carriers_needed() -> void:
 
 func _update_world_pressure(delta: float) -> void:
 	if king == null or not is_instance_valid(king): return
-	_cleanup_pressure_raiders(delta)
+	# Полный скан врагов раз в 0.5 с, а не каждый кадр (до 200 врагов).
+	_raider_cleanup_accum += delta
+	if _raider_cleanup_accum >= 0.5:
+		_cleanup_pressure_raiders(_raider_cleanup_accum)
+		_raider_cleanup_accum = 0.0
 	# track progress distance (rewards movement slightly, but pressure still grows over time)
 	var moved := king.global_position.distance_to(_last_king_pos)
 	if _last_king_pos != Vector2.ZERO:
@@ -2629,6 +2648,7 @@ func _spawn_pressure_wave() -> void:
 	if anchor == Vector2.ZERO:
 		record_world_event("pressure_wave_spawned", {"level": world_pressure_level, "count": 0, "reason": "no_spawn_pos"})
 		return
+	var spawn_dist: float = anchor.distance_to(king.global_position) if king != null and is_instance_valid(king) else 0.0
 	var biome: String = map.get_biome_at_world(anchor) if map != null and map.has_method("get_biome_at_world") else "meadow"
 	# B2: tier-gated пулы из data/bestiary/pools.json (валидация + fallback).
 	if not _wave_pools_checked:
@@ -2731,9 +2751,9 @@ func _spawn_pressure_wave() -> void:
 		inc_stat("pressure_wave_enemies")
 		biome_counts[biome] = int(biome_counts.get(biome, 0)) + 1
 		spawned_meta.append({"type": str(Enemy.EnemyType.keys()[int(t)]), "biome": biome, "x": p.x, "y": p.y, "level": start_lv, "actual_level": int(e.level), "hunter": is_hunter})
-	record_world_event("pressure_wave_spawned", {"level": world_pressure_level, "count": spawned_meta.size(), "biomes": biome_counts, "spawned": spawned_meta, "anchor_x": anchor.x, "anchor_y": anchor.y, "hunters": hunters_assigned, "ranged": int(pool_slots.get("ranged", 0)), "level_cap": int(EnemySpawner.wave_level_cap(int(world_pressure_level))), "wave_size_requested": n})
+	record_world_event("pressure_wave_spawned", {"level": world_pressure_level, "count": spawned_meta.size(), "biomes": biome_counts, "spawned": spawned_meta, "anchor_x": anchor.x, "anchor_y": anchor.y, "hunters": hunters_assigned, "ranged": int(pool_slots.get("ranged", 0)), "level_cap": int(EnemySpawner.wave_level_cap(int(world_pressure_level))), "wave_size_requested": n, "spawn_dist": snappedf(spawn_dist, 1.0), "fallback": spawn_dist < PRESSURE_SPAWN_MIN_KING_DIST})
 	if not spawned_meta.is_empty():
-		notify_threat_near(anchor, 520.0, null, 0.3)
+		notify_threat_near(anchor, PRESSURE_SPAWN_NOTIFY_RADIUS, null, 0.3)
 
 func _find_pressure_spawn_pos() -> Vector2:
 	if king == null or not is_instance_valid(king) or map == null:
@@ -2755,7 +2775,7 @@ func _find_pressure_spawn_pos() -> Vector2:
 		var ang: float = randf() * TAU
 		if fwd != Vector2.ZERO and randf() < 0.85:
 			ang = fwd.angle() + randf_range(-0.9, 0.9)
-		var dist: float = randf_range(240.0, 420.0)
+		var dist: float = randf_range(PRESSURE_SPAWN_DIST_MIN, PRESSURE_SPAWN_DIST_MAX)
 		var p: Vector2 = king_pos + Vector2(cos(ang), sin(ang)) * dist
 		var cell: Vector2i = map.world_to_grid(p)
 		cell = map.find_nearest_walkable(cell)
@@ -2763,14 +2783,14 @@ func _find_pressure_spawn_pos() -> Vector2:
 			continue
 		var wp: Vector2 = map.grid_to_world(cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
 		var d_king: float = wp.distance_to(king_pos)
-		if d_king < 220.0:
-			continue
 		# Запасная точка: проходимая клетка рядом с желаемой дистанцией, даже если
-		# проверка пути не прошла (используется, только если ни одна точка не подошла).
-		var fb_score: float = absf(d_king - 320.0)
+		# проверка пути/минимальной дистанции не прошла (нужна и на малых фикстурах).
+		var fb_score: float = absf(d_king - PRESSURE_SPAWN_DIST_FALLBACK)
 		if fb_score < best_fallback_score:
 			best_fallback_score = fb_score
 			best_fallback = wp
+		if d_king < PRESSURE_SPAWN_MIN_KING_DIST:
+			continue
 		var path: PackedVector2Array = map.get_path_world(wp, king_pos)
 		if path.is_empty():
 			continue
@@ -3128,6 +3148,19 @@ func on_goblin_died(g: Node, attacker: Node = null) -> void:
 		fallen_goblins.append(snap)
 		record_world_event("goblin_fallen", {"name": str(snap.get("name", "")), "type": int(snap.get("type", 0)), "level": int(snap.get("level", 1)), "talents": (snap.get("talents", []) as Array).size(), "personal_gold": int(snap.get("personal_gold", 0)), "is_leader": bool(snap.get("is_leader", false)), "revive_cost": revive_cost_for(snap)})
 		_refresh_revive_ui()
+		# Групповой откат: 2+ смерти за 6 с — будим/подбадриваем окружение короля
+		# (fear/rethink через notify_threat_near + loyalty-буст), баланс врагов не меняется.
+		_recent_goblin_falls.append(_world_time)
+		while not _recent_goblin_falls.is_empty() and float(_recent_goblin_falls[0]) < _world_time - 6.0:
+			_recent_goblin_falls.pop_front()
+		if _recent_goblin_falls.size() >= 2 and _world_time >= _goblin_fall_cluster_cd:
+			_goblin_fall_cluster_cd = _world_time + 6.0
+			record_world_event("goblin_fallen_cluster", {"count": _recent_goblin_falls.size(), "window": 6.0, "king_x": king.global_position.x if king != null and is_instance_valid(king) else 0.0, "king_y": king.global_position.y if king != null and is_instance_valid(king) else 0.0})
+			if king != null and is_instance_valid(king):
+				notify_threat_near(king.global_position, 560.0, attacker, 0.35)
+				for g2: Variant in get_goblins():
+					if is_instance_valid(g2) and ("king_loyalty_boost_timer" in g2) and g2.global_position.distance_to(king.global_position) <= 200.0:
+						g2.king_loyalty_boost_timer = maxf(float(g2.king_loyalty_boost_timer), 3.0)
 	if selected_goblin == g:
 		selected_goblin = null
 		if skill_tree_open and hud != null:

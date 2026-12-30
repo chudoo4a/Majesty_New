@@ -49,12 +49,40 @@ static func sample_live_state(host) -> void:
 		var ek: String = str(e.state) if "state" in e else "?"
 		e_states[ek] = int(e_states.get(ek, 0)) + 1
 		host._live_state_counts["enemy"][ek] = int(host._live_state_counts["enemy"].get(ek, 0)) + 1
+	var king_ok: bool = host.king != null and is_instance_valid(host.king)
+	var khp: int = 0
+	var kx: float = 0.0
+	var ky: float = 0.0
+	var kt: bool = false
+	var ca: int = 0
+	var cn: int = 0
+	var tx: float = 0.0
+	var ty: float = 0.0
+	if king_ok:
+		khp = int(host.king.hp) if "hp" in host.king else 0
+		kx = snappedf(host.king.global_position.x, 0.1)
+		ky = snappedf(host.king.global_position.y, 0.1)
+		kt = bool(host.king.has_target) if "has_target" in host.king else false
+		ca = int(host.king.attached_carriers) if "attached_carriers" in host.king else 0
+		cn = int(host.king.carriers_needed) if "carriers_needed" in host.king else 0
+		if kt and "target_position" in host.king:
+			tx = snappedf(host.king.target_position.x, 0.1)
+			ty = snappedf(host.king.target_position.y, 0.1)
+	var keys_now: int = 0
+	if "expedition" in host and host.expedition != null and is_instance_valid(host.expedition) and "keys_collected" in host.expedition:
+		keys_now = int(host.expedition.keys_collected)
+	elif "sim_stats" in host:
+		keys_now = int(host.sim_stats.get("key_fragments_collected", 0))
 	host._live_timeline.append({
 		"t": snappedf(host._live_elapsed, 0.1),
 		"g": g_states,
 		"e": e_states,
 		"g_alive": gs.size(),
 		"e_alive": es.size(),
+		"khp": khp,
+		"p": int(host.world_pressure_level) if "world_pressure_level" in host else 0,
+		"kx": kx, "ky": ky, "kt": kt, "tx": tx, "ty": ty,
+		"ca": ca, "cn": cn, "keys": keys_now,
 	})
 	if host._live_timeline.size() > 7200:
 		host._live_timeline = host._live_timeline.slice(host._live_timeline.size() - 7200, host._live_timeline.size())
@@ -99,7 +127,9 @@ static func build_live_payload(host, is_final: bool, reason: String) -> Dictiona
 	if host._live_godot_version == "":
 		host._live_godot_version = RunMetrics.godot_version_string()
 	var telemetry_log = host.telemetry_log
-	var osc_metrics: Dictionary = RunMetrics.compute_osc_metrics(host.decision_log)
+	# Osc-метрики считаем по goblin-only кольцу: общий decision_log обрезан
+	# и на 97% состоит из enemy state_transition (live-аналитика была смещена).
+	var osc_metrics: Dictionary = RunMetrics.compute_osc_metrics(telemetry_log.goblin_decisions)
 	var config: Dictionary = {
 		"sim_seconds": snappedf(host._live_elapsed, 0.1),
 		"scenario": "live_play",
@@ -120,6 +150,9 @@ static func build_live_payload(host, is_final: bool, reason: String) -> Dictiona
 		"decisions_total": telemetry_log.decisions_total,
 		"decisions_exported": telemetry_log.decisions_exported(),
 		"decisions_truncated": telemetry_log.decisions_truncated(),
+		"goblin_decisions_total": telemetry_log.goblin_decisions_total,
+		"goblin_decisions_exported": telemetry_log.goblin_decisions_exported(),
+		"goblin_decisions_truncated": telemetry_log.goblin_decisions_truncated(),
 		"world_events_total": telemetry_log.events_total,
 		"world_events_exported": telemetry_log.world_events_exported(),
 		"world_events_truncated": telemetry_log.world_events_truncated(),
@@ -150,6 +183,7 @@ static func build_live_payload(host, is_final: bool, reason: String) -> Dictiona
 		},
 		"goblins": goblin_rows,
 		"decisions": host.decision_log.duplicate(true),
+		"goblin_decisions": telemetry_log.goblin_decisions.duplicate(true),
 		"osc_metrics": osc_metrics,
 		"timeline": host._live_timeline.duplicate(true),
 		"world_events": host.world_event_log.duplicate(true),

@@ -28,6 +28,7 @@ var caption: Label
 var marker := "Выход"
 var _panel_row: Control = null
 var _panel_world: Node = null
+var _panel_cd: float = 0.0
 
 func _init(run: Journey) -> void:
 	journey = run
@@ -139,7 +140,11 @@ func _update_panel() -> void:
 func tick(world, delta: float) -> bool:
 	if goal in [Goal.PORTAL, Goal.RITUAL]:
 		if expedition != null:
-			_update_panel()
+			# Панель обновляется 5 раз/с, а не каждый кадр (иначе layout каждый тик).
+			_panel_cd -= delta
+			if _panel_cd <= 0.0:
+				_panel_cd = 0.2
+				_update_panel()
 			return expedition.is_won()
 		return false
 	var pos: Vector2 = world.king.global_position

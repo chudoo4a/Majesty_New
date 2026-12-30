@@ -91,7 +91,7 @@ python3 tools/regression/run_regression.py --compare-only tools/regression/last_
 | Симптом | Где смотреть |
 |---|---|
 | Носилки стоят | HUD-причина блокировки, `world_events`: `set_target`, `carry_attach/detach`, `king_unreachable` |
-| Гоблины не атакуют | `decision_log`: `no_attack`, `reason=too_risky_ratio/no_target_ratio`, поля `ratio/required/allies` |
+| Гоблины не атакуют | `decision_log`: `no_attack`, `reason=no_candidates/too_risky_ratio/no_target_ratio`, поля `ratio/required/allies` |
 | Гоблины панически бегут | `danger`, `_burst_damage`, `_morale`, `reason=low_hp_or_burst_or_morale` |
 | Гоблины под атакой бросают штурм | `defend_self`, `reason=under_attack`, последний напавший враг |
 | Застревают на пути | `reason=stuck/path_fail`, отладочная отрисовка пути и биомные множители |

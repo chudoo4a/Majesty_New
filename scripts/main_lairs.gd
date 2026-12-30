@@ -93,8 +93,25 @@ static func free_sally_slots(host, lair: Node, mode: String = "promote") -> int:
 	return maxi(0, active_limit - active_sallies)
 
 
+const GLOBAL_SALLY_LIMIT: int = 12
+
+
+static func global_sally_count(host) -> int:
+	if host == null or not host.has_method("get_enemies"):
+		return 0
+	var n: int = 0
+	for e: Variant in host.get_enemies():
+		if is_instance_valid(e) and ("role" in e) and str(e.role) == "sally" and ("alive" in e) and bool(e.alive):
+			n += 1
+	return n
+
+
 static func promote_lair_sally(host, lair: Node, min_count: int = 0, mode: String = "promote") -> bool:
 	if lair == null or not is_instance_valid(lair) or not lair.alive:
+		return false
+	# Общий лимит одновременных вылазок на мир: логова не должны вытеснять
+	# волны/диких монстров у капа 200 (live-партии: 170–190 врагов у короля).
+	if global_sally_count(host) >= GLOBAL_SALLY_LIMIT:
 		return false
 	var leader: Node = lair.get_leader() if lair.has_method("get_leader") else null
 	var candidates: Array = []
@@ -123,6 +140,8 @@ static func promote_lair_sally(host, lair: Node, min_count: int = 0, mode: Strin
 			break
 		e.role = "sally"
 		e._roam_timer = float(lair.sally_duration)
+		if e.has_method("_begin_sally_metric"):
+			e._begin_sally_metric(mode)
 		# Этап 8: на 320×240 (sc≥4) фланг вылазок шире (1.6); на ≤160×120 — прежний пин 1.25.
 		e.roam_radius = float(lair.roam_radius) * minf(host._world_scale(), 1.6 if host._world_scale() >= 4.0 else 1.25)
 		e.retreat_hp_ratio = float(lair.retreat_hp_ratio)
@@ -217,6 +236,8 @@ static func on_lair_destroyed(host, lair: Node, attacker: Node) -> void:
 	# Оставшиеся монстры логова становятся бродячими, их можно добить обычной наградой
 	for e: Variant in host.get_enemies():
 		if "lair_id" in e and int(e.lair_id) == lid:
+			if e.has_method("_end_sally_metric"):
+				e._end_sally_metric("lair_destroyed")
 			e.lair = null
 			e.lair_id = -1
 			e.role = "stray"

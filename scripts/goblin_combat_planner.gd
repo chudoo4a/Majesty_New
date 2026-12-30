@@ -357,8 +357,8 @@ static func evaluate_attack_candidate(g: Variant, policy_pref: String, state: Di
 			var ne: Node2D = g._find_nearest_enemy()
 			if ne != null and g.global_position.distance_to(ne.global_position) < 260.0:
 				g._no_attack_log_cd = 3.0
-				# compute diagnostic reason
-				var reason := "plan_rejected"
+				# Диагностика: плана атаки нет вообще (ratio=0) — это не отказ по силам.
+				var reason := "no_candidates"
 				var ratio_v := 0.0
 				var req_v := 0.0
 				var allies_v := 0

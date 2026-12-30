@@ -116,6 +116,12 @@ const HEAL_EXIT_HP := 0.65
 const SAFE_EXTRA_MARGIN := 25.0
 const CHASE_SAFE_RADIUS := 160.0
 const CARRY_DRAIN_PER_SEC := 7.5
+# Эстафета носильщиков: низкая мотивация -> замена рядом, пока король ещё может ехать.
+const RELAY_LOW := 30.0
+const RELIEF_MIN := 70.0
+const RELIEF_RADIUS := 110.0
+const RELAY_LOCK := 1.5
+const RELAY_REST := 6.0
 const FLEE_SPEED_MULT := 1.50
 # P0 деревни: грабёж, крик жителей и ополчение.
 const LOOT_TIME := 3.0
@@ -156,6 +162,10 @@ var _king_defend_notice_cd: float = 0.0
 var _nearest_enemy_cached: Node2D = null
 var _nearest_enemy_cache_bucket: int = -1
 var _nearest_enemy_cache_valid: bool = false
+var _king_danger_cached: Node2D = null
+var _king_danger_cache_bucket: int = -1
+var _king_danger_cache_valid: bool = false
+var _king_danger_cache_any: bool = false
 # Архитектурный модуль выбора намерения; свойства ниже сохраняют прежние имена полей.
 var brain = GoblinBrainScript.new()
 var _needs_commit_action: String:
@@ -166,6 +176,8 @@ var _needs_commit_cd: float:
 	set(value): brain.needs_commit_cd = value
 var _escort_commit_cd: float = 0.0
 var _carry_commit_cd: float = 0.0
+var _relay_cd: float = 0.0
+var _idle_fallback_target: Vector2 = Vector2.ZERO
 var _carry_no_target_time: float = 0.0
 var _exp_goal_kind: String = ""
 var _exp_goal_pos: Vector2 = Vector2.ZERO
@@ -1734,6 +1746,7 @@ func _process(delta: float) -> void:
 	brain.tick(delta)
 	_escort_commit_cd = maxf(0.0, _escort_commit_cd - delta)
 	_carry_commit_cd = maxf(0.0, _carry_commit_cd - delta)
+	_relay_cd = maxf(0.0, _relay_cd - delta)
 	if state == State.CARRYING and king != null and is_instance_valid(king) and not ("has_target" in king and king.has_target):
 		_carry_no_target_time += delta
 	else:
@@ -2195,16 +2208,18 @@ func _decide_impl() -> void:
 		_needs_commit_cd = 0.0
 		_record_action_history("carry")
 		if not is_instance_valid(king):
-			_detach_from_king()
+			_detach_from_king(true, "king_invalid")
 			return
 		# If no destination designated, hold a short grace period (waypoint/pause tolerance) before detaching.
 		if not ("has_target" in king and king.has_target):
-			if _carry_no_target_time < 1.5:
+			# После прибытия короля даём отряду 4.5 с на стыковку/защиту у носилок,
+			# затем оставляем гоблина у короля (wander_away=false), а не уводим в сторону.
+			if _carry_no_target_time < 4.5:
 				return
 			if _logs_enabled():
 				_log("DETACH reason=no_target")
 			_record_decision("detach", "no_target", 0.0, king, {"motivation": carry_motivation, "state_before": "CARRYING", "chain": "carry_end"})
-			_detach_from_king()
+			_detach_from_king(false, "no_target")
 			return
 		# King under attack / in danger => drop stretcher and defend (group-aware).
 		# P1: пока король ещё может ехать (экипаж >= carriers_needed), носильщики не бросают носилки.
@@ -2216,7 +2231,7 @@ func _decide_impl() -> void:
 					if _logs_enabled():
 						_log("DETACH reason=defend_king")
 					_record_decision("detach", "defend_king", 0.0, king, {"motivation": carry_motivation, "state_before": "CARRYING", "chain": "carry_interrupt"})
-					_detach_from_king(false)
+					_detach_from_king(false, "defend_king")
 					_attack_target = plan_def["target"]
 					_attack_commit_cd = ATTACK_COMMIT_TIME
 					_current_choice = "attack"
@@ -2231,7 +2246,7 @@ func _decide_impl() -> void:
 					if _logs_enabled():
 						_log("DETACH reason=defend_king_guard")
 					_record_decision("detach", "defend_king_guard", 0.0, king, {"motivation": carry_motivation, "state_before": "CARRYING", "chain": "carry_interrupt"})
-					_detach_from_king(false)
+					_detach_from_king(false, "defend_king_guard")
 					state = State.MOVE_TO_TARGET
 					_current_choice = "defend_king"
 					_attack_target = def_target
@@ -2239,12 +2254,27 @@ func _decide_impl() -> void:
 					_go_to(_guard_anchor_pos)
 					_note_king_defended(def_target, "guard_king")
 					return
+		# Эстафета: на низкой мотивации отдаём слот relief-гоблину рядом, пока король ещё может ехать.
+		# Один relay на короля за RELAY_LOCK (защита от одновременного сброса всех 4 носильщиков).
+		if carry_motivation > 0.0 and carry_motivation <= RELAY_LOW and king.can_move() \
+				and not king.has_free_slot() and ("relay_lock" in king) and float(king.relay_lock) <= 0.0:
+			var relief: Node = _find_relief_carrier()
+			if relief != null:
+				if "relay_lock" in king:
+					king.relay_lock = RELAY_LOCK
+				_relay_cd = RELAY_REST
+				_record_decision("detach", "relay", 0.0, king, {"motivation": carry_motivation, "state_before": "CARRYING", "chain": "carry_relay", "relief": str(relief.name)})
+				_detach_from_king(false, "relay")
+				if relief.has_method("_start_carry"):
+					relief._start_carry()
+				_stat("carry_relay")
+				return
 		# Meter empty => leave stretcher and go do own business.
 		if carry_motivation <= 0.0:
 			if _logs_enabled():
 				_log("DETACH reason=no_motivation")
 			_record_decision("detach", "no_motivation", 0.0, king, {"motivation": carry_motivation, "state_before": "CARRYING", "chain": "carry_drop"})
-			_detach_from_king()
+			_detach_from_king(true, "no_motivation")
 		return
 
 	# Defend king when attacked or enemies are close to him (not carrying)
@@ -2476,19 +2506,36 @@ func _decide_impl() -> void:
 	if best_action == "carry":
 		_carry_commit_cd = CARRY_COMMIT_TIME
 
-	# Idle autonomy: roam/explore when free
-	if best_action == "wander" and _free_for_self():
-		if _roam_timer <= 0.0 and _roam_cd <= 0.0:
-			var roam_leash: float = _personal_leash()
-			var roam_home: Vector2 = _home_pos()
-			var roam_dist: float = global_position.distance_to(roam_home)
-			var roam_dist_factor: float = clampf(roam_dist / maxf(100.0, roam_leash), 0.0, 2.0)
-			var base_p_roam: float = 0.05 + 0.15 * _ambition()
-			if roam_dist > roam_leash:
-				base_p_roam *= 0.1
-			var p_roam: float = clampf(base_p_roam * (1.0 + roam_dist_factor * 0.3), 0.0, 0.50)
-			if randf() < p_roam:
-				_begin_roam()
+	# Idle autonomy: лечение на стоянке (низкий HP без цели короля) приоритетно над
+	# мирными сборами, но не прерывает бой/переноску/экспедицию/флаг.
+	var used_idle_fallback: bool = false
+	if best_action not in ["carry", "attack", "attack_lair", "flee", "defend_king", "escort", "collect_key", "rescue_cage"]:
+		used_idle_fallback = _try_idle_fallback()
+		if used_idle_fallback:
+			best_action = "wander"
+	# Лагерное дежурство: пока король без цели и в лагере/рядом, бойцы (2 пары по
+	# formation_slot, без лучников/барабанщиков) стоят у носилок, а не разбегаются.
+	if best_action == "wander" and not used_idle_fallback and _camp_active_without_target() \
+			and not _king_in_danger() and not _under_attack_now() \
+			and goblin_type != GoblinType.ARCHER and goblin_type != GoblinType.DRUMMER \
+			and formation_slot() <= 3 and float(hp) / float(maxi(1, max_hp)) >= 0.55:
+		var standby_enemy: Node2D = _find_nearest_enemy()
+		if standby_enemy == null or global_position.distance_to(standby_enemy.global_position) >= 140.0:
+			_idle_fallback_target = _king_guard_point()
+			used_idle_fallback = true
+	if best_action == "wander" and not used_idle_fallback and _free_for_self() and _roam_timer <= 0.0 and _roam_cd <= 0.0:
+		var roam_leash: float = _personal_leash()
+		var roam_home: Vector2 = _home_pos()
+		var roam_dist: float = global_position.distance_to(roam_home)
+		var roam_dist_factor: float = clampf(roam_dist / maxf(100.0, roam_leash), 0.0, 2.0)
+		var base_p_roam: float = 0.05 + 0.15 * _ambition()
+		if roam_dist > roam_leash:
+			base_p_roam *= 0.1
+		if _camp_active_without_target():
+			base_p_roam *= 0.25
+		var p_roam: float = clampf(base_p_roam * (1.0 + roam_dist_factor * 0.3), 0.0, 0.50)
+		if randf() < p_roam:
+			_begin_roam()
 		# if roaming, keep wandering around anchor
 		if _roam_timer > 0.0:
 			best_action = "wander"
@@ -2675,6 +2722,10 @@ func _clear_intents() -> void:
 func _try_attach_to_king() -> bool:
 	if not bool(get_meta("want_carry", false)) or king == null or not is_instance_valid(king):
 		return false
+	# P0: не прикрепляемся с мотивацией <=5 (защита от attach/detach-цикла на 0).
+	if float(carry_motivation) <= 5.0:
+		set_meta("want_carry", false)
+		return false
 	if state == State.CARRYING:
 		return true
 	if global_position.distance_to(king.global_position) >= 70.0:
@@ -2698,13 +2749,116 @@ func _try_attach_to_king() -> bool:
 		GWApi.record_world_event(world, "carry_attach", {"by": goblin_name, "by_id": str(get_instance_id()), "slot": slot, "king_target": str(king.target_position) if king != null else ""})
 	return true
 
+func _find_relief_carrier() -> Node:
+	if world == null or not GWApi.world_has_method(world, "get_goblins") or king == null or not is_instance_valid(king):
+		return null
+	var best: Node = null
+	var best_d: float = 1e9
+	var best_uid: int = 0
+	for o_v: Variant in GWApi.get_goblins(world):
+		if not is_instance_valid(o_v) or o_v == self:
+			continue
+		var o: Node = o_v as Node
+		if o == null or not ("alive" in o) or not bool(o.alive):
+			continue
+		if not ("state" in o):
+			continue
+		var ost: int = int(o.state)
+		if ost in [int(State.FLEEING), int(State.HEALING), int(State.ATTACKING), int(State.CARRYING), int(State.LOOTING)]:
+			continue
+		# Не рвём чужие удерживаемые намерения (экспедиция/магазин/флаг сбора).
+		if ("_exp_goal_kind" in o and str(o._exp_goal_kind) != "") or ("_shop_trip_kind" in o and str(o._shop_trip_kind) != ""):
+			continue
+		if ("_flag_hold_timer" in o and float(o._flag_hold_timer) > 0.0) or ("_flag_hold_node" in o and o._flag_hold_node != null):
+			continue
+		if bool(o.get_meta("want_carry", false)):
+			continue
+		if float(o._relay_cd) > 0.0:
+			continue
+		if float(o.carry_motivation) < RELIEF_MIN:
+			continue
+		var ohp: int = int(o.hp) if "hp" in o else 1
+		var omax: int = int(o.max_hp) if "max_hp" in o else 1
+		if float(ohp) / float(maxi(1, omax)) < 0.55:
+			continue
+		var op: Vector2 = (o as Node2D).global_position
+		var dk: float = op.distance_to(king.global_position)
+		if dk > RELIEF_RADIUS:
+			continue
+		if o.has_method("_king_in_danger") and bool(o._king_in_danger()):
+			continue
+		if o.has_method("_under_attack_now") and bool(o._under_attack_now()):
+			continue
+		var ne_o: Node2D = o._find_nearest_enemy() if o.has_method("_find_nearest_enemy") else null
+		if ne_o != null and is_instance_valid(ne_o) and op.distance_to(ne_o.global_position) < 140.0:
+			continue
+		var uid: int = int(o._stable_uid()) if o.has_method("_stable_uid") else int(o.get_instance_id())
+		if dk < best_d - 0.001 or (absf(dk - best_d) <= 0.001 and (best == null or uid < best_uid)):
+			best = o
+			best_d = dk
+			best_uid = uid
+	return best
+
+func _camp_active_without_target() -> bool:
+	if king != null and is_instance_valid(king) and ("has_target" in king) and bool(king.has_target):
+		return false
+	if world == null or not GWApi.world_has_method(world, "get_active_camp"):
+		return false
+	var c: Variant = GWApi.get_active_camp(world)
+	return c != null and is_instance_valid(c) and ("active" in c) and bool(c.active)
+
+func _try_idle_fallback() -> bool:
+	if king != null and is_instance_valid(king) and ("has_target" in king) and bool(king.has_target):
+		return false
+	if state in [State.CARRYING, State.FLEEING, State.HEALING, State.ATTACKING]:
+		return false
+	if _king_in_danger() or _under_attack_now():
+		return false
+	var ne_fb: Node2D = _find_nearest_enemy()
+	if ne_fb != null and is_instance_valid(ne_fb) and global_position.distance_to(ne_fb.global_position) < 140.0:
+		return false
+	if world == null or not GWApi.world_has_method(world, "get_active_camp"):
+		return false
+	var c: Variant = GWApi.get_active_camp(world)
+	if c == null or not is_instance_valid(c) or not ("active" in c) or not bool(c.active):
+		return false
+	if not ("tents" in c) or not ("global_position" in c):
+		return false
+	var cpos: Vector2 = (c as Node2D).global_position
+	var hp_ratio: float = float(hp) / float(maxi(1, max_hp))
+	var stop_ratio: float = clampf(float(camp_heal_stop), 0.35, 0.70)
+	if hp_ratio < stop_ratio and not (c.has_method("is_near_tent") and bool(c.is_near_tent(global_position))):
+		var tents: Array = c.tents
+		var best_t: Vector2 = Vector2.ZERO
+		var best_d: float = 1e9
+		for t_v: Variant in tents:
+			var tp: Vector2 = t_v
+			var d: float = global_position.distance_to(tp)
+			if d < best_d:
+				best_d = d
+				best_t = tp
+		if best_d < 1e9:
+			_idle_fallback_target = best_t
+			return true
+	if global_position.distance_to(cpos) > 110.0:
+		_idle_fallback_target = cpos
+		return true
+	return false
+
 func _start_carry() -> void:
 	if king == null:
+		return
+	if float(carry_motivation) <= 5.0:
+		set_meta("want_carry", false)
 		return
 	if not ("has_target" in king and king.has_target):
 		return
 	_cancel_roam()
 	_clear_intents()
+	_exp_goal_kind = ""
+	_exp_goal_index = -1
+	_shop_trip_kind = ""
+	_shop_service_t = 0.0
 	var slot: int = king.get_free_slot()
 	if slot == -1:
 		return
@@ -2729,7 +2883,7 @@ func _start_flee(policy_extra: Dictionary = {}) -> void:
 	_cancel_roam()
 	_clear_intents()
 	_exp_goal_kind = ""
-	_detach_from_king()
+	_detach_from_king(true, "flee")
 	state = State.FLEEING
 	if _logs_enabled():
 		_log("FLEE hp=%d/%d morale=%.2f burst=%.1f" % [hp, max_hp, _morale, _burst_damage])
@@ -2914,9 +3068,9 @@ func _act(delta: float) -> void:
 
 func _follow_carry_slot() -> void:
 	if king == null or not is_instance_valid(king):
-		_detach_from_king(); return
+		_detach_from_king(true, "king_invalid"); return
 	if _carry_slot < 0 or _carry_slot >= king.slots.size() or king.slots[_carry_slot] != self:
-		_detach_from_king(); return
+		_detach_from_king(true, "slot_lost"); return
 	var handle_pos: Vector2 = king.get_handle_world_positions()[_carry_slot]
 	global_position = global_position.lerp(handle_pos, 0.25)
 
@@ -4349,7 +4503,7 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 		if _logs_enabled():
 			_log("DEAD hp=%d" % hp)
 		_record_decision("dead", "killed", 0.0, _attacker, {"by": str(_attacker.name) if _attacker != null and is_instance_valid(_attacker) else ""})
-		_detach_from_king()
+		_detach_from_king(true, "dead")
 		if GWApi.world_has_method(world, "on_goblin_died"):
 			GWApi.on_goblin_died(world, self, _attacker)
 		if _warrior_ai_ready and _warrior_ai_frames.has("death"):
@@ -4362,7 +4516,7 @@ func take_damage(amount: int, _attacker: Node = null) -> void:
 		return
 	_on_damage_taken(reduced, _attacker)
 
-func _detach_from_king(wander_away: bool = true) -> void:
+func _detach_from_king(wander_away: bool = true, reason: String = "") -> void:
 	var was_carrying := (_carry_slot != -1 or state == State.CARRYING)
 	if king != null and is_instance_valid(king):
 		king.detach(self)
@@ -4374,16 +4528,22 @@ func _detach_from_king(wander_away: bool = true) -> void:
 	else:
 		path = PackedVector2Array()
 		path_index = 0
-		if king != null and is_instance_valid(king):
+		if reason == "relay":
+			var relay_pos: Vector2 = _king_guard_point()
+			if map != null:
+				_go_to(relay_pos)
+			else:
+				target_pos = relay_pos
+		elif king != null and is_instance_valid(king):
 			target_pos = king.global_position + Vector2(randf_range(-28.0, 28.0), randf_range(-28.0, 28.0))
 		else:
 			_pick_wander_target(false)
 	if was_carrying:
 		if _logs_enabled():
-			_log("DETACH carry_motivation=%.1f hp=%d/%d" % [carry_motivation, hp, max_hp])
+			_log("DETACH reason=%s carry_motivation=%.1f hp=%d/%d" % [reason, carry_motivation, hp, max_hp])
 		_stat("carry_detached")
 		if GWApi.world_has_method(world, "record_world_event"):
-			GWApi.record_world_event(world, "carry_detach", {"by": goblin_name, "by_id": str(get_instance_id()), "motivation": carry_motivation, "hp": hp, "wander_away": wander_away})
+			GWApi.record_world_event(world, "carry_detach", {"by": goblin_name, "by_id": str(get_instance_id()), "motivation": carry_motivation, "hp": hp, "wander_away": wander_away, "reason": reason})
 
 func _go_to(pos: Vector2) -> bool:
 	target_pos = pos
@@ -4889,6 +5049,16 @@ func _find_enemy_near_king(any_threat: bool = false) -> Node2D:
 		if la != null and is_instance_valid(la) and (not ("alive" in la) or bool(la.alive)):
 			if center.distance_to((la as Node2D).global_position) <= 320.0:
 				return la
+	# Кэш 0.1 с на гоблина: _king_in_danger() вызывается в drives/free_for_self/
+	# idle-fallback/decide и раньше сканировал до 200 врагов на каждый вызов.
+	var use_cache: bool = world != null and GWApi.has_prop(world, "_world_time")
+	var c_bucket: int = -1
+	if use_cache:
+		c_bucket = int(floor(float(GWApi._world_time(world)) * 10.0))
+		if _king_danger_cache_valid and c_bucket == _king_danger_cache_bucket and _king_danger_cache_any == any_threat:
+			if _king_danger_cached == null or (is_instance_valid(_king_danger_cached) and (not ("alive" in _king_danger_cached) or bool(_king_danger_cached.alive))):
+				return _king_danger_cached
+			_king_danger_cache_valid = false
 	var best: Node2D = null
 	var best_d: float = 999999.0
 	for e: Variant in _hostile_targets():
@@ -4905,9 +5075,19 @@ func _find_enemy_near_king(any_threat: bool = false) -> Node2D:
 				if not (("hunts_king" in e) and bool(e.hunts_king)):
 					continue
 		if any_threat:
+			if use_cache:
+				_king_danger_cached = e
+				_king_danger_cache_bucket = c_bucket
+				_king_danger_cache_valid = true
+				_king_danger_cache_any = true
 			return e
 		best_d = d
 		best = e
+	if use_cache:
+		_king_danger_cached = best
+		_king_danger_cache_bucket = c_bucket
+		_king_danger_cache_valid = true
+		_king_danger_cache_any = false
 	return best
 
 func _find_nearest_enemy() -> Node2D:
@@ -5414,6 +5594,8 @@ func _begin_roam() -> bool:
 	var leash: float = _personal_leash()
 	# P0: радиус roam привязан к персональному leash, а не к фиксированным 220–700 px.
 	var R: float = clampf(leash * 0.8 + 10.0 * float(agility), 100.0, leash * 1.5)
+	if _camp_active_without_target():
+		R = minf(R, 60.0)
 	var best: Vector2 = Vector2.ZERO
 	var found: bool = false
 	for _i in range(14):

@@ -34,6 +34,9 @@ class StubWorld extends Node:
 	var spawned_enemies: Array = []
 	var guardian_ref: Node = null
 	var tile_size: int = 32
+	var camp_node: Node = null
+	func get_active_camp() -> Node:
+		return camp_node
 	func get_guardian() -> Node:
 		return guardian_ref
 	func _spawn_goblin(t: int, _p: Vector2) -> void:
@@ -309,6 +312,39 @@ class StubGuardEnemy extends Node2D:
 		max_hp = 20 + (level - 1) * 10
 		hp = max_hp
 
+class StubIdleCamp extends Node2D:
+	var active: bool = true
+	var tents: Array = []
+	func is_near_tent(pos: Vector2) -> bool:
+		for t_v: Variant in tents:
+			if pos.distance_to(t_v) <= 110.0:
+				return true
+		return false
+
+class StubLiveHost extends Node:
+	var king: Node2D = null
+	var map: Variant = null
+	var world_pressure_level: int = 7
+	var expedition: Variant = null
+	var sim_stats: Dictionary = {"key_fragments_collected": 2}
+	var gold: int = 55
+	var phase: int = 0
+	var start_seed: int = 123
+	var decision_log: Array = []
+	var world_event_log: Array = []
+	var telemetry_log: Variant = null
+	var _live_elapsed: float = 12.5
+	var _live_session_id: String = "test_live"
+	var _live_started_at: String = "2026-12-29T00:00:00"
+	var _live_git_sha: String = "testsha"
+	var _live_godot_version: String = "test"
+	var _live_state_counts: Dictionary = {"goblin": {}, "enemy": {}}
+	var _live_timeline: Array = []
+	func get_goblins() -> Array:
+		return []
+	func get_enemies() -> Array:
+		return []
+
 class StubPressureMap extends Node:
 	var tile_size: int = 32
 	var map_width: int = 64
@@ -382,6 +418,7 @@ func _init() -> void:
 	_test_telemetry_review_fixes()
 	_test_archer_drummer_ai_and_range()
 	_test_flee_escort_and_party()
+	_test_carrier_relay_idle_fallback_and_live_telemetry()
 	_test_monster_life_and_passive_xp()
 	_test_p1_world_automation()
 	_test_p2_world_automation()
@@ -2521,6 +2558,7 @@ func _test_telemetry_review_fixes() -> void:
 	g.world = stub
 	g.king = k
 	g.global_position = Vector2(10, 0)
+	g.carry_motivation = 80.0
 	g.set_meta("want_carry", true)
 	g._on_arrived()
 	_assert(g.state == G.State.CARRYING, "telemetry: goblin attaches to king on arrival")
@@ -2642,6 +2680,196 @@ func _test_flee_escort_and_party() -> void:
 	_assert(gs._stone_motivation(stone, 0.0) == 0.0, "no stone motivation at cap 5")
 	gs.free()
 	stone.free()
+
+
+func _test_carrier_relay_idle_fallback_and_live_telemetry() -> void:
+	var G = load("res://scripts/goblin.gd")
+	var K = load("res://scripts/king_stretcher.gd")
+	var ML = load("res://scripts/main_live_run.gd")
+	var TL = load("res://scripts/telemetry_log.gd")
+	var MainS = load("res://scripts/main.gd")
+	var LairS = load("res://scripts/lair.gd")
+	# 1) Отдельное кольцо решений гоблинов в TelemetryLog (аддитивно).
+	var tl = TL.new(4, 4)
+	tl.add_decision({"action": "state_transition", "team": "enemy", "reason": "state_transition"}, 1.0)
+	tl.add_decision({"action": "wander", "team": "goblin", "reason": "default"}, 2.0)
+	tl.add_decision({"action": "carry", "team": "goblin", "reason": "carry_target"}, 3.0)
+	_assert(tl.decisions_total == 3 and tl.goblin_decisions_total == 2 and tl.goblin_decisions.size() == 2,
+		"telemetry: goblin decisions have separate ring")
+	_assert(str(tl.goblin_decisions[0]["action"]) == "wander", "telemetry: goblin ring stores only goblin entries")
+	_assert(int(tl.export_counts().get("goblin_decisions_exported", -1)) == 2,
+		"telemetry: export counts include goblin ring")
+	tl.reset()
+	_assert(tl.goblin_decisions.is_empty() and tl.goblin_decisions_total == 0, "telemetry: reset clears goblin ring")
+	# 2) Live timeline и payload: hp/позиция/цель/носильщики/P/ключи + goblin_decisions.
+	var host = StubLiveHost.new()
+	var host_tl = TL.new(10, 10)
+	host.telemetry_log = host_tl
+	host_tl.add_decision({"action": "wander", "team": "goblin", "reason": "default", "unit_name": "Гоб", "unit_type": "0"}, 2.0)
+	host.decision_log = host_tl.decisions
+	var hk = K.new()
+	hk.global_position = Vector2(100.0, 50.0)
+	hk.hp = 77
+	hk.max_hp = 130
+	hk.has_target = true
+	hk.target_position = Vector2(300.0, 200.0)
+	hk.carriers_needed = 4
+	hk.attached_carriers = 3
+	host.king = hk
+	ML.sample_live_state(host)
+	_assert(host._live_timeline.size() == 1, "live: sample appends timeline entry")
+	var te: Dictionary = host._live_timeline[0]
+	_assert(int(te.get("khp", -1)) == 77 and int(te.get("p", -1)) == 7, "live timeline: king hp and pressure")
+	_assert(absf(float(te.get("kx", 0.0)) - 100.0) < 0.1 and bool(te.get("kt", false)),
+		"live timeline: king position and target flag")
+	_assert(int(te.get("ca", -1)) == 3 and int(te.get("cn", -1)) == 4, "live timeline: carriers attached/needed")
+	_assert(int(te.get("keys", -1)) == 2, "live timeline: expedition keys")
+	var payload: Dictionary = ML.build_live_payload(host, true, "loss")
+	_assert((payload.get("goblin_decisions", []) as Array).size() == 1, "live payload: goblin_decisions ring exported")
+	var cfg: Dictionary = payload.get("config", {})
+	_assert(int(cfg.get("goblin_decisions_total", -1)) == 1 and int(cfg.get("goblin_decisions_exported", -1)) == 1,
+		"live payload: goblin decision counts in config")
+	_assert((payload.get("timeline", []) as Array).size() == 1
+		and bool(((payload.get("timeline", []) as Array)[0] as Dictionary).get("kt", false)),
+		"live payload: enriched timeline exported")
+	hk.free()
+	host.free()
+	# 3) Эстафета носильщиков: низкая мотивация -> relief рядом -> отрыв с reason=relay и lock.
+	var stub = StubWorld.new()
+	var slmap = StraightLineMap.new()
+	stub.map = slmap
+	var ck = K.new()
+	ck.global_position = Vector2.ZERO
+	ck.has_target = true
+	ck.carriers_needed = 4
+	stub.king = ck
+	ck.attach_carrier(); ck.attach_carrier(); ck.attach_carrier()
+	var carrier = G.new()
+	carrier.goblin_type = G.GoblinType.PEON
+	carrier._apply_type_base_stats()
+	carrier._recalc_stats()
+	carrier.world = stub
+	carrier.king = ck
+	carrier.map = slmap
+	carrier.alive = true
+	carrier.hp = carrier.max_hp
+	carrier.state = carrier.State.CARRYING
+	carrier.carry_motivation = 12.0
+	carrier.global_position = Vector2(10.0, 0.0)
+	carrier._carry_slot = ck.request_attach(carrier)
+	var relief = G.new()
+	relief.goblin_type = G.GoblinType.PEON
+	relief._apply_type_base_stats()
+	relief._recalc_stats()
+	relief.world = stub
+	relief.king = ck
+	relief.map = slmap
+	relief.alive = true
+	relief.hp = relief.max_hp
+	relief.state = relief.State.WANDER
+	relief.carry_motivation = 80.0
+	relief.global_position = Vector2(20.0, 0.0)
+	stub.goblins_list = [carrier, relief]
+	carrier._decide()
+	_assert(carrier.state != carrier.State.CARRYING, "relay: low-motivation carrier leaves stretcher")
+	_assert(int(stub.stats.get("carry_relay", 0)) == 1, "relay: carry_relay stat increments")
+	var detach_reason := ""
+	for ev_v: Variant in stub.world_events:
+		var ev: Dictionary = ev_v
+		if str(ev.get("event", "")) == "carry_detach":
+			detach_reason = str((ev.get("meta", {}) as Dictionary).get("reason", ""))
+	_assert(detach_reason == "relay", "relay: carry_detach records reason=relay")
+	_assert(relief.state == relief.State.MOVE_TO_TARGET and bool(relief.get_meta("want_carry", false)),
+		"relay: relief goblin starts carry approach")
+	_assert(float(ck.relay_lock) > 0.0, "relay: king relay_lock set")
+	# Второй носильщик при активном lock не отрывается, даже если relief рядом.
+	var carrier2 = G.new()
+	carrier2.goblin_type = G.GoblinType.PEON
+	carrier2._apply_type_base_stats()
+	carrier2._recalc_stats()
+	carrier2.world = stub
+	carrier2.king = ck
+	carrier2.map = slmap
+	carrier2.alive = true
+	carrier2.hp = carrier2.max_hp
+	carrier2.state = carrier2.State.CARRYING
+	carrier2.carry_motivation = 12.0
+	carrier2.global_position = Vector2(10.0, 0.0)
+	carrier2._carry_slot = ck.request_attach(carrier2)
+	var relief2 = G.new()
+	relief2.goblin_type = G.GoblinType.PEON
+	relief2._apply_type_base_stats()
+	relief2._recalc_stats()
+	relief2.world = stub
+	relief2.king = ck
+	relief2.map = slmap
+	relief2.alive = true
+	relief2.hp = relief2.max_hp
+	relief2.state = relief2.State.WANDER
+	relief2.carry_motivation = 80.0
+	relief2.global_position = Vector2(20.0, 0.0)
+	stub.goblins_list = [carrier, relief, carrier2, relief2]
+	carrier2._decide()
+	_assert(carrier2.state == carrier2.State.CARRYING and int(stub.stats.get("carry_relay", 0)) == 1,
+		"relay: relay_lock blocks second drop in same window")
+	# P0: мотивация <=5 не даёт attach даже при want_carry (защита от цикла на 0).
+	carrier2.state = carrier2.State.WANDER
+	carrier2.carry_motivation = 0.0
+	carrier2.set_meta("want_carry", true)
+	carrier2.global_position = ck.global_position
+	var attached_low: bool = carrier2._try_attach_to_king()
+	_assert(not attached_low and not bool(carrier2.get_meta("want_carry", false)), "relay: low motivation never attaches")
+	carrier.free(); relief.free(); carrier2.free(); relief2.free(); ck.free(); slmap.free(); stub.free()
+	# 4) Idle fallback: при активной стоянке раненый гоблин идёт к ближайшей палатке.
+	var istub = StubWorld.new()
+	var imap = StraightLineMap.new()
+	istub.map = imap
+	var icamp = StubIdleCamp.new()
+	icamp.global_position = Vector2(100.0, 0.0)
+	icamp.tents = [Vector2(100.0, 0.0), Vector2(50.0, 0.0)]
+	istub.camp_node = icamp
+	var ik = K.new()
+	ik.global_position = Vector2(100.0, 0.0)
+	ik.has_target = false
+	ik.carriers_needed = 4
+	istub.king = ik
+	var ig = G.new()
+	ig.goblin_type = G.GoblinType.PEON
+	ig._apply_type_base_stats()
+	ig._recalc_stats()
+	ig.world = istub
+	ig.king = ik
+	ig.map = imap
+	ig.alive = true
+	ig.state = ig.State.WANDER
+	ig.carry_motivation = 100.0
+	ig._morale = 1.0
+	ig._burst_damage = 0.0
+	ig.hp = 30
+	ig.max_hp = 100
+	ig.camp_heal_stop = 0.45
+	ig.global_position = Vector2(0.0, 200.0)
+	istub.goblins_list = [ig]
+	ig._decide()
+	_assert(ig.state == ig.State.MOVE_TO_TARGET and ig.target_pos.distance_to(Vector2(50.0, 0.0)) < 1.0,
+		"idle fallback: wounded goblin goes to nearest camp tent")
+	_assert(ig._camp_active_without_target(), "idle fallback: active camp without king target detected")
+	# 5) Увеличенная дистанция спавна волн и награда за логово синхронизированы.
+	_assert(float(MainS.PRESSURE_SPAWN_DIST_MIN) >= 300.0
+		and float(MainS.PRESSURE_SPAWN_DIST_MAX) > float(MainS.PRESSURE_SPAWN_DIST_MIN)
+		and float(MainS.PRESSURE_SPAWN_MIN_KING_DIST) >= 280.0,
+		"balance: pressure wave spawn distance increased")
+	_assert(int(LairS.get_config("rat_nest").get("destroy_gold", 0)) == 40
+		and int(LairS.get_config("brute_den").get("destroy_gold", 0)) == 100
+		and int(LairS.get_config("troll_ravine").get("destroy_gold", 0)) == 120,
+		"balance: lair destroy gold raised")
+	var lj: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/bestiary/lairs.json"))
+	var ljd: Dictionary = lj if lj is Dictionary else {}
+	var ljm: Dictionary = ljd.get("lairs", {})
+	_assert(int((ljm.get("rat_nest", {}) as Dictionary).get("destroy_gold", 0)) == 40
+		and int((ljm.get("bandit_camp", {}) as Dictionary).get("destroy_gold", 0)) == 65,
+		"balance: lairs.json destroy_gold matches Lair.CONFIG")
+	ig.free(); ik.free(); icamp.free(); imap.free(); istub.free()
 
 
 func _test_monster_life_and_passive_xp() -> void:
@@ -5582,7 +5810,7 @@ func _test_survival_and_waves_p0() -> void:
 	g._carry_no_target_time = 0.0
 	g._decide()
 	_assert(int(g.state) == int(G.State.CARRYING) and cking.detached == false, "P0 carrier: 1.5s grace keeps carrier attached without target")
-	g._carry_no_target_time = 1.6
+	g._carry_no_target_time = 4.6
 	g._decide()
 	_assert(cking.detached == true and int(g.state) != int(G.State.CARRYING), "P0 carrier: detaches after no-target grace expires")
 	g.map = null

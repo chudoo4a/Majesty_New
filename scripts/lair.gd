@@ -21,7 +21,7 @@ const CONFIG := {
 		"retreat_hp_ratio": 0.25,
 		"level_cap": 5,
 		"max_hp": 120,
-		"destroy_gold": 25,
+		"destroy_gold": 40,
 		"destroy_exp": 20,
 	},
 	"bandit_camp": {
@@ -37,7 +37,7 @@ const CONFIG := {
 		"retreat_hp_ratio": 0.30,
 		"level_cap": 6,
 		"max_hp": 170,
-		"destroy_gold": 40,
+		"destroy_gold": 65,
 		"destroy_exp": 35,
 	},
 	"brute_den": {
@@ -53,7 +53,7 @@ const CONFIG := {
 		"retreat_hp_ratio": 0.40,
 		"level_cap": 8,
 		"max_hp": 240,
-		"destroy_gold": 60,
+		"destroy_gold": 100,
 		"destroy_exp": 55,
 	},
 	# Этап C (Монстры): 5 новых логов по биомам, t-окно ≈ pressure_min/50.
@@ -70,7 +70,7 @@ const CONFIG := {
 		"retreat_hp_ratio": 0.28,
 		"level_cap": 5,
 		"max_hp": 180,
-		"destroy_gold": 50,
+		"destroy_gold": 80,
 		"destroy_exp": 40,
 	},
 	"bog_hollow": {
@@ -86,7 +86,7 @@ const CONFIG := {
 		"retreat_hp_ratio": 0.30,
 		"level_cap": 5,
 		"max_hp": 200,
-		"destroy_gold": 55,
+		"destroy_gold": 90,
 		"destroy_exp": 45,
 	},
 	"ogre_cave": {
@@ -102,7 +102,7 @@ const CONFIG := {
 		"retreat_hp_ratio": 0.40,
 		"level_cap": 7,
 		"max_hp": 280,
-		"destroy_gold": 70,
+		"destroy_gold": 115,
 		"destroy_exp": 60,
 	},
 	"rot_grove": {
@@ -118,7 +118,7 @@ const CONFIG := {
 		"retreat_hp_ratio": 0.30,
 		"level_cap": 7,
 		"max_hp": 240,
-		"destroy_gold": 65,
+		"destroy_gold": 105,
 		"destroy_exp": 55,
 	},
 	"troll_ravine": {
@@ -134,7 +134,7 @@ const CONFIG := {
 		"retreat_hp_ratio": 0.25,
 		"level_cap": 7,
 		"max_hp": 260,
-		"destroy_gold": 70,
+		"destroy_gold": 120,
 		"destroy_exp": 60,
 	},
 }

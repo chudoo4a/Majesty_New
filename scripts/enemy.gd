@@ -66,6 +66,13 @@ var lair_id: int = -1
 var role: String = "stray" # resident / sally / defender / stray
 var roam_radius: float = 0.0
 var sally_duration: float = 0.0
+# Live-телеметрия вылазки: исход и дистанция до короля (на геймплей не влияет).
+var _sally_metric_active: bool = false
+var _sally_mode: String = ""
+var _sally_t: float = 0.0
+var _sally_min_king_dist: float = -1.0
+var _sally_max_king_dist: float = 0.0
+var _sally_chased_king: bool = false
 var retreat_hp_ratio: float = 0.0
 var level_cap: int = 2
 var exp_points: int = 0
@@ -841,6 +848,16 @@ func _process(delta: float) -> void:
 	if _has_sim_gate and not world.is_sim_active():
 		return
 	age_sec += delta
+	if _sally_metric_active:
+		_sally_t += delta
+		if king != null and is_instance_valid(king):
+			var kd_sally: float = global_position.distance_to(king.global_position)
+			if _sally_min_king_dist < 0.0 or kd_sally < _sally_min_king_dist:
+				_sally_min_king_dist = kd_sally
+			if kd_sally > _sally_max_king_dist:
+				_sally_max_king_dist = kd_sally
+		if _target != null and _target == king:
+			_sally_chased_king = true
 	_update_lod()
 	_target_memory_timer = maxf(0.0, _target_memory_timer - delta)
 	_target_lock_timer = maxf(0.0, _target_lock_timer - delta)
@@ -896,7 +913,7 @@ func _process(delta: float) -> void:
 	if role == "sally" and state in [EnemyState.ROAM, EnemyState.CHASE, EnemyState.ALERT]:
 		_roam_timer -= delta
 		if _roam_timer <= 0.0:
-			_finish_sally()
+			_finish_sally("timer")
 			return
 	# LOD 2 (далёкий оффскрин): таймеры и движение продолжаются, но think реже и через бюджет.
 	# Важно не замораживать RETURN_HOME/RETREAT/ROAM, иначе дальняя карта «вымирает» неправильно.
@@ -929,6 +946,7 @@ func _enter_state(new_state: EnemyState) -> void:
 	var prev := state
 	# P0: вылазка, возвращающаяся домой/переходящая в мирное состояние, снова становится жителем.
 	if role == "sally" and new_state in [EnemyState.RETURN_HOME, EnemyState.HOME_IDLE, EnemyState.WANDER_HOME, EnemyState.GUARD, EnemyState.SLEEP, EnemyState.PATROL]:
+		_end_sally_metric("state_" + str(new_state))
 		role = "resident"
 		_roam_timer = 0.0
 	state = new_state
@@ -1031,7 +1049,7 @@ func _think() -> void:
 			if not allow_overleash:
 				_target = null
 				if role == "sally" and roam_radius > 0.0:
-					_finish_sally()
+					_finish_sally("leash")
 				else:
 					_enter_state(EnemyState.RETURN_HOME)
 
@@ -1125,7 +1143,35 @@ func _arrive_retreat() -> void:
 		world.record_world_event("lair_retreat", {"enemy": name, "lair_id": lair_id, "hp": hp, "hp_max": max_hp, "age": age_sec})
 	_enter_state(_default_idle_state())
 
-func _finish_sally() -> void:
+func _begin_sally_metric(mode: String) -> void:
+	_sally_metric_active = true
+	_sally_mode = mode
+	_sally_t = 0.0
+	_sally_min_king_dist = -1.0
+	_sally_max_king_dist = 0.0
+	_sally_chased_king = false
+
+func _end_sally_metric(reason: String) -> void:
+	if not _sally_metric_active:
+		return
+	_sally_metric_active = false
+	if world == null or not is_instance_valid(world) or not world.has_method("record_world_event"):
+		return
+		world.record_world_event("lair_sally_end", {
+			"lair_id": lair_id, "enemy": name, "mode": _sally_mode, "reason": reason,
+			"duration": snappedf(_sally_t, 0.1),
+			"min_king_dist": snappedf(_sally_min_king_dist, 1.0) if _sally_min_king_dist >= 0.0 else -1.0,
+			"max_king_dist": snappedf(_sally_max_king_dist, 1.0),
+			"chased_king": _sally_chased_king,
+		})
+
+func _exit_tree() -> void:
+	# Страховка жизненного цикла метрики: despawn/сброс/очистка мира закрывают вылазку.
+	_end_sally_metric("despawn")
+
+
+func _finish_sally(reason: String = "timer") -> void:
+	_end_sally_metric(reason)
 	_target = null
 	role = "resident"
 	_roam_timer = 0.0
@@ -1463,6 +1509,7 @@ func take_damage(amount: int, attacker: Node = null) -> void:
 		if world != null and world.has_method("record_world_event"):
 			world.record_world_event("stray_retreat_start", {"enemy": name, "hp": hp, "hp_max": max_hp, "age": age_sec, "role": role})
 	if hp <= 0:
+		_end_sally_metric("died")
 		alive = false
 		if lair != null and is_instance_valid(lair) and lair.has_method("on_enemy_unbind"):
 			lair.on_enemy_unbind(self)

@@ -76,6 +76,12 @@ func pick_action_with_hysteresis(candidates: Array, raw_best_action: String, raw
 static func carry_score_raw(g: Variant) -> float:
 	if g.king == null or not is_instance_valid(g.king) or not bool(g.king.has_target):
 		return 0.0
+	# P0: гоблин с мотивацией <=5 не должен участвовать в переноске/эстафете —
+	# иначе loyalty/pack-вклад дают кандидата carry и он зацикливает attach/detach на 0.
+	if float(g.carry_motivation) <= 5.0:
+		return 0.0
+	if "_relay_cd" in g and float(g._relay_cd) > 0.0:
+		return 0.0
 	var motiv: float = clampf(float(g.carry_motivation) / 100.0, 0.0, 1.0)
 	var drum_inf: float = g._stimulus_influence("drum")
 	var carry_drive: float = motiv * 1.0 + drum_inf * 0.6
@@ -465,7 +471,7 @@ func evaluate_expedition(g: Variant, path_locked: bool = false) -> Dictionary:
 			continue
 		var kp: Vector2 = kp_d["pos"]
 		var d_k: float = g.global_position.distance_to(kp)
-		if d_k > leash * 1.2 or kp.distance_to(king_pos) > 620.0:
+		if d_k > leash * (1.2 if king_moving else 1.4) or kp.distance_to(king_pos) > 620.0:
 			continue
 		if _exp_enemy_near(g, kp, 160.0):
 			continue
@@ -480,7 +486,7 @@ func evaluate_expedition(g: Variant, path_locked: bool = false) -> Dictionary:
 			continue
 		var cp: Vector2 = cg["pos"]
 		var d_c: float = g.global_position.distance_to(cp)
-		if d_c > leash * 1.2 or cp.distance_to(king_pos) > 620.0:
+		if d_c > leash * (1.2 if king_moving else 1.4) or cp.distance_to(king_pos) > 620.0:
 			continue
 		if _exp_enemy_near(g, cp, 170.0):
 			continue

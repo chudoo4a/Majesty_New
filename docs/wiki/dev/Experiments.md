@@ -396,6 +396,14 @@ Winrate ниже цели 48–55%. Это **не регрессия 7A**: ст�
 
 **Гейты:** `run_tests` **2281/0** (+18 проверок сетки/API/детерминизма/чанка), `ui/living_world/campaign_maps/living_series/sim` — failures=0 (series p95 2.012 мс, routes 30, failures 0); `validate_bestiary.py` OK. Ограничение: AI-перерисовка спрайтов — после появления доступной image-модели.
 
+## Ревью и фиксы ИИ/телеметрии (30.12.2026)
+
+Изменения: запрет carry/attach при мотивации ≤5; параметры эстафеты `RELAY_LOW=30`, `RELIEF_MIN=70`, `RELAY_LOCK=1.5`; relief не трогает экспедицию/магазин/флаг; `no_target`-грайс 4.5 с и отрыв без ухода от короля; приоритет палатки для раненого на стоянке; лагерное дежурство 2 пар; групповой откат при 2+ смертях за 6 с; глобальный лимит вылазок 12; кэши `king_in_danger` 0.1 с; чистка raider 0.5 с; панель миссии 5 Гц; отдельное кольцо `goblin_decisions` для osc/live; единый `timeline` (sim/бот/live); индексы SQLite по `run_id`; `pressure_wave_spawned.spawn_dist/fallback`; причина `no_candidates` в `no_attack`; `lair_sally_end` закрывается при despawn.
+
+**До → после (сим 20с seed=555):** detach на `motivation=0` был пачками (в старых live до 4 сразу) → **0**; `carry_attach/detached/relay = 7/3/3`, окна переноски без обрыва на нуле. **Регрессия 12×1200:** было 12W/0L, progress 100.0, deaths 9.33, seconds 417.58 → стало **11W/1L** (seed106, `king_dead` 343.1 с, progress 83; 1/12 — в допуске `max_outcome_mismatches=2`), progress 98.58 (Δ1.42 п.п.), deaths **6.92** (Δ−2.41), seconds **397.88** (Δ−4.7%); baseline обновлён. Вывод: fewer смертей и короче партии, одна потеря сида — дрейф поведения (relay/дежурство/лимит вылазок) в пределах допуска, но seed106 кандидат на наблюдение в следующей серии.
+
+**Гейты:** `run_tests` **2305/0** (+проверки low-motivation attach/relay/грайса), `ui/living_world/campaign_maps/living_series/sim` — failures=0 (series p95 2.24 мс), `validate_bestiary.py` OK.
+
 ## Что проверять в следующих экспериментах
 
 - Серии из нескольких карт с переносом лидеров (рост силы отряда).

@@ -111,7 +111,7 @@ scripts/
   run_metrics.gd        schema=2, data_only, osc-метрики, git sha
   map_generator.gd      процедурная карта, AStarGrid2D, биомы, чанки/текстуры
 tests/
-  run_tests.gd          основной набор (сейчас 2281 проверка); _test_all_scripts_load
+  run_tests.gd          основной набор (сейчас 2305 проверки); _test_all_scripts_load
   living_world.gd, living_series.gd, campaign_maps.gd, journey.gd
   ui.gd                 интерфейс/ввод/раскладка/окна/Esc/команды
   campaign_player.gd, bot_autoplay.gd  бот кампании и сценарии
@@ -180,7 +180,7 @@ python3 tools/bestiary/validate_bestiary.py
 python3 tools/bestiary/generate_wiki.py
 ```
 
-- Ожидаемые результаты: `tests/run_tests.gd` — `[TEST] Done. passed=... failed=0` (сейчас 2281/0); `tests/ui.gd` — `[UI] failures=0`; `living_world.gd` — `[LIVING] failures=0`; `campaign_maps.gd` — `[MAPS] failures=0`. В `tests/journey.gd` есть 4 известных предсуществующих провала (`wrong revive`, `stale revive binding` ×2) — не путать с новыми регрессиями.
+- Ожидаемые результаты: `tests/run_tests.gd` — `[TEST] Done. passed=... failed=0` (сейчас 2305/0); `tests/ui.gd` — `[UI] failures=0`; `living_world.gd` — `[LIVING] failures=0`; `campaign_maps.gd` — `[MAPS] failures=0`. В `tests/journey.gd` есть 4 известных предсуществующих провала (`wrong revive`, `stale revive binding` ×2) — не путать с новыми регрессиями.
 - В WSL Windows-Godot запускается напрямую; путь к проекту передаётся как Windows-путь (`C:\...`), а не `/mnt/c/...`.
 - После изменения `project.godot`/ассетов нужен `--import` (или `tools/check`).
 

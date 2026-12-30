@@ -462,7 +462,36 @@ func _sample(main: Node, elapsed: float) -> void:
 		var es := str(e.state) if "state" in e else "?"
 		_enemy_state_counts[es] = int(_enemy_state_counts.get(es, 0)) + 1
 		e_states[es] = int(e_states.get(es, 0)) + 1
-	_timeline.append({"t": snappedf(elapsed, 0.1), "g": g_states, "e": e_states, "g_alive": goblins.size(), "e_alive": enemies.size()})
+	var kx: float = 0.0
+	var ky: float = 0.0
+	var tx: float = 0.0
+	var ty: float = 0.0
+	var thp: int = 0
+	var kt: bool = false
+	var ca: int = 0
+	var cn: int = 0
+	if main.king != null and is_instance_valid(main.king):
+		kx = snappedf(main.king.global_position.x, 0.1)
+		ky = snappedf(main.king.global_position.y, 0.1)
+		if "has_target" in main.king and "target_position" in main.king:
+			kt = bool(main.king.has_target)
+			if kt:
+				tx = snappedf(main.king.target_position.x, 0.1)
+				ty = snappedf(main.king.target_position.y, 0.1)
+		if "hp" in main.king:
+			thp = int(main.king.hp)
+		if "attached_carriers" in main.king:
+			ca = int(main.king.attached_carriers)
+		if "carriers_needed" in main.king:
+			cn = int(main.king.carriers_needed)
+	var pressure_now: int = int(main.world_pressure_level) if ("world_pressure_level" in main) else 0
+	var keys_now: int = 0
+	if "expedition" in main and main.expedition != null and is_instance_valid(main.expedition) and "keys_collected" in main.expedition:
+		keys_now = int(main.expedition.keys_collected)
+	elif "sim_stats" in main:
+		keys_now = int(main.sim_stats.get("key_fragments_collected", 0))
+	_timeline.append({"t": snappedf(elapsed, 0.1), "g": g_states, "e": e_states, "g_alive": goblins.size(), "e_alive": enemies.size(),
+		"kx": kx, "ky": ky, "kt": kt, "tx": tx, "ty": ty, "khp": thp, "p": pressure_now, "ca": ca, "cn": cn, "keys": keys_now})
 
 func _compute_osc_metrics(decisions_in: Array) -> Dictionary:
 	return RunMetrics.compute_osc_metrics(decisions_in)

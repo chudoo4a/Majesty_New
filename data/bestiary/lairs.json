@@ -16,7 +16,7 @@
       "retreat_hp_ratio": 0.25,
       "level_cap": 5,
       "max_hp": 120,
-      "destroy_gold": 25,
+      "destroy_gold": 40,
       "destroy_exp": 20,
       "pressure_min": 0
     },
@@ -33,7 +33,7 @@
       "retreat_hp_ratio": 0.3,
       "level_cap": 6,
       "max_hp": 170,
-      "destroy_gold": 40,
+      "destroy_gold": 65,
       "destroy_exp": 35,
       "pressure_min": 0
     },
@@ -50,7 +50,7 @@
       "retreat_hp_ratio": 0.4,
       "level_cap": 8,
       "max_hp": 240,
-      "destroy_gold": 60,
+      "destroy_gold": 100,
       "destroy_exp": 55,
       "pressure_min": 2
     },
@@ -66,7 +66,7 @@
       "retreat_hp_ratio": 0.28,
       "level_cap": 5,
       "max_hp": 180,
-      "destroy_gold": 50,
+      "destroy_gold": 80,
       "destroy_exp": 40,
       "pressure_min": 8,
       "in_code": true
@@ -83,7 +83,7 @@
       "retreat_hp_ratio": 0.3,
       "level_cap": 5,
       "max_hp": 200,
-      "destroy_gold": 55,
+      "destroy_gold": 90,
       "destroy_exp": 45,
       "pressure_min": 10,
       "in_code": true
@@ -100,7 +100,7 @@
       "retreat_hp_ratio": 0.4,
       "level_cap": 7,
       "max_hp": 280,
-      "destroy_gold": 70,
+      "destroy_gold": 115,
       "destroy_exp": 60,
       "pressure_min": 20,
       "in_code": true
@@ -117,7 +117,7 @@
       "retreat_hp_ratio": 0.3,
       "level_cap": 7,
       "max_hp": 240,
-      "destroy_gold": 65,
+      "destroy_gold": 105,
       "destroy_exp": 55,
       "pressure_min": 33,
       "in_code": true
@@ -134,7 +134,7 @@
       "retreat_hp_ratio": 0.25,
       "level_cap": 7,
       "max_hp": 260,
-      "destroy_gold": 70,
+      "destroy_gold": 120,
       "destroy_exp": 60,
       "pressure_min": 36,
       "in_code": true

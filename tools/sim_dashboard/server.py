@@ -116,6 +116,29 @@ def init_db():
         dist_target REAL,
         extra_json TEXT
     );
+    CREATE TABLE IF NOT EXISTS goblin_decision_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id INTEGER,
+        t REAL,
+        unit_name TEXT,
+        unit_type TEXT,
+        team TEXT,
+        action TEXT,
+        prev_action TEXT,
+        target TEXT,
+        reason TEXT,
+        score REAL,
+        alt1_action TEXT,
+        alt1_score REAL,
+        alt2_action TEXT,
+        alt2_score REAL,
+        hp REAL,
+        hp_max REAL,
+        motivation REAL,
+        danger REAL,
+        dist_target REAL,
+        extra_json TEXT
+    );
     CREATE TABLE IF NOT EXISTS world_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         run_id INTEGER,
@@ -123,6 +146,12 @@ def init_db():
         event TEXT,
         meta_json TEXT
     );
+    CREATE INDEX IF NOT EXISTS idx_run_counters_run ON run_counters(run_id);
+    CREATE INDEX IF NOT EXISTS idx_state_samples_run ON run_state_samples(run_id);
+    CREATE INDEX IF NOT EXISTS idx_goblin_snapshots_run ON goblin_snapshots(run_id);
+    CREATE INDEX IF NOT EXISTS idx_decision_events_run ON decision_events(run_id);
+    CREATE INDEX IF NOT EXISTS idx_goblin_decision_events_run ON goblin_decision_events(run_id);
+    CREATE INDEX IF NOT EXISTS idx_world_events_run ON world_events(run_id);
     ''')
     # Миграция старых баз: колонки источника/сессии/тегов для разметки живых прогонов.
     cols = {row[1] for row in conn.execute('PRAGMA table_info(runs)').fetchall()}
@@ -204,6 +233,13 @@ def ingest_run(payload):
         ))
     for d in (payload.get('decisions') or [])[:5000]:
         cur.execute('''INSERT INTO decision_events(run_id,t,unit_name,unit_type,team,action,prev_action,target,reason,score,alt1_action,alt1_score,alt2_action,alt2_score,hp,hp_max,motivation,danger,dist_target,extra_json)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', (
+            run_id, d.get('t'), d.get('unit_name'), d.get('unit_type'), d.get('team'), d.get('action'), d.get('prev_action'),
+            d.get('target'), d.get('reason'), d.get('score'), d.get('alt1_action'), d.get('alt1_score'), d.get('alt2_action'), d.get('alt2_score'),
+            d.get('hp'), d.get('hp_max'), d.get('motivation'), d.get('danger'), d.get('dist_target'), json.dumps(d.get('extra') or {}, ensure_ascii=False)
+        ))
+    for d in (payload.get('goblin_decisions') or [])[:5000]:
+        cur.execute('''INSERT INTO goblin_decision_events(run_id,t,unit_name,unit_type,team,action,prev_action,target,reason,score,alt1_action,alt1_score,alt2_action,alt2_score,hp,hp_max,motivation,danger,dist_target,extra_json)
                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', (
             run_id, d.get('t'), d.get('unit_name'), d.get('unit_type'), d.get('team'), d.get('action'), d.get('prev_action'),
             d.get('target'), d.get('reason'), d.get('score'), d.get('alt1_action'), d.get('alt1_score'), d.get('alt2_action'), d.get('alt2_score'),
@@ -588,6 +624,7 @@ def query_run(run_id):
         item['state_samples'].setdefault(x['side'], {})[x['state']] = x['samples']
     item['goblins'] = [dict(x) for x in conn.execute('SELECT * FROM goblin_snapshots WHERE run_id=? ORDER BY id', (run_id,)).fetchall()]
     item['decisions'] = [dict(x) for x in conn.execute('SELECT * FROM decision_events WHERE run_id=? ORDER BY id DESC LIMIT 300', (run_id,)).fetchall()]
+    item['goblin_decisions'] = [dict(x) for x in conn.execute('SELECT * FROM goblin_decision_events WHERE run_id=? ORDER BY id DESC LIMIT 300', (run_id,)).fetchall()]
     item['decision_reasons'] = [dict(x) for x in conn.execute('''
         SELECT action, reason, COUNT(*) as n, AVG(score) as avg_score
         FROM decision_events WHERE run_id=? GROUP BY action, reason ORDER BY n DESC LIMIT 100''', (run_id,)).fetchall()]

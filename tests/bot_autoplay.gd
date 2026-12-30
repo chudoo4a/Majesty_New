@@ -1881,7 +1881,22 @@ func _sample(main_node: Node) -> void:
 		_max_pressure_level = pressure_now
 	if thp > 0 and thp < _king_hp_min:
 		_king_hp_min = thp
-	var sample_entry: Dictionary = {"t": snappedf(elapsed, 0.1), "g": g_states, "e": e_states, "g_alive": goblins.size(), "e_alive": enemies.size(), "kx": kx, "ky": ky, "tx": tx, "ty": ty, "khp": thp, "p": pressure_now}
+	var kt: bool = false
+	var ca: int = 0
+	var cn: int = 0
+	if main_node.king != null and is_instance_valid(main_node.king):
+		if "has_target" in main_node.king:
+			kt = bool(main_node.king.has_target)
+		if "attached_carriers" in main_node.king:
+			ca = int(main_node.king.attached_carriers)
+		if "carriers_needed" in main_node.king:
+			cn = int(main_node.king.carriers_needed)
+	var keys_now: int = 0
+	if "expedition" in main_node and main_node.expedition != null and is_instance_valid(main_node.expedition) and "keys_collected" in main_node.expedition:
+		keys_now = int(main_node.expedition.keys_collected)
+	elif "sim_stats" in main_node:
+		keys_now = int(main_node.sim_stats.get("key_fragments_collected", 0))
+	var sample_entry: Dictionary = {"t": snappedf(elapsed, 0.1), "g": g_states, "e": e_states, "g_alive": goblins.size(), "e_alive": enemies.size(), "kx": kx, "ky": ky, "kt": kt, "tx": tx, "ty": ty, "khp": thp, "p": pressure_now, "ca": ca, "cn": cn, "keys": keys_now}
 	if long_run:
 		var lairs_alive: int = 0
 		for l: Variant in main_node.lairs:

@@ -20,6 +20,7 @@ signal carrier_count_changed(count: int, needed: int)
 
 var hp: int = 100
 var attached_carriers: int = 0
+var relay_lock: float = 0.0
 var under_attack_timer: float = 0.0
 var last_attacker: Node = null
 var last_attacker_timer: float = 0.0
@@ -278,6 +279,7 @@ func _process(delta: float) -> void:
 		queue_redraw()
 		return
 	under_attack_timer = maxf(0.0, under_attack_timer - delta)
+	relay_lock = maxf(0.0, relay_lock - delta)
 	last_attacker_timer = maxf(0.0, last_attacker_timer - delta)
 	if last_attacker_timer <= 0.0:
 		last_attacker = null

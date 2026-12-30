@@ -99,7 +99,14 @@ static func execute(g: Variant, ctx: Dictionary) -> void:
 					g._stat("attack_lair_new_target")
 		"wander":
 			g._clear_intents()
-			if g.state != g.State.WANDER:
+			if g._idle_fallback_target != Vector2.ZERO:
+				var fb_t: Vector2 = g._idle_fallback_target
+				g._idle_fallback_target = Vector2.ZERO
+				g._cancel_roam()
+				if g.state != g.State.MOVE_TO_TARGET or g.path.is_empty() or g.target_pos.distance_to(fb_t) > 10.0:
+					g._go_to(fb_t)
+				g.state = g.State.MOVE_TO_TARGET
+			elif g.state != g.State.WANDER:
 				g.state = g.State.WANDER
 				g._pick_wander_target()
 			elif g.path.is_empty() or g._arrived_at_target():
