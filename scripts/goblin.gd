@@ -4322,7 +4322,6 @@ func _find_raid_candidate() -> Dictionary:
 	var mark: Node2D = _find_nearest_stimulus("village_raid")
 	var marked_vid: int = int(mark.target_village) if mark != null and ("target_village" in mark) else -1
 	var greed: float = float(drives.get("greed", 0.0))
-	var loot_w_raid: float = _profile_weight("loot_weight")
 	var marked := marked_vid >= 0
 	var radius := RAID_MARKED_RADIUS if marked else 280.0
 	if not marked and personality != "greedy" and greed < 0.45:
@@ -4345,12 +4344,12 @@ func _find_raid_candidate() -> Dictionary:
 		if marked:
 			if ratio < RAID_MIN_RATIO_MARKED:
 				continue
-			score = 1.05 + 0.15 * greed * loot_w_raid + 0.10 * _bravado() - 0.25 * float(drives.get("fear", 0.0)) + minf(0.20, ratio * 0.10)
+			score = 1.05 + 0.15 * greed + 0.10 * _bravado() - 0.25 * float(drives.get("fear", 0.0)) + minf(0.20, ratio * 0.10)
 			reason = "village_bounty"
 		else:
 			if ratio < RAID_MIN_RATIO_GREEDY or not _free_for_self():
 				continue
-			score = 0.55 + 0.25 * greed * loot_w_raid + 0.10 * _bravado() - 0.15 * float(drives.get("fear", 0.0))
+			score = 0.55 + 0.25 * greed + 0.10 * _bravado() - 0.15 * float(drives.get("fear", 0.0))
 			reason = "greedy_raid"
 			required = RAID_MIN_RATIO_GREEDY
 		if score > best_score:

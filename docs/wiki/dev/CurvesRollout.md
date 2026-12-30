@@ -1,7 +1,7 @@
 # План внедрения кривых отклика (коллективный, трио)
 
 > **Авторы:** основной агент (сведение) + `ai-tuner` (поведение/код) + `gamedev-analyst`
-> (замер/баланс), 30.12.2026. **Статус: Этап0–5 выполнены.** 0–2 — побитово baseline; этап 3 — инфраструктурный
+> (замер/баланс), 30.12.2026. **Статус: Этап0–6 выполнены (6 — веса отклонены).** 0–2 — побитово baseline; этап 3 — инфраструктурный
 > (0-дельта: `drives["hunger"]` не читается Utility AI); **этап 4 (fear) принят 30.12.2026**
 > (`run_tests` 2375/0; серия r8_fear: 28/30, effect точечный — 1 сид из 30 `stealth_103`;
 > `drv_fear` brave −37%, greedy/coward +12%, osc без роста; deaths avg 5.97→6.3 ≤6.92;
@@ -153,8 +153,15 @@ raid `0.10*_bravado()`, lair `*0.10`), не трогать `0.12*brav_eff` в б
 регрессия PASS (mismatches 1/12, deaths 7.08, seconds −10.3%). Причина: ±10% на carry_score
 (±0.06–0.09) ≈ `NEEDS_SWITCH_MARGIN=0.08` → бьёт прямо в порог переключения. `carry_weight`
 оставлен в PRESETS как «не применяется», `_profile_weight` сохранён для других весов.
-**Шаг B — `loot_weight`:** применяется к 4 greed-слагаемым (greedy 1.2 / coward 0.8 /
-normal,brave 1.0); тесты 2390/0; прогоны r12_loot + регрессия — в работе.
+**Шаг B — `loot_weight` (ОТКЛОНЁН, откачен):** 4 greed-слагаемых × `loot_weight` (greedy 1.2 /
+coward 0.8). Серия r12_loot vs r10_card2: 30/30 (aggressive 9→10), deaths 6.7, но
+**raids 125→72 (−42%)**, village_looted 7→1, `gold_picked` flat 2177→2181, золото stealth −43%/
+aggressive −26%, `flee_started` +32%, osc_index +15.7%; регрессия PASS(mismatches 2/12, deaths 7.17).
+Причина: loot_weight масштабирует и кучи, и рейд-score → greedy уходит в золото; амплитуда
+±0.013–0.035 ниже шума RNG-каскада. **Этап 6 закрыт выводом:** `carry/raid/loot/bravado_weight`
+±10–20% на слагаемых 0.1–0.3 лежат ниже шума и порога `NEEDS_SWITCH_MARGIN=0.08`; веса в PRESETS
+оставлены «не применяются», `_profile_weight` сохранён. Чистый повтор возможен только
+отдельно: `raid_weight` (unmarked raid + `plan.score`, 1.05/0.75/1.0) на long-серии.
 
 ## Этап 6 (исходный план) — веса кандидатов
 

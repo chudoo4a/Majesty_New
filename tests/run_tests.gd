@@ -8348,27 +8348,7 @@ func _test_profile_weights() -> void:
 		"profile weights: carry_weight not applied (step A rejected, identical carry_score)")
 	k.free()
 	g.free()
-	# Этап6 шаг B: loot_weight (greedy 1.2) масштабирует greed-слагаемое raid-score (0.25*greed).
-	var world2 = StubWorld.new()
-	var king2 = StubKing.new()
-	var g2 = load("res://scripts/goblin.gd").new()
-	g2.world = world2
-	g2.king = king2
-	g2.hp = g2.max_hp
-	g2.attack_damage = 50
-	var vill = load("res://scripts/village.gd").new()
-	vill.village_id = 1
-	vill.position = Vector2(100, 0)
-	world2.villages_list = [vill]
-	g2.drives["greed"] = 0.5
-	g2.drives["fear"] = 0.0
-	g2.personality = "normal"
-	var sc_n: float = float(g2._find_raid_candidate().get("score", 0.0))
-	g2.personality = "greedy"
-	var sc_g: float = float(g2._find_raid_candidate().get("score", 0.0))
-	_assert(sc_n > 0.0 and absf((sc_g - sc_n) - 0.025) < 0.0005,
-		"profile weights: loot_weight scales greed term in raid score (1.0 vs 1.2)")
-	vill.free(); g2.free(); king2.free(); world2.free()
+
 	print("[TEST] profile_weights done")
 
 func _test_ai_curves() -> void:

@@ -391,8 +391,7 @@ static func evaluate_lair_candidate(g: Variant, policy_pref: String, under_attac
 			best_lair_plan = g._best_lair_attack_plan()
 		if best_lair_plan.has("target") and best_lair_plan["target"] != null and not best_lair_plan.get("rejected", false):
 			var ls: float = float(best_lair_plan["score"]) + g._bounty_bonus_for_target(best_lair_plan["target"])
-			var loot_w_lair: float = float(g._profile_weight("loot_weight")) if g.has_method("_profile_weight") else 1.0
-			ls += float(g.drives.get("greed", 0.0)) * 0.10 * loot_w_lair + float(g.drives.get("bravado", 0.0)) * 0.10
+			ls += float(g.drives.get("greed", 0.0)) * 0.10 + float(g.drives.get("bravado", 0.0)) * 0.10
 			ls += g._policy_bonus_for("attack_lair", 0.25, g.POLICY_BONUS_MAX)
 			candidates.append({"action":"attack_lair","score":ls,"reason":"lair_bounty","ratio":float(best_lair_plan.get("ratio",0.0)),"required":float(best_lair_plan.get("required",0.0)),"target":best_lair_plan["target"]})
 			if ls > best_score:

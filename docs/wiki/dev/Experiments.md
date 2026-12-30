@@ -459,6 +459,18 @@ coward 1.1). Серия r11_carry vs r10_card2: 29/30 (10/10, 10/10, 9/10), deat
 (±0.06–0.09) ≈ порогу гистерезиса 0.08. Решение ai-tuner: откатить (вес в PRESETS
 «не применяется»); шаг B — `loot_weight`.
 
+## Кривые: этап 6 шаг B — loot_weight (30.12.2026, отклонён/откачен); этап 6 закрыт
+
+`loot_weight` на 4 greed-слагаемых (greedy 1.2 / coward 0.8). Серия r12_loot vs r10_card2:
+30/30 (10/10, 10/10, 10/10; aggressive 9→10), deaths 6.8/5.6/7.7 (avg 6.7), gold 98.7/79.0/47.9
+(stealth −43%, aggressive −26%), gold_picked 2181 (flat), **raids 72 (−42%)**, village_looted 1,
+flee_started 1423 (+32%), attack_started +5.5%, osc_index +15.7%, aba_10s −2%, switches +6%,
+close_gap −7%; регрессия PASS (mismatches 2/12 — 102/106, deaths 7.17, seconds −8.3%).
+Решение ai-tuner: **откат** (raids/gold не по гипотезе; плюсы — RNG-каскад; loot_weight
+масштабирует и кучи, и рейд). Итог этапа 6: оба шага (carry_weight, loot_weight) отклонены,
+веса в PRESETS не применяются; `_profile_weight` оставлен. Следующий — этап 7 (bell/work —
+требует решения трио; драйва work нет) → этап 8 (финал).
+
 ## Что проверять в следующих экспериментах
 
 - Серии из нескольких карт с переносом лидеров (рост силы отряда).
