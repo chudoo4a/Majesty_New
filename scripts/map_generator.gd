@@ -71,6 +71,9 @@ var river_dist: Array = []
 # --- Биомные объекты (этап 1: сетка/визуал/API, без влияния на ИИ и AStar) ---
 var object_grid: PackedByteArray = PackedByteArray() # 0 = пусто, 1..N = индекс в _object_ids
 var _object_ids: PackedStringArray = PackedStringArray()
+var small_grid: PackedByteArray = PackedByteArray()
+var decal_grid: PackedByteArray = PackedByteArray()
+var _biome_class_indices: Dictionary = {}
 var _object_defs: Array[Dictionary] = []
 var _biome_object_indices: Dictionary = {} # biome -> Array[int] (1-based)
 var _object_images: Dictionary = {} # int index -> Image (ленивая загрузка для чанков)
@@ -1506,63 +1509,116 @@ func place_decoration_hutors(count_min: int = 16, count_max: int = 24, avoid_cel
 	generation_report["hutors"] = decoration_hutors.size()
 	return decoration_hutors.size()
 
+func _class_ids(cls: String, biome: String) -> Array:
+	var by_class: Dictionary = _biome_class_indices.get(cls, {})
+	return by_class.get(biome, [])
+
+func _dom_weight_at(x: int, y: int, dom: String) -> float:
+	if weight_grid.size() != 4:
+		return 1.0
+	var bi: int = ["meadow", "dark_forest", "bog", "rocky_ridge"].find(dom)
+	if bi < 0:
+		return 0.7
+	return clampf(float(weight_grid[bi][y * map_width + x]), 0.0, 1.0)
+
+func _has_edge_bonus(x: int, y: int, dom: String) -> bool:
+	var r: int = 4
+	for yy in range(maxi(0, y - r), mini(map_height - 1, y + r) + 1):
+		for xx in range(maxi(0, x - r), mini(map_width - 1, x + r) + 1):
+			if str(biome_grid[yy][xx]) != dom:
+				return true
+	return false
+
+func _is_shade_source(def: Dictionary) -> bool:
+	var id: String = str(def.get("id", ""))
+	return id.find("spruce") >= 0 or id.find("tree") >= 0 or id.find("stump") >= 0
+
+func _shade_near(x: int, y: int) -> bool:
+	for yy in range(maxi(0, y - 5), mini(map_height - 1, y + 5) + 1):
+		for xx in range(maxi(0, x - 5), mini(map_width - 1, x + 5) + 1):
+			var oi: int = int(object_grid[yy * map_width + xx])
+			if oi > 0 and oi <= _object_defs.size() and _is_shade_source(_object_defs[oi - 1]):
+				return true
+	return false
+
+func _object_cell_ok(x: int, y: int) -> bool:
+	if int(grid[y][x]) == 1:
+		return false
+	var cell := Vector2i(x, y)
+	if is_site_reserved(cell, 2):
+		return false
+	if route_dist.size() > y and route_dist[y].size() > x and int(route_dist[y][x]) <= 4:
+		return false
+	if road_dist.size() > y and road_dist[y].size() > x and int(road_dist[y][x]) <= 0:
+		return false
+	if river_dist.size() > y and river_dist[y].size() > x and int(river_dist[y][x]) <= 0:
+		return false
+	if ford_cells.has(cell):
+		return false
+	return true
+
+## Этап5 MapgenSpecReview: скаттер 4 прохода (спека §4):
+## 1) крупные — сетка 6 (±2), prob = вес*шум(0.05), занятость r3 (не ближе 6);
+## 2) средние — сетка 3 (±1), prob = вес*0.5 + опушка 0.2, не ближе 2 к крупным, занятость r2;
+## 3) мелкие — шаг 1, prob = вес*0.6, без занятости; грибы (needs_shade) только в радиусе 5 от дерева/пня;
+## 4) декали — prob 0.05 (плоские пятна поверх).
+## Объекты не ставятся на дорогу/деревню/резерв/тракт/реку/брод.
 func place_biome_objects() -> void:
 	var total_cells: int = maxi(0, map_width) * maxi(0, map_height)
 	if object_grid.size() != total_cells:
 		object_grid.resize(total_cells)
 	if total_cells > 0:
 		object_grid.fill(0)
+	if small_grid.size() != total_cells:
+		small_grid.resize(total_cells)
+	if total_cells > 0:
+		small_grid.fill(0)
+	if decal_grid.size() != total_cells:
+		decal_grid.resize(total_cells)
+	if total_cells > 0:
+		decal_grid.fill(0)
 	_ensure_object_catalog()
 	# Фикстуры и малые карты (≤160×120) не получают объектов — их поведение не меняется.
 	if _is_small_map() or map_width * map_height <= 160 * 120 or _object_defs.is_empty():
 		_update_object_report()
 		_invalidate_object_chunk_textures()
 		return
-	var sc: float = float(map_width * map_height) / 76800.0
-	var chance: float = clampf(0.16 * sc, 0.0, 0.25)
-	if chance <= 0.0:
-		_update_object_report()
-		_invalidate_object_chunk_textures()
-		return
-	var solid_mask: PackedByteArray = PackedByteArray()
-	solid_mask.resize(total_cells)
-	solid_mask.fill(0)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = (int(map_seed) * 2654435761 + 7717) & 0x7FFFFFFF
-	for y in range(map_height):
-		var row_wall: Array = grid[y]
-		var row_biome: Array = biome_grid[y] if y < biome_grid.size() else []
-		var row_route_dist: Array = route_dist[y] if y < route_dist.size() else []
-		var row_road_dist: Array = road_dist[y] if y < road_dist.size() else []
-		var row_river_dist: Array = river_dist[y] if y < river_dist.size() else []
-		var base: int = y * map_width
-		for x in range(map_width):
-			if int(row_wall[x]) == 1:
+	var mod := FastNoiseLite.new()
+	mod.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	mod.seed = (int(map_seed) * 2654435761 + 4242) & 0x7FFFFFFF
+	mod.frequency = 0.05
+	var occupied := PackedByteArray()
+	occupied.resize(total_cells)
+	occupied.fill(0)
+	var occ_mid := PackedByteArray()
+	occ_mid.resize(total_cells)
+	occ_mid.fill(0)
+	# --- Проход 1: крупные (сетка 6 ±2, занятость r3) ---
+	for gy in range(3, map_height - 3, 6):
+		for gx in range(3, map_width - 3, 6):
+			var x: int = clampi(gx + rng.randi_range(-2, 2), 0, map_width - 1)
+			var y: int = clampi(gy + rng.randi_range(-2, 2), 0, map_height - 1)
+			if not _object_cell_ok(x, y):
 				continue
-			var biome: String = str(row_biome[x]) if x < row_biome.size() else "meadow"
-			var ids_v: Variant = _biome_object_indices.get(biome, null)
-			if ids_v == null:
+			# Обочины: крупные (деревья/валуны) не ближе 2 клеток от края дорожной полосы.
+			if road_dist.size() > y and road_dist[y].size() > x and int(road_dist[y][x]) <= 2:
 				continue
-			if rng.randf() > chance:
+			var dom: String = str(biome_grid[y][x])
+			var ids: Array = _class_ids("large", dom)
+			if ids.is_empty():
 				continue
-			var cell := Vector2i(x, y)
-			if is_site_reserved(cell, 2):
+			var w: float = _dom_weight_at(x, y, dom)
+			var mn: float = mod.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
+			if rng.randf() > w * mn:
 				continue
-			if x < row_route_dist.size() and int(row_route_dist[x]) <= 4:
+			if int(occupied[y * map_width + x]) != 0:
 				continue
-			if x < row_road_dist.size() and int(row_road_dist[x]) <= 0:
-				continue
-			if x < row_river_dist.size() and int(row_river_dist[x]) <= 0:
-				continue
-			if ford_cells.has(cell):
-				continue
-			var ids: Array = ids_v
 			var pick_i: int = int(ids[rng.randi_range(0, ids.size() - 1)])
 			var def: Dictionary = _object_defs[pick_i - 1]
 			if bool(def.get("solid", false)):
-				if solid_mask[base + x] != 0:
-					continue
-				if x < row_road_dist.size() and int(row_road_dist[x]) <= 1:
+				if road_dist.size() > y and road_dist[y].size() > x and int(road_dist[y][x]) <= 1:
 					continue
 				var open_n: int = 0
 				for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
@@ -1572,10 +1628,65 @@ func place_biome_objects() -> void:
 						open_n += 1
 				if open_n < 3:
 					continue
-				for my in range(maxi(0, y - 2), mini(map_height, y + 3)):
-					for mx in range(maxi(0, x - 2), mini(map_width, x + 3)):
-						solid_mask[my * map_width + mx] = 1
-			object_grid[base + x] = pick_i
+			for my in range(maxi(0, y - 3), mini(map_height, y + 4)):
+				for mx in range(maxi(0, x - 3), mini(map_width, x + 4)):
+					occupied[my * map_width + mx] = 1
+			object_grid[y * map_width + x] = pick_i
+	# --- Проход 2: средние (сетка 3 ±1, опушка +0.2, не ближе 2 к крупным, занятость r2) ---
+	for gy in range(2, map_height - 2, 3):
+		for gx in range(2, map_width - 2, 3):
+			var x2: int = clampi(gx + rng.randi_range(-1, 1), 0, map_width - 1)
+			var y2: int = clampi(gy + rng.randi_range(-1, 1), 0, map_height - 1)
+			if not _object_cell_ok(x2, y2):
+				continue
+			var dom2: String = str(biome_grid[y2][x2])
+			var ids2: Array = _class_ids("mid", dom2)
+			if ids2.is_empty():
+				continue
+			var w2: float = _dom_weight_at(x2, y2, dom2)
+			var prob: float = w2 * 0.5 + (0.2 if _has_edge_bonus(x2, y2, dom2) else 0.0)
+			if rng.randf() > prob:
+				continue
+			if int(occupied[y2 * map_width + x2]) != 0 or int(occ_mid[y2 * map_width + x2]) != 0:
+				continue
+			var pick2: int = int(ids2[rng.randi_range(0, ids2.size() - 1)])
+			for my2 in range(maxi(0, y2 - 2), mini(map_height, y2 + 3)):
+				for mx2 in range(maxi(0, x2 - 2), mini(map_width, x2 + 3)):
+					occ_mid[my2 * map_width + mx2] = 1
+			object_grid[y2 * map_width + x2] = pick2
+	# --- Проход 3: мелкие (шаг 1, prob = вес*0.6; грибы в тени) ---
+	for y3 in range(map_height):
+		for x3 in range(map_width):
+			if not _object_cell_ok(x3, y3):
+				continue
+			var dom3: String = str(biome_grid[y3][x3])
+			var ids3: Array = _class_ids("small", dom3)
+			if ids3.is_empty():
+				continue
+			var w3: float = _dom_weight_at(x3, y3, dom3)
+			var prob3: float = w3 * 0.6
+			# Обочина: у дороги повышенный вес травы/камней (мелкие +25%).
+			if road_dist.size() > y3 and road_dist[y3].size() > x3 and int(road_dist[y3][x3]) <= 2:
+				prob3 *= 1.25
+			if rng.randf() > prob3:
+				continue
+			var pick3: int = int(ids3[rng.randi_range(0, ids3.size() - 1)])
+			var def3: Dictionary = _object_defs[pick3 - 1]
+			if bool(def3.get("needs_shade", false)) and not _shade_near(x3, y3):
+				continue
+			small_grid[y3 * map_width + x3] = pick3
+	# --- Проход 4: декали (prob 0.05) ---
+	for y4 in range(map_height):
+		for x4 in range(map_width):
+			if not _object_cell_ok(x4, y4):
+				continue
+			var dom4: String = str(biome_grid[y4][x4])
+			var ids4: Array = _class_ids("decal", dom4)
+			if ids4.is_empty():
+				continue
+			if rng.randf() > 0.05:
+				continue
+			decal_grid[y4 * map_width + x4] = int(ids4[rng.randi_range(0, ids4.size() - 1)])
 	_update_object_report()
 	_invalidate_object_chunk_textures()
 
@@ -1603,6 +1714,13 @@ func _ensure_object_catalog() -> void:
 		if not _biome_object_indices.has(biome):
 			_biome_object_indices[biome] = []
 		(_biome_object_indices[biome] as Array).append(idx)
+		var cls: String = str(def.get("size_class", "mid"))
+		if not _biome_class_indices.has(cls):
+			_biome_class_indices[cls] = {}
+		var by_b: Dictionary = _biome_class_indices[cls]
+		if not by_b.has(biome):
+			by_b[biome] = []
+		(by_b[biome] as Array).append(idx)
 
 func _update_object_report() -> void:
 	var total: int = 0
@@ -1618,6 +1736,16 @@ func _update_object_report() -> void:
 		if oi <= _object_defs.size() and bool(_object_defs[oi - 1].get("solid", false)):
 			solid_count += 1
 	var cells: int = maxi(1, map_width * map_height)
+	var small_cnt: int = 0
+	for si in range(small_grid.size()):
+		if int(small_grid[si]) > 0 and int(small_grid[si]) <= _object_ids.size():
+			small_cnt += 1
+	var decal_cnt: int = 0
+	for di in range(decal_grid.size()):
+		if int(decal_grid[di]) > 0 and int(decal_grid[di]) <= _object_ids.size():
+			decal_cnt += 1
+	generation_report["biome_object_small"] = small_cnt
+	generation_report["biome_object_decals"] = decal_cnt
 	generation_report["biome_object_count"] = total
 	generation_report["biome_objects_by_id"] = by_id
 	generation_report["biome_object_solid"] = solid_count
@@ -2579,7 +2707,12 @@ func _overlay_hutors(img: Image, x0: int, y0: int, x1: int, y1: int, ts: int) ->
 		img.blend_rect(scaled, Rect2i(sx0, sy0, sx1 - sx0, sy1 - sy0), Vector2i(dst_x + sx0, dst_y + sy0))
 
 func _overlay_biome_objects(img: Image, x0: int, y0: int, x1: int, y1: int, ts: int) -> void:
-	if object_grid.size() != map_width * map_height or _object_defs.is_empty():
+	_overlay_object_layer(img, x0, y0, x1, y1, ts, object_grid)
+	_overlay_object_layer(img, x0, y0, x1, y1, ts, small_grid)
+	_overlay_object_layer(img, x0, y0, x1, y1, ts, decal_grid)
+
+func _overlay_object_layer(img: Image, x0: int, y0: int, x1: int, y1: int, ts: int, layer: PackedByteArray) -> void:
+	if layer.size() != map_width * map_height or _object_defs.is_empty():
 		return
 	_ensure_object_images()
 	if _object_images.is_empty():
@@ -2596,7 +2729,7 @@ func _overlay_biome_objects(img: Image, x0: int, y0: int, x1: int, y1: int, ts: 
 	for y in range(gy0, gy1):
 		var base: int = y * map_width
 		for x in range(gx0, gx1):
-			var oi: int = int(object_grid[base + x])
+			var oi: int = int(layer[base + x])
 			if oi <= 0:
 				continue
 			var src: Image = _object_images.get(oi, null) as Image

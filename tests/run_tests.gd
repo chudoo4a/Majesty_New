@@ -1441,10 +1441,26 @@ func _test_biome_objects_in_maps() -> void:
 			"biome_objects map: cover mult from catalog")
 		_assert(absf(m.get_object_move_mult_at_world(cpos) - float(cdef.get("move_mult", 1.0))) < 0.0001,
 			"biome_objects map: move mult from catalog")
+	# Этап5: 4-проходный скаттер — слои small/decal, грибы только в тени.
+	_assert(int(rep.get("biome_object_small", 0)) > 0 and int(rep.get("biome_object_decals", 0)) > 0,
+		"mapgen scatter: small and decal layers placed")
+	var shade_bad: int = 0
+	for y5 in range(m.map_height):
+		for x5 in range(m.map_width):
+			var si5: int = int(m.small_grid[y5 * m.map_width + x5])
+			if si5 <= 0:
+				continue
+			var sdef5: Dictionary = objs.get(m._object_ids[si5 - 1], {})
+			if bool(sdef5.get("needs_shade", false)) and not m._shade_near(x5, y5):
+				shade_bad += 1
+	_assert(shade_bad == 0, "mapgen scatter: mushrooms only in shade (bad=%d)" % shade_bad)
 	# Детерминизм и исключение новых резерваций при повторной расстановке.
 	var saved_grid: PackedByteArray = m.object_grid.duplicate()
+	var saved_small: PackedByteArray = m.small_grid.duplicate()
+	var saved_decal: PackedByteArray = m.decal_grid.duplicate()
 	m.place_biome_objects()
-	_assert(m.object_grid == saved_grid, "biome_objects map: deterministic by seed")
+	_assert(m.object_grid == saved_grid and m.small_grid == saved_small and m.decal_grid == saved_decal,
+		"biome_objects map: deterministic by seed (all layers)")
 	if cover_cell.x >= 0:
 		m.reserve_site("village", cover_cell, 2)
 		m.place_biome_objects()

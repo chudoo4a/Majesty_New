@@ -483,6 +483,19 @@ close_gap −7%; регрессия PASS (mismatches 2/12 — 102/106, deaths 7.
 - Регрессия 12×1200 (против baseline 4cbaa6f): **12W/0L** (mismatch 1/12: 106 lost→won),
   deaths 6.92→4.75, seconds 397.9→328.5 (−17.4%), progress 98.58→99.83 — PASS.
 
+## Карта: этап 4 (схема C) и этап 5 (скаттер 4 прохода + декали) — 30.12.2026
+
+- 4а: весовые правила деревень (`get_biome_weight_avg`): meadow/old_road/dark_forest — w_bog+w_rocky<0.4;
+  bog — w_bog≥0.4; rocky — w_rocky≥0.4.
+- 4б: 16–24 декор-хутора — 3 процедурных PNG 96×96 (`hutor_a/b/c`, `generate_hutors.py`), размещение
+  (meadow/dark_forest, вне резервов, ≥10 от деревень), ответвления A* к сети (`hutors` параметр),
+  запекание `_overlay_hutors`; `tools/sync` копирует `assets/textures/villages/`.
+- 5: `objects.json` `size_class` (large 22/mid 23/small 20/decal 10, `needs_shade`), 4-проходный
+  скаттер (сетки 6/3/1, занятость r3/r2, опушка +0.2, грибы в тени, обочины: крупные ≤2 от дороги,
+  мелкие ×1.25), слои `small_grid`/`decal_grid` + оверлей по трём слоям; отчёт small/decals.
+  На 320×240: large+mid 2106 (41 тип), small 19552, decals 2246.
+- Гейты: `run_tests` 2404/0, `campaign_maps` failures=0.
+
 ## Что проверять в следующих экспериментах
 
 - Серии из нескольких карт с переносом лидеров (рост силы отряда).
