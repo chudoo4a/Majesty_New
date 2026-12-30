@@ -33,6 +33,9 @@ for d in "${dests[@]}"; do
     cp "$ROOT/assets/ui/ui_manifest.json" "$d/assets/ui/ui_manifest.json"
     mkdir -p "$d/assets/sprites/biome_objects"
     rsync -a --delete --exclude '*.import' "$ROOT/assets/sprites/biome_objects/" "$d/assets/sprites/biome_objects/"
+    # Текстуры деревень и декор-хуторы (этап 4б): village_*.png + hutor_*.png.
+    mkdir -p "$d/assets/textures/villages"
+    rsync -a --delete --exclude '*.import' "$ROOT/assets/textures/villages/" "$d/assets/textures/villages/"
     rsync -a --delete "$ROOT/docs/wiki/" "$d/docs/wiki/"
     rsync -a "$ROOT/docs/prompts/" "$d/docs/prompts/"
     cp "$ROOT/AGENTS.md" "$d/AGENTS.md"
