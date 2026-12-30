@@ -467,6 +467,7 @@ func _init() -> void:
 	_test_ai_threat_events()
 	_test_ai_curves()
 	_test_ai_profiles()
+	_test_drive_telemetry()
 	print("[TEST] Done. passed=%d failed=%d" % [_passed, _failed])
 	if _failed > 0:
 		quit(1)
@@ -8070,6 +8071,43 @@ func _test_ai_threat_events() -> void:
 		"AI threat: king attack notifies nearby goblins immediately")
 	m.free(); kk.free(); enemy.free(); g.free(); sw.free(); sk.free(); sm.free(); pmap.free()
 	print("[TEST] ai_threat_events done")
+
+func _test_drive_telemetry() -> void:
+	# Этап0 CurvesRollout.md: аддитивная телеметрия драйвов в main.record_decision.
+	var M = load("res://scripts/main.gd")
+	var m = M.new()
+	var d1 := {"team": "goblin", "action": "wander", "extra": {
+		"personality": "brave",
+		"drives": {"fear": 0.4, "hunger": 0.2, "greed": 0.6, "fatigue": 0.1, "safety": 0.5},
+		"curves": {"hunger": "identity"}}}
+	m.record_decision(d1)
+	var st: Dictionary = m.sim_stats
+	_assert(absf(float(st.get("drv_fear_sum", 0.0)) - 0.4) < 0.001 and int(st.get("drv_fear_n", 0)) == 1,
+		"drive telemetry: fear sum/n accumulate")
+	_assert(int(st.get("drv_fear_h4", 0)) == 1, "drive telemetry: fear histogram bin4")
+	_assert(absf(float(st.get("drv_fear_sum_brave", 0.0)) - 0.4) < 0.001 and int(st.get("drv_fear_n_brave", 0)) == 1,
+		"drive telemetry: per-personality split")
+	_assert(absf(float(st.get("drv_safety_sum_brave", 0.0)) - 0.5) < 0.001,
+		"drive telemetry: safety split accumulated")
+	_assert(int(st.get("decisions_brave", 0)) == 1, "drive telemetry: decisions_brave counts")
+	_assert(int(st.get("curve_identity", 0)) == 1, "drive telemetry: curve_identity counts")
+	_assert(int(st.get("curve_applied_fear", 0)) == 0, "drive telemetry: curve counters preset to 0")
+	var d2 := {"team": "goblin", "action": "wander", "extra": {
+		"personality": "coward",
+		"drives": {"fear": 0.9, "hunger": 0.95, "greed": 0.1, "fatigue": 0.9},
+		"curves": {"hunger": "applied"}}}
+	m.record_decision(d2)
+	_assert(absf(float(st.get("drv_fear_sum", 0.0)) - 1.3) < 0.001 and int(st.get("drv_fear_h9", 0)) == 1,
+		"drive telemetry: second decision accumulates and bins")
+	_assert(int(st.get("curve_applied_hunger", 0)) == 1, "drive telemetry: curve_applied_hunger counts")
+	_assert(int(st.get("decisions_coward", 0)) == 1 and int(st.get("drv_greed_n_coward", 0)) == 1,
+		"drive telemetry: coward split counts")
+	# Негативный путь: чужая команда и решения без drives не трогают счётчики.
+	m.record_decision({"team": "enemy", "extra": {"drives": {"fear": 1.0}}})
+	m.record_decision({"team": "goblin", "extra": {"personality": "brave"}})
+	_assert(int(st.get("drv_fear_n", 0)) == 2, "drive telemetry: non-drive decisions ignored")
+	m.free()
+	print("[TEST] drive_telemetry done")
 
 func _test_ai_curves() -> void:
 	var C = load("res://scripts/goblin_curves.gd")

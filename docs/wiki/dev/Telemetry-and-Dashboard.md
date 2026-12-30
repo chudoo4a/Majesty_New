@@ -161,3 +161,23 @@ python3 server.py          # Windows: run_dashboard.bat
 **Честный статус:** в gameplay реально входят `inverse` (hunger, danger_prox), `clamp01` (safety, fear), пресетные `greed_base/loyalty_mult/flee_*-дельты`. Выбор кривой по характеру (`PRESETS[*].curves`) и веса `carry/raid/loot/bravado_weight` объявлены, но ещё не читаются при счёте драйвов — панель помечает их бейджем «не подключено».
 
 **Тесты:** `run_tests.gd` (_test_map_and_blind_tools) — +17 проверок: JSON парсится, все 7 функций существуют в `goblin_curves.gd`, пресеты бит-в-бит совпадают с `goblin_profile.PRESETS` (sync-guard), `drives` ≥4, рендерер и обе HTML-страницы содержат панель. Итого **2322/0**.
+
+## Телеметрия кривых — Этап0 (30.12.2026)
+
+`main.record_decision` аддитивно аккумулирует в `sim_stats` (попадает в `counters` SIM_JSON,
+live-файлов и дашборда, schema=2 не менялся):
+
+- `drv_<drive>_sum` / `drv_<drive>_n` — накопительные суммы/счётчики драйвов
+  `fear/hunger/greed/fatigue/safety` (по решениям гоблинов с `extra.drives`);
+- `drv_<drive>_h0..h9` — гистограммы по корзинам 0.1 для `fear/hunger/greed/fatigue`;
+- `drv_<drive>_sum_<personality>` / `drv_<drive>_n_<personality>` — разрез по характеру
+  для `fear/hunger/greed/safety` × `normal/brave/greedy/coward`;
+- `decisions_<personality>` — число решений по характерам;
+- `curve_applied_fear/hunger/greed/work`, `curve_identity` — счётчики диспетчера кривых
+  (Этап1+): `identity` — применённая кривая побитово равна старой формуле,
+  `applied_<drive>` — реальная дельта; `extra["curves"] = {"<drive>": "identity"|"applied"}`.
+
+Накопительные (не оконные): в отличие от `osc_metrics` (кольцо2000) не зависят от обрезки
+журнала. Критерий Этап0: регрессия 12×1200 побитово baseline — подтверждено (mismatches 0,
+deaths 6.92=6.92, seconds 397.88=397.88).
+

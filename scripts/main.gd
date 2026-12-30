@@ -320,6 +320,11 @@ var sim_stats := {
 	"stone_thrown": 0,
 	"carry_attached": 0,
 	"carry_relay": 0,
+	"curve_applied_fear": 0,
+	"curve_applied_hunger": 0,
+	"curve_applied_greed": 0,
+	"curve_applied_work": 0,
+	"curve_identity": 0,
 	"carry_detached": 0,
 	"reward_claimed": 0,
 	"gold_picked": 0,
@@ -488,7 +493,60 @@ var total_world_events_recorded: int:
 		return telemetry_log.events_total
 
 func record_decision(d: Dictionary) -> void:
+	_accumulate_drive_stats(d)
 	telemetry_log.add_decision(d, _world_time)
+
+# --- Этап0 плана кривых (docs/wiki/dev/CurvesRollout.md): аддитивная телеметрия ------
+# Накопительные суммы/гистограммы драйвов и разрез по характеру для A/B этапов 3-6.
+# Только инкремент счётчиков: без RNG, без влияния на поведение (побитово baseline).
+const DRIVE_STAT_KEYS := ["fear", "hunger", "greed", "fatigue", "safety"]
+const DRIVE_HIST_KEYS := ["fear", "hunger", "greed", "fatigue"]
+const DRIVE_SPLIT_KEYS := ["fear", "hunger", "greed", "safety"]
+const DRIVE_PERSONALITIES := ["normal", "brave", "greedy", "coward"]
+
+func _accumulate_drive_stats(d: Dictionary) -> void:
+	if str(d.get("team", "")) != "goblin":
+		return
+	var extra_v: Variant = d.get("extra", null)
+	if not (extra_v is Dictionary):
+		return
+	var extra: Dictionary = extra_v
+	var drv_v: Variant = extra.get("drives", null)
+	if not (drv_v is Dictionary):
+		return
+	var drv: Dictionary = drv_v
+	var pers: String = str(extra.get("personality", ""))
+	for k: String in DRIVE_STAT_KEYS:
+		if not drv.has(k):
+			continue
+		var v: float = clampf(float(drv[k]), 0.0, 1.0)
+		var sum_k: String = "drv_%s_sum" % [k]
+		var n_k: String = "drv_%s_n" % [k]
+		sim_stats[sum_k] = float(sim_stats.get(sum_k, 0.0)) + v
+		sim_stats[n_k] = int(sim_stats.get(n_k, 0)) + 1
+		if k in DRIVE_HIST_KEYS:
+			var bin: int = int(clampf(v, 0.0, 0.9999) * 10.0)
+			var h_k: String = "drv_%s_h%d" % [k, bin]
+			sim_stats[h_k] = int(sim_stats.get(h_k, 0)) + 1
+		if k in DRIVE_SPLIT_KEYS and pers in DRIVE_PERSONALITIES:
+			var ps_k: String = "drv_%s_sum_%s" % [k, pers]
+			var pn_k: String = "drv_%s_n_%s" % [k, pers]
+			sim_stats[ps_k] = float(sim_stats.get(ps_k, 0.0)) + v
+			sim_stats[pn_k] = int(sim_stats.get(pn_k, 0)) + 1
+	if pers in DRIVE_PERSONALITIES:
+		var dec_k: String = "decisions_%s" % [pers]
+		sim_stats[dec_k] = int(sim_stats.get(dec_k, 0)) + 1
+	# extra["curves"] пишет диспетчер кривых (Этап1+): {"<drive>": "identity"|"applied"}.
+	# identity — кривая применена и побитово равна старой формуле; applied — реальная дельта.
+	var curves_v: Variant = extra.get("curves", null)
+	if curves_v is Dictionary:
+		for drive_k: Variant in (curves_v as Dictionary):
+			var tag: String = str((curves_v as Dictionary)[drive_k])
+			if tag == "identity":
+				sim_stats["curve_identity"] = int(sim_stats.get("curve_identity", 0)) + 1
+			elif tag == "applied":
+				var c_k: String = "curve_applied_%s" % [str(drive_k)]
+				sim_stats[c_k] = int(sim_stats.get(c_k, 0)) + 1
 
 # --- Запись ручных (живых) игровых прогонов ---------------------------------
 # Ручная игра автоматически сохраняется в tools/sim_dashboard/data/live_runs/ и
