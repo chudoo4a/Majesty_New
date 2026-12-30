@@ -443,7 +443,7 @@ var _fear_event_boost: float = 0.0
 # Этап1 CurvesRollout.md: диспетчер кривых по характеру. Пустой список (по умолчанию) —
 # применяются только кривые, побитово эквивалентные текущей формуле (нулевая дельта);
 # неэквивалентные ждут включения поимённо (этап3+ → ["hunger"], этап4 → +["fear"]...).
-static var curves_enabled_for: Array = ["hunger", "fear"]
+static var curves_enabled_for: Array = ["hunger", "fear", "greed"]
 # Теги применённых кривых текущего цикла решений: {"<drive>": "identity"|"applied"}.
 var _curve_tags: Dictionary = {}
 var _threat_event_cd: Dictionary = {}

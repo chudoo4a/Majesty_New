@@ -175,7 +175,7 @@
       "curves": {
         "fear": "exp_decay",
         "hunger": "linear",
-        "greed": "threshold",
+        "greed": "linear",
         "work": "threshold"
       },
       "weights": {
@@ -197,7 +197,7 @@
       "curves": {
         "fear": "quadratic",
         "hunger": "linear",
-        "greed": "threshold",
+        "greed": "linear",
         "work": "threshold"
       },
       "weights": {
@@ -241,7 +241,7 @@
       "curves": {
         "fear": "exp_decay",
         "hunger": "threshold",
-        "greed": "threshold",
+        "greed": "linear",
         "work": "threshold"
       },
       "weights": {
@@ -283,6 +283,10 @@
       {
         "item": "fear по характеру (exp_decay 1−exp(−0.6x)/0.451188, brave quadratic x²)",
         "where": "goblin.gd _apply_profile_curve (этап4)"
+      },
+      {
+        "item": "greed по характеру (linear=identity у всех 4)",
+        "where": "goblin_profile.gd PRESETS + goblin.gd curves_enabled_for"
       }
     ],
     "not_wired": [

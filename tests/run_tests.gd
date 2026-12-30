@@ -8268,6 +8268,11 @@ func _test_profile_curve_dispatch() -> void:
 	var got6: float = g3._apply_profile_curve(prof_g, "greed", greed_val, greed_val)
 	_assert(absf(got6 - greed_val) < 0.0000001 and str(g3._curve_tags.get("greed", "")) == "identity",
 		"profile curve: greedy greed linear is identity")
+	# Этап5: greed = linear (identity) у всех четырёх характеров.
+	for pname2: String in ["normal", "brave", "greedy", "coward"]:
+		var gt: float = g3._apply_profile_curve(P.for_personality(pname2), "greed", 0.35, 0.35)
+		_assert(absf(gt - 0.35) < 0.000001 and str(g3._curve_tags.get("greed", "")) == "identity",
+			"profile curve: %s greed linear is identity" % pname2)
 	var got7: float = g3._apply_profile_curve(prof_g, "fear", 0.5, 0.5)
 	_assert(absf(got7 - 0.5) < 0.0000001 and not g3._curve_tags.has("fear"),
 		"profile curve: fear exp_decay blocked while drive disabled")

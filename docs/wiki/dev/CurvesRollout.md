@@ -1,11 +1,13 @@
 # План внедрения кривых отклика (коллективный, трио)
 
 > **Авторы:** основной агент (сведение) + `ai-tuner` (поведение/код) + `gamedev-analyst`
-> (замер/баланс), 30.12.2026. **Статус: Этап0–4 выполнены.** 0–2 — побитово baseline; этап 3 — инфраструктурный
+> (замер/баланс), 30.12.2026. **Статус: Этап0–5 выполнены.** 0–2 — побитово baseline; этап 3 — инфраструктурный
 > (0-дельта: `drives["hunger"]` не читается Utility AI); **этап 4 (fear) принят 30.12.2026**
 > (`run_tests` 2375/0; серия r8_fear: 28/30, effect точечный — 1 сид из 30 `stealth_103`;
 > `drv_fear` brave −37%, greedy/coward +12%, osc без роста; deaths avg 5.97→6.3 ≤6.92;
-> `goblin_died_fleeing` +7.6% — наблюдение). Следующий — этап 5 (greed/порог рейда). Опорные материалы: `scripts/goblin_curves.gd` (7 функций),
+> `goblin_died_fleeing` +7.6% — наблюдение); **этап 5 — инфраструктурный после отката
+> мягкого порога** (`greed: linear=identity` у всех 4, `run_tests` 2384/0, 0-дельта).
+> Следующий — этап 6 (веса кандидатов: carry→raid→loot→bravado по одному). Опорные материалы: `scripts/goblin_curves.gd` (7 функций),
 > `scripts/goblin_profile.gd` (4 пресета), дашборд-панель `tools/sim_dashboard/static/curves.*`
 > (честный wiring-статус в `curves.json`).
 
@@ -99,7 +101,27 @@ flee 1100→1098, attack 2483→2498, raids 112→111; deaths avg 5.97→6.3; `d
 - **Согласование:** обязательно свериться с gamedev-analyst по метрикам до коммита. Откат —
   mapping fear→`clamp01`.
 
-## Этап 5 — `greed` (greedy: linear) и мягкий порог рейда
+## Этап 5 — `greed` (linear у всех) и мягкий порог рейда: ВЫПОЛНЕН, ПОРОГ ОТКАЧЕН (30.12.2026)
+
+**Что сделано (осталось в коде):** `PRESETS` — `greed: linear` у всех 4 характеров (identity,
+`curve_applied_greed=0`), `"greed"` в `curves_enabled_for`; `curves.json` синхронизирован;
+тесты identity по 4 характерам; `work` не подключается (драйва нет, вопрос отложен).
+
+**Попытка мягкого порога рейда (ОТКАЧЕНА):** `raid_gate = threshold(greed, 0.45, 0.08)`,
+`unmarked score *= raid_gate` у non-greedy. Результат r9_greed (10×3×600): 29/30
+(aggressive 9/10 — лучше r8 28/30), золото aggressive 41.5→61.8, raids 111→125,
+сенсоры 102/109 lost→won, но **osc-джиттер** во всех режимах: `aba_10s` 10.63→20.0 (+88%),
+`action_switches` 58.7→80.0 (+36%), `close_gap` 15.8→26.0 (+64%), при `osc_index` лишь +8.8%;
+deaths 6.3→7.1 (aggressive_108 31 смерть, stealth_108 25); регрессия PASS на границе
+(mismatches 2/12, deaths 6.92→7.5, seconds −11.2%). Механизм: промежуточные score в зоне
+0.37–0.53 пересекают `NEEDS_SWITCH_MARGIN=0.08` относительно gold/explore → вход/выход из
+рейда. **Решение ai-tuner: откат гейта** (провал по критерию `aba_10s/action_switches ≤+20%`),
+`greed linear=identity` оставлен (этап 5 инфраструктурный). Возврат выигрыша по рейдам —
+отдельным этапом: жёсткий сдвиг `greed<0.50` или веса `raid_weight`/`loot_weight` этапа 6;
+критерий повтора: `aba_10s/action_switches ≤+15%` к r8_fear во всех режимах, deaths ≤6.9,
+≥28/30, aggressive ≥8/10, сид 108 без потери.
+
+## Этап 5a (исходный план) — `greed` (greedy: linear) и мягкий порог рейда
 
 - **Что:** жёсткий шаг `greed < 0.45` (`goblin.gd:4257`) → `threshold(greed, 0.45, softness=0.08)`;
   пресет greedy `greed=linear` подключить в диспетчере для `drives["greed"]` (`:1827`) с

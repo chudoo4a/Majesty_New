@@ -433,6 +433,18 @@ attack 2483→2498, raids 112→111, deaths avg 5.97→6.3, `died_fleeing` 119�
 (страх brave падает, greedy/coward растут), гейты winrate/osc/deaths/золото в норме;
 `died_fleeing` +7.6% на одном сиде — наблюдение. Регрессия 12×1200: см. `reg_e4`.
 
+## Кривые: этап 5 — greed + мягкий порог рейда (30.12.2026, порог откачен)
+
+`greed: linear` у всех 4 характеров (identity, `curve_applied_greed=0`), `"greed"` в
+`curves_enabled_for`; `work` не подключается. Мягкий порог: `raid_gate=threshold(greed,0.45,0.08)`,
+`unmarked score*=raid_gate`. Серия r9_greed vs r8_fear (10×3×600): 29/30 (aggressive 9/10),
+gold aggressive 41.5→61.8, raids 111→125, village_looted 5→7, deaths 6.3→7.1, сенсоры
+102/109 lost→won, но `aba_10s` 10.63→20.0 (+88%), `action_switches` +36%, `close_gap` +64%
+во всех режимах; регрессия PASS на границе (mismatches 2/12, deaths 6.92→7.5, seconds −11.2%).
+Решение ai-tuner: провал по критерию джиттера → **откат гейта**; `greed linear=identity` оставлен.
+После отката: `run_tests` 2384/0, регрессия — см. `reg_e5b`. Кандидат повторного замера:
+жёсткий сдвиг `greed<0.50` или веса этапа 6.
+
 ## Что проверять в следующих экспериментах
 
 - Серии из нескольких карт с переносом лидеров (рост силы отряда).
