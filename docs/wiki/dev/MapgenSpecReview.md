@@ -458,3 +458,17 @@ progress 95.5; baseline 87920b1: 6.67 / 315.8 / 96.5). `run_tests` 2404/0, `camp
   L+M 3 817–3 959, small 9 240–9 780, decals 1 170–1 310, `center_ratio` 0.32–0.41,
   mismatch/phantom/unpainted = 0. Гейты: `run_tests` 2404/0.
 
+## 13. Калибровка р5 (30.12.2026): деревня не на скалах/у скал, мелкие пятна биома, все 8 деревень
+
+- **Деревня не подключена к сети:** причина — деревня v4 (`rocky_ridge`) стояла на клетке-стене
+  (`is_walkable=false`) → в `nodes` не попадала, A* к ней пуст. Исправлено: `_try_place_village`
+  требует `is_walkable(center_cell)`; запрет стен вокруг центрa (r3; для rocky r4) — строго в
+  первых 300 попытках; фолбэк якоря в `build_weighted_roads` (ближайшая walkable в r3).
+  Аудит (101–112): `not_connected=0`.
+- **Скалы вплотную к деревне:** тот же отступ r3/r4 от стен.
+- **Мелкие пятна биома (<6 клеток):** `_remove_tiny_biome_patches(6)` после majority и после
+  legacy-реставрации в `build_weighted_roads`; аудит: `tiny_patches` 23–28 → 0–4.
+- **Все 8 деревень:** портал-отступ 170→110·sc (портал в дальней зоне), расширены `retry_ts`,
+  поздние попытки (attempt≥300) min_sep 260→180·sc; 101–112: **8/8 деревень, skipped=0**.
+- Гейты: `run_tests` 2404/0, `campaign_maps` failures=0.
+

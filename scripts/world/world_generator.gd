@@ -354,7 +354,7 @@ func _spawn_villages() -> void:
 		if not placed:
 			# 8 деревень на 320×240: добираем место альтернативной RNG-последовательностью
 			# (id/имя остаются за index, seed/сторона меняются), чтобы не терять деревню из-за тесноты.
-			var retry_ts: Array = [float(d["t"]), 0.66, 0.58, 0.73, 0.92, 0.44]
+			var retry_ts: Array = [float(d["t"]), 0.66, 0.58, 0.73, 0.92, 0.44, 0.36, 0.30, 0.52, 0.84, 0.22]
 			var retry_types: Array = ["meadow", "old_road"]
 			var retry_n: int = 0
 			for rt: float in retry_ts:
@@ -417,7 +417,7 @@ func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_
 		if center_cell.x < 7 or center_cell.y < 6 or center_cell.x > map.map_width - 8 or center_cell.y > map.map_height - 7:
 			continue
 		var center_world: Vector2 = map.grid_to_world(center_cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
-		if center_world.distance_to(start_w) < 240.0 * sc or center_world.distance_to(finish_w) < 170.0 * sc:
+		if center_world.distance_to(start_w) < 240.0 * sc or center_world.distance_to(finish_w) < 110.0 * sc:
 			continue
 		if map.has_method("is_site_reserved") and map.is_site_reserved(center_cell, 2):
 			continue
@@ -428,15 +428,34 @@ func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_
 				continue
 		elif biome_here != vtype:
 			continue
+		# Поздние попытки (attempt >= 300) — мягче min_sep (180*sc), иначе тесные сиды теряют деревни.
+		var sep_req: float = (260.0 if attempt < 300 else 180.0) * sc
 		var too_close: bool = false
 		for vv: Variant in villages:
-			if center_world.distance_to(vv.pos) < 260.0 * sc:
+			if center_world.distance_to(vv.pos) < sep_req:
 				too_close = true
 				break
 		if too_close:
 			continue
 		if not Layout.fits(center_cell, map, vtype, rich):
 			continue
+		# р5: центр деревни — проходим и не вплотную к скалам/стенам (видимый переход к горам).
+		if not map.is_walkable(center_cell):
+			continue
+		# Радиус отступа: 4 для кряжевых деревень (не на скалах), 3 для остальных;
+		# строго — в первых 300 попытках, дальше без запрета (чтобы не терять деревни на тесных сидах).
+		if attempt < 300:
+			var wall_r: int = 4 if vtype == "rocky_ridge" else 3
+			var wall_near: bool = false
+			for wy in range(center_cell.y - wall_r, center_cell.y + wall_r + 1):
+				for wx in range(center_cell.x - wall_r, center_cell.x + wall_r + 1):
+					if wx >= 0 and wy >= 0 and wx < map.map_width and wy < map.map_height and int(map.grid[wy][wx]) == 1:
+						wall_near = true
+						break
+				if wall_near:
+					break
+			if wall_near:
+				continue
 		villages.append({"id":index+1, "type":vtype, "rich":rich, "peasants":peasants,
 			"name":_village_name_ru(index,vtype), "pos":center_world})
 		map.reserve_site("village", center_cell, 6)

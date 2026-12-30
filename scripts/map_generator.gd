@@ -1054,6 +1054,69 @@ func _weighted_biome_at(x: int, y: int, base: String) -> String:
 			best_i = k
 	return str(names[best_i])
 
+func _remove_tiny_biome_patches(min_size: int = 6) -> void:
+	if biome_grid.is_empty():
+		return
+	var W: int = map_width
+	var H: int = map_height
+	var seen: Dictionary = {}
+	for y in range(H):
+		for x in range(W):
+			var key: int = y * W + x
+			if seen.has(key):
+				continue
+			var b: String = str(biome_grid[y][x])
+			seen[key] = true
+			if b == "old_road":
+				continue
+			var stack: Array = [key]
+			var comp: Array = []
+			while not stack.is_empty():
+				var k2: int = int(stack.pop_back())
+				comp.append(k2)
+				var cx: int = k2 % W
+				var cy: int = k2 / W
+				for dd: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var nx: int = cx + dd.x
+					var ny: int = cy + dd.y
+					if nx < 0 or ny < 0 or nx >= W or ny >= H:
+						continue
+					var nk: int = ny * W + nx
+					if seen.has(nk):
+						continue
+					if str(biome_grid[ny][nx]) != b:
+						continue
+					seen[nk] = true
+					stack.append(nk)
+			if comp.size() >= min_size:
+				continue
+			# соседний доминирующий биом
+			var cnt: Dictionary = {}
+			for k3: Variant in comp:
+				var kk: int = int(k3)
+				var x3: int = kk % W
+				var y3: int = kk / W
+				for dd2: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var nx2: int = x3 + dd2.x
+					var ny2: int = y3 + dd2.y
+					if nx2 < 0 or ny2 < 0 or nx2 >= W or ny2 >= H:
+						continue
+					var nb: String = str(biome_grid[ny2][nx2])
+					if nb == b or nb == "old_road":
+						continue
+					cnt[nb] = int(cnt.get(nb, 0)) + 1
+			var best_b: String = ""
+			var best_c: int = 0
+			for kb: Variant in cnt.keys():
+				if int(cnt[kb]) > best_c:
+					best_c = int(cnt[kb])
+					best_b = str(kb)
+			if best_b == "":
+				continue
+			for k4: Variant in comp:
+				var kk2: int = int(k4)
+				biome_grid[kk2 / W][kk2 % W] = best_b
+
 func _smooth_biome_majority(passes: int = 2) -> void:
 	if weight_grid.size() != 4 or biome_grid.is_empty():
 		return
@@ -1112,6 +1175,8 @@ func _apply_region_biomes() -> void:
 	# P1: majority-сглаживание (2 итерации, окно 3×3) — убирает рваные одиночки чужого биома
 	# (до покраски рек/дорог/бродов/старт-финиш).
 	_smooth_biome_majority(2)
+	# р5: мелкие островки биома (<6 клеток) — в окружающий биом (резкие «дырки» убираем).
+	_remove_tiny_biome_patches(6)
 	for rc: Vector2i in river_cells:
 		if grid[rc.y][rc.x] == 1:
 			continue
@@ -2213,7 +2278,28 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 		var c: Vector2i = a
 		if c.x < 1 or c.y < 1 or c.x >= map_width - 1 or c.y >= map_height - 1:
 			continue
-		if not is_walkable(c) or nodes.has(c):
+		if not is_walkable(c):
+			# р5 (C): якорь на стене — берём ближайшую проходимую клетку (радиус 3).
+			var fixed: bool = false
+			for rad in range(1, 4):
+				for dy in range(-rad, rad + 1):
+					for dx in range(-rad, rad + 1):
+						if absi(dx) != rad and absi(dy) != rad:
+							continue
+						var nc := Vector2i(c.x + dx, c.y + dy)
+						if nc.x < 1 or nc.y < 1 or nc.x >= map_width - 1 or nc.y >= map_height - 1:
+							continue
+						if is_walkable(nc) and not nodes.has(nc):
+							c = nc
+							fixed = true
+							break
+					if fixed:
+						break
+				if fixed:
+					break
+			if not fixed:
+				continue
+		if nodes.has(c):
 			continue
 		nodes.append(c)
 	if nodes.size() < 2:
@@ -2469,6 +2555,8 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 			var ridg: int = int(region_grid[lc.y][lc.x]) if region_grid.size() > lc.y else -1
 			var base_b: String = str(regions[ridg]["biome"]) if ridg >= 0 and ridg < regions.size() else "meadow"
 			biome_grid[lc.y][lc.x] = _weighted_biome_at(lc.x, lc.y, base_b)
+		# р5: реставрация могла вернуть одиночные клетки (argmax без majority) — чистим мелкие пятна.
+		_remove_tiny_biome_patches(6)
 		_invalidate_chunks()
 	generation_report["weighted_roads"] = out.duplicate()
 	return out
