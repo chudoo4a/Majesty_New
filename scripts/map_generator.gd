@@ -46,8 +46,13 @@ var weight_debug: bool = false  # включить отладочный слой
 # Этап2 MapgenSpecReview: биомы клеток считаются как argmax весов F1/F2/F3 с региональным
 # баз-бонусом (регион остаётся якорем). false — прежние пороги height/moisture (откат/сравнение).
 var biome_weights_enabled: bool = true
-const REGION_ANCHOR_BONUS := 0.22
+const REGION_ANCHOR_BONUS := 0.30
 var weight_debug_cost: bool = false  # вместо весов рисовать стоимость дорожного A*
+# P1 (30.12.2026): мягкие границы биомов — warp-шум в argmax, переходная маска для скаттера.
+var _warp_nx: FastNoiseLite = null
+var _warp_ny: FastNoiseLite = null
+var edge_mask: PackedByteArray = PackedByteArray()
+const WARP_SIGMA := 1.5
 # Этап4б (схема C): декор-хуторы — 16–24 малых поселения как якоря дорог (визуальный слой).
 var decoration_hutors: Array = []  # [{cell: Vector2i, kind: int}]
 var _hutor_images: Array = []
@@ -987,15 +992,47 @@ func _clear_road_corridors() -> void:
 func _prepare_biome_weights() -> void:
 	weight_grid = []
 	weight_diag_islands = 0
+	edge_mask = PackedByteArray()
 	if map_width * map_height <= 160 * 120:
 		return  # фикстуры/малые карты не трогаем
 	var res: Dictionary = MapgenWeights.compute(map_width, map_height, map_seed)
 	weight_grid = res.get("weights", [])
+	# P1: warp-шум (границы биомов волнистые) + маска переходных зон (для скаттера-опушек).
+	_warp_nx = FastNoiseLite.new()
+	_warp_nx.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_warp_nx.seed = map_seed * 7919 + 404
+	_warp_nx.frequency = 0.08
+	_warp_nx.fractal_octaves = 2
+	_warp_ny = FastNoiseLite.new()
+	_warp_ny.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_warp_ny.seed = map_seed * 7919 + 405
+	_warp_ny.frequency = 0.08
+	_warp_ny.fractal_octaves = 2
+	if weight_grid.size() == 4:
+		var n_cells: int = map_width * map_height
+		edge_mask.resize(n_cells)
+		for i in range(n_cells):
+			var w1: float = 0.0
+			var w2: float = 0.0
+			for k in range(4):
+				var v: float = float(weight_grid[k][i])
+				if v >= w1:
+					w2 = w1
+					w1 = v
+				elif v > w2:
+					w2 = v
+			edge_mask[i] = 1 if (w1 > 0.0 and (w1 - w2) / w1 < 0.15) else 0
 
 ## Этап2: биом клетки по весам F1/F2/F3 (микрослой) с баз-бонусом биома региона-якоря.
 func _weighted_biome_at(x: int, y: int, base: String) -> String:
 	var names: Array = ["meadow", "dark_forest", "bog", "rocky_ridge"]
-	var idx: int = y * map_width + x
+	# P1: warp границы — семплируем веса в смещённой точке (fBm, σ=1.5 клетки).
+	var sx: int = x
+	var sy: int = y
+	if _warp_nx != null and _warp_ny != null:
+		sx = clampi(x + int(round(_warp_nx.get_noise_2d(float(x), float(y)) * WARP_SIGMA)), 0, map_width - 1)
+		sy = clampi(y + int(round(_warp_ny.get_noise_2d(float(x), float(y)) * WARP_SIGMA)), 0, map_height - 1)
+	var idx: int = sy * map_width + sx
 	var best_i: int = 0
 	var best_w: float = -1.0
 	for k in range(4):
@@ -1006,6 +1043,36 @@ func _weighted_biome_at(x: int, y: int, base: String) -> String:
 			best_w = w
 			best_i = k
 	return str(names[best_i])
+
+func _smooth_biome_majority(passes: int = 2) -> void:
+	if weight_grid.size() != 4 or biome_grid.is_empty():
+		return
+	for _p in range(passes):
+		var next: Array = []
+		for y in range(map_height):
+			next.append((biome_grid[y] as Array).duplicate())
+		for y in range(1, map_height - 1):
+			for x in range(1, map_width - 1):
+				if int(grid[y][x]) == 1:
+					continue
+				var b: String = str(biome_grid[y][x])
+				var cnt: Dictionary = {}
+				for dy in [-1, 0, 1]:
+					for dx in [-1, 0, 1]:
+						if dx == 0 and dy == 0:
+							continue
+						var nb: String = str(biome_grid[y + dy][x + dx])
+						cnt[nb] = int(cnt.get(nb, 0)) + 1
+				var best_b: String = b
+				var best_c: int = 0
+				for kb: Variant in cnt.keys():
+					if int(cnt[kb]) > best_c:
+						best_c = int(cnt[kb])
+						best_b = str(kb)
+				var own_c: int = int(cnt.get(b, 0))
+				if best_b != b and (8 - own_c) >= 4:
+					next[y][x] = best_b
+		biome_grid = next
 
 func _apply_region_biomes() -> void:
 	# Биом = базовый биом региона + высота/влажность (старый режим) ИЛИ веса F1/F2/F3
@@ -1032,6 +1099,9 @@ func _apply_region_biomes() -> void:
 				elif base == "bog" and h >= 0.86 and m < 0.50:
 					biome = "rocky_ridge"
 			biome_grid[y][x] = biome
+	# P1: majority-сглаживание (2 итерации, окно 3×3) — убирает рваные одиночки чужого биома
+	# (до покраски рек/дорог/бродов/старт-финиш).
+	_smooth_biome_majority(2)
 	for rc: Vector2i in river_cells:
 		if grid[rc.y][rc.x] == 1:
 			continue
@@ -1589,19 +1659,28 @@ func place_biome_objects() -> void:
 	mod.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	mod.seed = (int(map_seed) * 2654435761 + 4242) & 0x7FFFFFFF
 	mod.frequency = 0.05
+	# P2: рощи (grove) — крупные кластеры деревьев/осыпей; вне рощ — редкие одиночки.
+	var grove := FastNoiseLite.new()
+	grove.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	grove.seed = (int(map_seed) * 2654435761 + 4243) & 0x7FFFFFFF
+	grove.frequency = 0.025
 	var occupied := PackedByteArray()
 	occupied.resize(total_cells)
 	occupied.fill(0)
 	var occ_mid := PackedByteArray()
 	occ_mid.resize(total_cells)
 	occ_mid.fill(0)
-	# --- Проход 1: крупные (сетка 6 ±2, занятость r3) ---
-	for gy in range(3, map_height - 3, 6):
-		for gx in range(3, map_width - 3, 6):
-			var x: int = clampi(gx + rng.randi_range(-2, 2), 0, map_width - 1)
-			var y: int = clampi(gy + rng.randi_range(-2, 2), 0, map_height - 1)
+	# --- Проход 1: крупные (сетка 4 ±1, рощи по grove-шуму, занятость r2, не в переходной зоне) ---
+	var has_edge: bool = edge_mask.size() == total_cells
+	for gy in range(2, map_height - 2, 4):
+		for gx in range(2, map_width - 2, 4):
+			var x: int = clampi(gx + rng.randi_range(-1, 1), 0, map_width - 1)
+			var y: int = clampi(gy + rng.randi_range(-1, 1), 0, map_height - 1)
 			if not _object_cell_ok(x, y):
 				continue
+			var cidx: int = y * map_width + x
+			if has_edge and int(edge_mask[cidx]) != 0:
+				continue  # переходная зона — только опушки, без крупных
 			# Обочины: крупные (деревья/валуны) не ближе 2 клеток от края дорожной полосы.
 			if road_dist.size() > y and road_dist[y].size() > x and int(road_dist[y][x]) <= 2:
 				continue
@@ -1610,10 +1689,11 @@ func place_biome_objects() -> void:
 			if ids.is_empty():
 				continue
 			var w: float = _dom_weight_at(x, y, dom)
-			var mn: float = mod.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
-			if rng.randf() > w * mn:
+			var gn: float = grove.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
+			var grove_k: float = smoothstep(0.50, 0.70, gn)
+			if rng.randf() > w * (0.10 + 0.90 * grove_k):
 				continue
-			if int(occupied[y * map_width + x]) != 0:
+			if int(occupied[cidx]) != 0:
 				continue
 			var pick_i: int = int(ids[rng.randi_range(0, ids.size() - 1)])
 			var def: Dictionary = _object_defs[pick_i - 1]
@@ -1628,10 +1708,40 @@ func place_biome_objects() -> void:
 						open_n += 1
 				if open_n < 3:
 					continue
-			for my in range(maxi(0, y - 3), mini(map_height, y + 4)):
-				for mx in range(maxi(0, x - 3), mini(map_width, x + 4)):
+			for my in range(maxi(0, y - 2), mini(map_height, y + 3)):
+				for mx in range(maxi(0, x - 2), mini(map_width, x + 3)):
 					occupied[my * map_width + mx] = 1
-			object_grid[y * map_width + x] = pick_i
+			object_grid[cidx] = pick_i
+			# Свита (сообщество): mid 1–3 (папоротники/кусты/пни) + small 2–5 (грибы/трава) вокруг дерева.
+			var n_mid: int = rng.randi_range(1, 3)
+			for _mj in range(n_mid):
+				var mx2: int = clampi(x + rng.randi_range(-3, 3), 1, map_width - 2)
+				var my2: int = clampi(y + rng.randi_range(-3, 3), 1, map_height - 2)
+				if (mx2 == x and my2 == y) or int(object_grid[my2 * map_width + mx2]) != 0:
+					continue
+				if not _object_cell_ok(mx2, my2):
+					continue
+				var dom_m: String = str(biome_grid[my2][mx2])
+				var ids_m: Array = _class_ids("mid", dom_m)
+				if ids_m.is_empty():
+					continue
+				object_grid[my2 * map_width + mx2] = int(ids_m[rng.randi_range(0, ids_m.size() - 1)])
+				occ_mid[my2 * map_width + mx2] = 1
+			var n_sm: int = rng.randi_range(2, 5)
+			for _sj in range(n_sm):
+				var sx2: int = clampi(x + rng.randi_range(-3, 3), 1, map_width - 2)
+				var sy2: int = clampi(y + rng.randi_range(-3, 3), 1, map_height - 2)
+				if int(small_grid[sy2 * map_width + sx2]) != 0 or not _object_cell_ok(sx2, sy2):
+					continue
+				var dom_s: String = str(biome_grid[sy2][sx2])
+				var ids_s: Array = _class_ids("small", dom_s)
+				if ids_s.is_empty():
+					continue
+				var spick: int = int(ids_s[rng.randi_range(0, ids_s.size() - 1)])
+				var sdef2: Dictionary = _object_defs[spick - 1]
+				if bool(sdef2.get("needs_shade", false)) and not _is_shade_source(def):
+					continue
+				small_grid[sy2 * map_width + sx2] = spick
 	# --- Проход 2: средние (сетка 3 ±1, опушка +0.2, не ближе 2 к крупным, занятость r2) ---
 	for gy in range(2, map_height - 2, 3):
 		for gx in range(2, map_width - 2, 3):
@@ -1644,7 +1754,8 @@ func place_biome_objects() -> void:
 			if ids2.is_empty():
 				continue
 			var w2: float = _dom_weight_at(x2, y2, dom2)
-			var prob: float = w2 * 0.5 + (0.2 if _has_edge_bonus(x2, y2, dom2) else 0.0)
+			var in_edge: bool = has_edge and int(edge_mask[y2 * map_width + x2]) != 0
+			var prob: float = w2 * 0.12 + (0.25 if in_edge else 0.0)
 			if rng.randf() > prob:
 				continue
 			if int(occupied[y2 * map_width + x2]) != 0 or int(occ_mid[y2 * map_width + x2]) != 0:
@@ -1664,7 +1775,7 @@ func place_biome_objects() -> void:
 			if ids3.is_empty():
 				continue
 			var w3: float = _dom_weight_at(x3, y3, dom3)
-			var prob3: float = w3 * 0.6
+			var prob3: float = w3 * 0.18
 			# Обочина: у дороги повышенный вес травы/камней (мелкие +25%).
 			if road_dist.size() > y3 and road_dist[y3].size() > x3 and int(road_dist[y3][x3]) <= 2:
 				prob3 *= 1.25
@@ -1672,7 +1783,8 @@ func place_biome_objects() -> void:
 				continue
 			var pick3: int = int(ids3[rng.randi_range(0, ids3.size() - 1)])
 			var def3: Dictionary = _object_defs[pick3 - 1]
-			if bool(def3.get("needs_shade", false)) and not _shade_near(x3, y3):
+			# Грибы — только в свите у деревьев/пней (P2), независимо не ставим.
+			if bool(def3.get("needs_shade", false)):
 				continue
 			small_grid[y3 * map_width + x3] = pick3
 	# --- Проход 4: декали (prob 0.05) ---
@@ -1684,7 +1796,7 @@ func place_biome_objects() -> void:
 			var ids4: Array = _class_ids("decal", dom4)
 			if ids4.is_empty():
 				continue
-			if rng.randf() > 0.05:
+			if rng.randf() > 0.02:
 				continue
 			decal_grid[y4 * map_width + x4] = int(ids4[rng.randi_range(0, ids4.size() - 1)])
 	_update_object_report()
@@ -1867,6 +1979,82 @@ func weight_debug_cost_color(cell: Vector2i) -> Color:
 	c.a = 0.35
 	return c
 
+var _road_wiggle_noise: FastNoiseLite = null
+
+func _road_chaikin(points: Array, iters: int = 2) -> Array:
+	var cur: Array = points
+	for _i in range(iters):
+		if cur.size() < 2:
+			break
+		var nxt: Array = [cur[0]]
+		for k in range(cur.size() - 1):
+			var a: Vector2 = cur[k]
+			var b: Vector2 = cur[k + 1]
+			nxt.append(a.lerp(b, 0.25))
+			nxt.append(a.lerp(b, 0.75))
+		nxt.append(cur[cur.size() - 1])
+		cur = nxt
+	return cur
+
+func _road_rasterize(points: Array) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for k in range(points.size() - 1):
+		var a: Vector2 = points[k]
+		var b: Vector2 = points[k + 1]
+		var ax: int = roundi(a.x)
+		var ay: int = roundi(a.y)
+		var bx: int = roundi(b.x)
+		var by: int = roundi(b.y)
+		var dx: int = absi(bx - ax)
+		var dy: int = -absi(by - ay)
+		var sx: int = 1 if ax < bx else -1
+		var sy: int = 1 if ay < by else -1
+		var err: int = dx + dy
+		var cx: int = ax
+		var cy: int = ay
+		var guard: int = 0
+		while guard < 4096:
+			guard += 1
+			if cx < 0 or cy < 0 or cx >= map_width or cy >= map_height:
+				break
+			var cc := Vector2i(cx, cy)
+			if not out.has(cc):
+				out.append(cc)
+			if cx == bx and cy == by:
+				break
+			var e2: int = 2 * err
+			if e2 >= dy:
+				err += dy
+				cx += sx
+			if e2 <= dx:
+				err += dx
+				cy += sy
+	return out
+
+## P3: дорога-путь A* → извилистость (поперечный fBm ±wiggle клеток) → Чайкин → растеризация.
+func _road_smooth_cells(pth: Array, wiggle: float, iters: int) -> Array[Vector2i]:
+	if pth.size() < 2:
+		return []
+	if _road_wiggle_noise == null:
+		_road_wiggle_noise = FastNoiseLite.new()
+		_road_wiggle_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		_road_wiggle_noise.seed = (int(map_seed) * 7919 + 9001) & 0x7FFFFFFF
+		_road_wiggle_noise.frequency = 0.12
+	var pts: Array = []
+	for ci in range(pth.size()):
+		var c: Vector2i = pth[ci]
+		var off := Vector2.ZERO
+		if ci > 0 and ci < pth.size() - 1 and wiggle > 0.0:
+			var prev: Vector2i = pth[ci - 1]
+			var nxtc: Vector2i = pth[ci + 1]
+			var dirv := Vector2(nxtc.x - prev.x, nxtc.y - prev.y)
+			if dirv.length_squared() > 0.001:
+				var perp := Vector2(-dirv.y, dirv.x).normalized()
+				var n1: float = _road_wiggle_noise.get_noise_2d(float(c.x) * 1.7, float(c.y) * 1.7)
+				off = perp * (n1 * wiggle)
+		pts.append(Vector2(c.x, c.y) + off)
+	return _road_rasterize(_road_chaikin(pts, iters))
+
 ## Этап3 MapgenSpecReview (решения Р3+Б): дорожная сеть по стоимости биомов.
 ## Якоря (клетки деревень) соединяются MST по A*-стоимости (`road_cell_cost`), плюс 1–2
 ## выхода к краям карты. Пути сглаживаются (2 итерации усреднения) и расширяются до полосы
@@ -1991,6 +2179,8 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 					near_c = cn2
 			if near_c.x < 0:
 				continue
+			if branch_paths.size() >= 8:
+				break  # P3: не больше 8 ответвлений к хуторам (именьше «мешанины» дорог)
 			var bp: Array = ra.get_id_path(hc, near_c)
 			if bp.size() >= 2:
 				branch_paths.append(bp)
@@ -2002,16 +2192,7 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 		var pth: Array = pth_v
 		if pth.size() < 2:
 			continue
-		var sm: Array = pth.duplicate()
-		for _it in range(2):
-			var nxt: Array = [sm[0]]
-			for k in range(1, sm.size() - 1):
-				var a: Vector2i = sm[k - 1]
-				var b: Vector2i = sm[k]
-				var c: Vector2i = sm[k + 1]
-				nxt.append(Vector2i(roundi((a.x + b.x + c.x) / 3.0), roundi((a.y + b.y + c.y) / 3.0)))
-			nxt.append(sm[sm.size() - 1])
-			sm = nxt
+		var sm: Array[Vector2i] = _road_smooth_cells(pth, 2.5, 2)
 		out["paths"] = int(out["paths"]) + 1
 		for cell: Vector2i in sm:
 			for dy in range(-radius, radius + 1):
@@ -2033,16 +2214,7 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 	# Ответвления к хуторам: узкая тропа (radius 0), 1 итерация сглаживания.
 	for bp_v: Variant in branch_paths:
 		var bpath: Array = bp_v
-		var smb: Array = bpath.duplicate()
-		for _itb in range(1):
-			var nxt: Array = [smb[0]]
-			for kb in range(1, smb.size() - 1):
-				var a2: Vector2i = smb[kb - 1]
-				var b2: Vector2i = smb[kb]
-				var c2: Vector2i = smb[kb + 1]
-				nxt.append(Vector2i(roundi((a2.x + b2.x + c2.x) / 3.0), roundi((a2.y + b2.y + c2.y) / 3.0)))
-			nxt.append(smb[smb.size() - 1])
-			smb = nxt
+		var smb: Array[Vector2i] = _road_smooth_cells(bpath, 1.2, 1)
 		for cellb: Vector2i in smb:
 			if cellb.x < 0 or cellb.y < 0 or cellb.x >= map_width or cellb.y >= map_height:
 				continue
@@ -2721,7 +2893,13 @@ func _overlay_object_layer(img: Image, x0: int, y0: int, x1: int, y1: int, ts: i
 	var ch: int = img.get_height()
 	if cw <= 0 or ch <= 0:
 		return
-	var margin_cells: int = maxi(1, int(ceil(64.0 / float(maxi(1, ts)))) + 1)
+	# margin по максимальному размеру спрайта (деревья 96×128/112×144 шире 64 px).
+	var max_px: float = 64.0
+	for img_v: Variant in _object_images.values():
+		var ii: Image = img_v as Image
+		if ii != null:
+			max_px = maxf(max_px, float(maxi(ii.get_width(), ii.get_height())))
+	var margin_cells: int = maxi(1, int(ceil(max_px / float(maxi(1, ts)))) + 1)
 	var gx0: int = maxi(0, x0 - margin_cells)
 	var gy0: int = maxi(0, y0 - margin_cells)
 	var gx1: int = mini(map_width, x1 + margin_cells)

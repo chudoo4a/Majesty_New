@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "status": "visual_in_maps",
-  "note": "Биомные объекты расставляются в map_generator.place_biome_objects() (после резерваций POI) и запекаются в чанк-текстуры; множители/API читаются из сетки object_grid, но в ИИ/скорость/шум пока не подключены (этап 1). 30.12.2026: каталог расширен до 75 объектов — художественные спрайты из 6 карточек (см. docs/prompts/world/biome_objects_v2.md); 8 прежних процедурных заглушек заменены на рисованные спрайты тех же id.",
+  "note": "Биомные объекты расставляются в map_generator.place_biome_objects() (после резерваций POI) и запекаются в чанк-текстуры; множители/API читаются из сетки object_grid, но в ИИ/скорость/шум пока не подключены (этап 1). 30.12.2026: каталог расширен до 75 объектов — художественные спрайты из 6 карточек (см. docs/prompts/world/biome_objects_v2.md); 8 прежних процедурных заглушек заменены на рисованные спрайты тех же id. 30.12.2026: размеры спрайтов приведены к типам (деревья 96×128/112×144, трава 36×36, грибы 28×28, декор 48–80) — жалобы игрока: трава ниже кустов, грибы мелкие, деревья 2–3 роста гоблина.",
   "spec": {
     "format": "PNG с альфа-каналом, top-down 2D в стиле биомных тайлов",
     "size_px": [
@@ -43,7 +43,7 @@
       "name_ru": "Бурелом",
       "asset": "res://assets/sprites/biome_objects/forest_windfall.png",
       "size_px": [
-        64,
+        96,
         64
       ],
       "solid": true,
@@ -62,8 +62,8 @@
       "name_ru": "Высокая трава",
       "asset": "res://assets/sprites/biome_objects/meadow_tall_grass.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -81,8 +81,8 @@
       "name_ru": "Стог",
       "asset": "res://assets/sprites/biome_objects/meadow_haystack.png",
       "size_px": [
-        64,
-        64
+        56,
+        56
       ],
       "solid": false,
       "cover": true,
@@ -104,7 +104,7 @@
       "asset": "res://assets/sprites/biome_objects/bog_reeds.png",
       "size_px": [
         64,
-        64
+        72
       ],
       "solid": false,
       "cover": true,
@@ -141,8 +141,8 @@
       "name_ru": "Валун",
       "asset": "res://assets/sprites/biome_objects/rocky_boulder.png",
       "size_px": [
-        64,
-        64
+        80,
+        80
       ],
       "solid": true,
       "cover": true,
@@ -160,8 +160,8 @@
       "name_ru": "Осыпь",
       "asset": "res://assets/sprites/biome_objects/rocky_scree.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": false,
@@ -179,8 +179,8 @@
       "name_ru": "Придорожные заросли",
       "asset": "res://assets/sprites/biome_objects/old_road_roadside_thicket.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -198,7 +198,7 @@
       "name_ru": "Каменная плита",
       "asset": "res://assets/sprites/biome_objects/road_stone_slab.png",
       "size_px": [
-        64,
+        80,
         64
       ],
       "solid": true,
@@ -217,7 +217,7 @@
       "name_ru": "Мощение (плиты)",
       "asset": "res://assets/sprites/biome_objects/road_stone_slabs.png",
       "size_px": [
-        64,
+        80,
         64
       ],
       "solid": true,
@@ -236,7 +236,7 @@
       "name_ru": "Каменный брус",
       "asset": "res://assets/sprites/biome_objects/road_stone_beam.png",
       "size_px": [
-        64,
+        80,
         64
       ],
       "solid": true,
@@ -255,7 +255,7 @@
       "name_ru": "Треснувшая плита",
       "asset": "res://assets/sprites/biome_objects/road_cracked_slab.png",
       "size_px": [
-        64,
+        80,
         64
       ],
       "solid": true,
@@ -274,8 +274,8 @@
       "name_ru": "Столб-указатель",
       "asset": "res://assets/sprites/biome_objects/road_signpost.png",
       "size_px": [
-        64,
-        64
+        48,
+        48
       ],
       "solid": false,
       "cover": false,
@@ -293,8 +293,8 @@
       "name_ru": "Бочка с колесом",
       "asset": "res://assets/sprites/biome_objects/road_barrel_wheel.png",
       "size_px": [
-        64,
-        64
+        48,
+        48
       ],
       "solid": false,
       "cover": false,
@@ -331,8 +331,8 @@
       "name_ru": "Надгробие",
       "asset": "res://assets/sprites/biome_objects/road_gravestone.png",
       "size_px": [
-        64,
-        64
+        48,
+        48
       ],
       "solid": false,
       "cover": false,
@@ -388,8 +388,8 @@
       "name_ru": "Сухая трава на камне",
       "asset": "res://assets/sprites/biome_objects/road_dry_grass_stone.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -426,8 +426,8 @@
       "name_ru": "Трава (заросль)",
       "asset": "res://assets/sprites/biome_objects/road_grass_a.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -445,8 +445,8 @@
       "name_ru": "Гравийная куча",
       "asset": "res://assets/sprites/biome_objects/road_gravel_pile.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": false,
@@ -464,8 +464,8 @@
       "name_ru": "Трава (куртина)",
       "asset": "res://assets/sprites/biome_objects/road_grass_b.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -483,8 +483,8 @@
       "name_ru": "Валуны (пара)",
       "asset": "res://assets/sprites/biome_objects/rocky_boulder_pair.png",
       "size_px": [
-        64,
-        64
+        80,
+        80
       ],
       "solid": true,
       "cover": true,
@@ -502,8 +502,8 @@
       "name_ru": "Группа валунов",
       "asset": "res://assets/sprites/biome_objects/rocky_boulder_cluster.png",
       "size_px": [
-        64,
-        64
+        80,
+        80
       ],
       "solid": true,
       "cover": true,
@@ -521,8 +521,8 @@
       "name_ru": "Каменный уступ",
       "asset": "res://assets/sprites/biome_objects/rocky_ledge.png",
       "size_px": [
-        64,
-        64
+        80,
+        80
       ],
       "solid": true,
       "cover": true,
@@ -540,8 +540,8 @@
       "name_ru": "Сухое дерево",
       "asset": "res://assets/sprites/biome_objects/rocky_dead_tree.png",
       "size_px": [
-        64,
-        64
+        112,
+        144
       ],
       "solid": true,
       "cover": true,
@@ -578,8 +578,8 @@
       "name_ru": "Сухая трава",
       "asset": "res://assets/sprites/biome_objects/rocky_dry_grass.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -597,8 +597,8 @@
       "name_ru": "Мшистый валун",
       "asset": "res://assets/sprites/biome_objects/rocky_mossy_boulder.png",
       "size_px": [
-        64,
-        64
+        80,
+        80
       ],
       "solid": true,
       "cover": true,
@@ -616,8 +616,8 @@
       "name_ru": "Мшистая плита",
       "asset": "res://assets/sprites/biome_objects/rocky_mossy_slab.png",
       "size_px": [
-        64,
-        64
+        80,
+        80
       ],
       "solid": true,
       "cover": true,
@@ -635,8 +635,8 @@
       "name_ru": "Сухая трава с колосками",
       "asset": "res://assets/sprites/biome_objects/rocky_dry_grass_wheat.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -654,8 +654,8 @@
       "name_ru": "Трава с цветами",
       "asset": "res://assets/sprites/biome_objects/rocky_flower_grass.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -673,8 +673,8 @@
       "name_ru": "Осыпь",
       "asset": "res://assets/sprites/biome_objects/rocky_gravel_pile.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": false,
@@ -692,8 +692,8 @@
       "name_ru": "Валун (округлый)",
       "asset": "res://assets/sprites/biome_objects/rocky_boulder_b.png",
       "size_px": [
-        64,
-        64
+        80,
+        80
       ],
       "solid": true,
       "cover": true,
@@ -711,8 +711,8 @@
       "name_ru": "Сухие корни",
       "asset": "res://assets/sprites/biome_objects/rocky_dead_roots.png",
       "size_px": [
-        64,
-        64
+        48,
+        48
       ],
       "solid": false,
       "cover": false,
@@ -730,8 +730,8 @@
       "name_ru": "Уступ с мхом",
       "asset": "res://assets/sprites/biome_objects/rocky_mossy_ledge.png",
       "size_px": [
-        64,
-        64
+        80,
+        80
       ],
       "solid": true,
       "cover": true,
@@ -749,8 +749,8 @@
       "name_ru": "Расколотые валуны",
       "asset": "res://assets/sprites/biome_objects/rocky_split_boulders.png",
       "size_px": [
-        64,
-        64
+        80,
+        80
       ],
       "solid": true,
       "cover": true,
@@ -768,8 +768,8 @@
       "name_ru": "Камни с галькой",
       "asset": "res://assets/sprites/biome_objects/rocky_rock_group.png",
       "size_px": [
-        64,
-        64
+        80,
+        80
       ],
       "solid": true,
       "cover": true,
@@ -825,8 +825,8 @@
       "name_ru": "Сухая трава на кочке",
       "asset": "res://assets/sprites/biome_objects/rocky_dry_grass_mound.png",
       "size_px": [
-        64,
-        64
+        48,
+        48
       ],
       "solid": false,
       "cover": true,
@@ -844,8 +844,8 @@
       "name_ru": "Трава (светлая)",
       "asset": "res://assets/sprites/biome_objects/rocky_grass_a.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -863,8 +863,8 @@
       "name_ru": "Трава (жёлтая)",
       "asset": "res://assets/sprites/biome_objects/rocky_grass_b.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -901,8 +901,8 @@
       "name_ru": "Трава (распростёртая)",
       "asset": "res://assets/sprites/biome_objects/rocky_grass_c.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -921,7 +921,7 @@
       "asset": "res://assets/sprites/biome_objects/bog_cattails_b.png",
       "size_px": [
         64,
-        64
+        72
       ],
       "solid": false,
       "cover": true,
@@ -939,8 +939,8 @@
       "name_ru": "Мшистая кочка",
       "asset": "res://assets/sprites/biome_objects/bog_moss_mound_b.png",
       "size_px": [
-        64,
-        64
+        48,
+        48
       ],
       "solid": false,
       "cover": false,
@@ -978,7 +978,7 @@
       "asset": "res://assets/sprites/biome_objects/bog_water_reeds.png",
       "size_px": [
         64,
-        64
+        72
       ],
       "solid": false,
       "cover": true,
@@ -996,8 +996,8 @@
       "name_ru": "Пень с трутовиками",
       "asset": "res://assets/sprites/biome_objects/bog_stump_fungi.png",
       "size_px": [
-        64,
-        64
+        48,
+        48
       ],
       "solid": false,
       "cover": false,
@@ -1015,7 +1015,7 @@
       "name_ru": "Бревно с зарослями",
       "asset": "res://assets/sprites/biome_objects/bog_log_thicket.png",
       "size_px": [
-        64,
+        96,
         64
       ],
       "solid": true,
@@ -1034,8 +1034,8 @@
       "name_ru": "Мёртвое дерево",
       "asset": "res://assets/sprites/biome_objects/bog_dead_tree.png",
       "size_px": [
-        64,
-        64
+        112,
+        144
       ],
       "solid": true,
       "cover": true,
@@ -1073,7 +1073,7 @@
       "asset": "res://assets/sprites/biome_objects/bog_reed_clump.png",
       "size_px": [
         64,
-        64
+        72
       ],
       "solid": false,
       "cover": true,
@@ -1091,8 +1091,8 @@
       "name_ru": "Мокрая галька",
       "asset": "res://assets/sprites/biome_objects/bog_wet_pebbles.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": false,
@@ -1110,8 +1110,8 @@
       "name_ru": "Ель",
       "asset": "res://assets/sprites/biome_objects/forest_spruce_a.png",
       "size_px": [
-        64,
-        64
+        96,
+        128
       ],
       "solid": true,
       "cover": true,
@@ -1129,8 +1129,8 @@
       "name_ru": "Ель (узкая)",
       "asset": "res://assets/sprites/biome_objects/forest_spruce_b.png",
       "size_px": [
-        64,
-        64
+        96,
+        128
       ],
       "solid": true,
       "cover": true,
@@ -1168,7 +1168,7 @@
       "asset": "res://assets/sprites/biome_objects/forest_ferns.png",
       "size_px": [
         64,
-        64
+        72
       ],
       "solid": false,
       "cover": true,
@@ -1186,8 +1186,8 @@
       "name_ru": "Пень с трутовиками",
       "asset": "res://assets/sprites/biome_objects/forest_stump_fungi.png",
       "size_px": [
-        64,
-        64
+        48,
+        48
       ],
       "solid": false,
       "cover": false,
@@ -1206,7 +1206,7 @@
       "asset": "res://assets/sprites/biome_objects/forest_ferns_dense.png",
       "size_px": [
         64,
-        64
+        72
       ],
       "solid": false,
       "cover": true,
@@ -1262,8 +1262,8 @@
       "name_ru": "Грибы (куртина)",
       "asset": "res://assets/sprites/biome_objects/forest_mushrooms_a.png",
       "size_px": [
-        64,
-        64
+        28,
+        28
       ],
       "solid": false,
       "cover": false,
@@ -1282,8 +1282,8 @@
       "name_ru": "Грибы (малые)",
       "asset": "res://assets/sprites/biome_objects/forest_mushrooms_b.png",
       "size_px": [
-        64,
-        64
+        28,
+        28
       ],
       "solid": false,
       "cover": false,
@@ -1302,8 +1302,8 @@
       "name_ru": "Лиственное дерево",
       "asset": "res://assets/sprites/biome_objects/meadow_tree_a.png",
       "size_px": [
-        64,
-        64
+        96,
+        128
       ],
       "solid": true,
       "cover": true,
@@ -1321,8 +1321,8 @@
       "name_ru": "Дерево (молодое)",
       "asset": "res://assets/sprites/biome_objects/meadow_tree_b.png",
       "size_px": [
-        64,
-        64
+        96,
+        128
       ],
       "solid": true,
       "cover": true,
@@ -1359,8 +1359,8 @@
       "name_ru": "Трава с ромашками",
       "asset": "res://assets/sprites/biome_objects/meadow_flower_grass_a.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -1397,8 +1397,8 @@
       "name_ru": "Трава с цветами",
       "asset": "res://assets/sprites/biome_objects/meadow_flower_grass_b.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -1416,8 +1416,8 @@
       "name_ru": "Клевер",
       "asset": "res://assets/sprites/biome_objects/meadow_clover_grass.png",
       "size_px": [
-        64,
-        64
+        36,
+        36
       ],
       "solid": false,
       "cover": true,
@@ -1435,8 +1435,8 @@
       "name_ru": "Пень",
       "asset": "res://assets/sprites/biome_objects/meadow_stump.png",
       "size_px": [
-        64,
-        64
+        48,
+        48
       ],
       "solid": false,
       "cover": false,

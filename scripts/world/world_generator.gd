@@ -425,22 +425,6 @@ func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_
 				continue
 		elif biome_here != vtype:
 			continue
-		# Этап4 (схема C, решение А): весовые правила размещения деревень (для карт с весами).
-		# meadow/old_road/dark_forest — суммарный вес bog+rocky в радиусе 8 < 0.4 (не на краю топи/кряжа);
-		# bog — вес bog в радиусе 8 ≥ 0.4; rocky_ridge — вес rocky_ridge ≥ 0.4 (адаптация под тип).
-		if map.has_method("get_biome_weight_avg"):
-			var w_bog: float = float(map.get_biome_weight_avg(center_cell, "bog", 8))
-			var w_rocky: float = float(map.get_biome_weight_avg(center_cell, "rocky_ridge", 8))
-			if w_bog >= 0.0 and w_rocky >= 0.0:
-				if vtype == "bog":
-					if w_bog < 0.4:
-						continue
-				elif vtype == "rocky_ridge":
-					if w_rocky < 0.4:
-						continue
-				else:
-					if w_bog + w_rocky >= 0.4:
-						continue
 		var too_close: bool = false
 		for vv: Variant in villages:
 			if center_world.distance_to(vv.pos) < 260.0 * sc:
