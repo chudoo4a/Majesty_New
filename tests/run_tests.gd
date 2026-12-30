@@ -8103,10 +8103,22 @@ func _test_drive_telemetry() -> void:
 	_assert(int(st.get("curve_applied_hunger", 0)) == 1, "drive telemetry: curve_applied_hunger counts")
 	_assert(int(st.get("decisions_coward", 0)) == 1 and int(st.get("drv_greed_n_coward", 0)) == 1,
 		"drive telemetry: coward split counts")
+	# Срезы действий/смертей по характеру (дополнение Этапа0).
+	var d3 := {"team": "goblin", "action": "flee", "extra": {
+		"personality": "coward",
+		"drives": {"fear": 0.9, "hunger": 0.5, "greed": 0.2, "fatigue": 0.3, "safety": 0.9}}}
+	m.record_decision(d3)
+	_assert(int(st.get("act_flee_coward", 0)) == 1 and int(st.get("act_flee_brave", 0)) == 0,
+		"drive telemetry: flee action counted per personality")
+	var g_dead = load("res://scripts/goblin.gd").new()
+	g_dead.personality = "brave"
+	m.on_goblin_died(g_dead)
+	_assert(int(st.get("goblin_died_brave", 0)) == 1, "drive telemetry: deaths counted per personality")
+	g_dead.free()
 	# Негативный путь: чужая команда и решения без drives не трогают счётчики.
 	m.record_decision({"team": "enemy", "extra": {"drives": {"fear": 1.0}}})
 	m.record_decision({"team": "goblin", "extra": {"personality": "brave"}})
-	_assert(int(st.get("drv_fear_n", 0)) == 2, "drive telemetry: non-drive decisions ignored")
+	_assert(int(st.get("drv_fear_n", 0)) == 3, "drive telemetry: non-drive decisions ignored")
 	m.free()
 	print("[TEST] drive_telemetry done")
 
@@ -8143,6 +8155,20 @@ func _test_profile_curve_dispatch() -> void:
 	var got5: float = g2._apply_profile_curve({}, "hunger", 0.37, cur2)
 	_assert(absf(got4 - cur2) < 0.0000001 and absf(got5 - cur2) < 0.0000001 and g2._curve_tags.is_empty(),
 		"profile curve: unknown curve and missing profile fall back")
+	# Этап2: greed/fear с x = текущее значение — greedy/linear ≡ identity, fear — blocked.
+	var g3 = G.new()
+	var prof_g: Dictionary = P.for_personality("greedy")
+	var greed_val: float = 0.6
+	var got6: float = g3._apply_profile_curve(prof_g, "greed", greed_val, greed_val)
+	_assert(absf(got6 - greed_val) < 0.0000001 and str(g3._curve_tags.get("greed", "")) == "identity",
+		"profile curve: greedy greed linear is identity")
+	var got7: float = g3._apply_profile_curve(prof_g, "fear", 0.5, 0.5)
+	_assert(absf(got7 - 0.5) < 0.0000001 and not g3._curve_tags.has("fear"),
+		"profile curve: fear exp_decay blocked while drive disabled")
+	var got8: float = g3._apply_profile_curve(P.for_personality("brave"), "fear", 0.5, 0.5)
+	_assert(absf(got8 - 0.5) < 0.0000001 and not g3._curve_tags.has("fear"),
+		"profile curve: brave fear quadratic blocked while drive disabled")
+	g3.free()
 	G.curves_enabled_for = []
 	g2.free()
 	print("[TEST] profile_curve_dispatch done")

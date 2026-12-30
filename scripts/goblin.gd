@@ -1871,14 +1871,16 @@ func _update_drives(delta: float) -> void:
 		_time_since_rest = clampf(_time_since_rest + delta, 0.0, 240.0)
 	drives["hunger"] = _apply_profile_curve(prof, "hunger", motiv_norm, GoblinCurvesScript.inverse(motiv_norm))
 	drives["safety"] = GoblinCurvesScript.clamp01((1.0 - hp_ratio) * 0.5 + danger_prox * 0.3 + (1.0 - _morale) * 0.2)
-	drives["greed"] = clampf(base_greed + float(personal_gold) / 100.0 * 0.2, 0.0, 1.0)
+	var greed_cur: float = clampf(base_greed + float(personal_gold) / 100.0 * 0.2, 0.0, 1.0)
+	drives["greed"] = _apply_profile_curve(prof, "greed", greed_cur, greed_cur)
 	king_loyalty_boost_timer = maxf(0.0, king_loyalty_boost_timer - delta)
 	var loyalty_bonus: float = 0.2 if king_loyalty_boost_timer > 0.0 else 0.0
 	drives["loyalty"] = clampf(loyalty + loyalty_bonus, 0.0, 1.0)
 	drives["pack"] = clampf(float(_count_allies_in_radius(PACK_FORM_RADIUS, 4)) / 4.0, 0.0, 1.0)
 	drives["bravado"] = clampf(brav, 0.0, 1.0)
 	drives["fatigue"] = clampf(_time_since_rest / 120.0, 0.0, 1.0)
-	drives["fear"] = GoblinCurvesScript.clamp01((1.0 - _morale) * 0.5 + GoblinCurvesScript.clamp01(_burst_damage / float(maxi(1, max_hp))) * 0.3 + danger_prox * 0.2 + (0.25 if villager_shout_timer > 0.0 else 0.0) + _fear_event_boost)
+	var fear_cur: float = GoblinCurvesScript.clamp01((1.0 - _morale) * 0.5 + GoblinCurvesScript.clamp01(_burst_damage / float(maxi(1, max_hp))) * 0.3 + danger_prox * 0.2 + (0.25 if villager_shout_timer > 0.0 else 0.0) + _fear_event_boost)
+	drives["fear"] = _apply_profile_curve(prof, "fear", fear_cur, fear_cur)
 
 func _pick_assigned_warrior() -> void:
 	_assigned_warrior = null

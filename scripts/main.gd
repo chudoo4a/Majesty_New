@@ -511,11 +511,17 @@ func _accumulate_drive_stats(d: Dictionary) -> void:
 	if not (extra_v is Dictionary):
 		return
 	var extra: Dictionary = extra_v
+	var pers: String = str(extra.get("personality", ""))
+	# Действия по характеру (дополнение Этапа0): старты побега/переноски — срез для A/B этапа3.
+	if pers in DRIVE_PERSONALITIES:
+		var act: String = str(d.get("action", ""))
+		if act == "flee" or act == "carry_attach":
+			var a_k: String = "act_%s_%s" % [act, pers]
+			sim_stats[a_k] = int(sim_stats.get(a_k, 0)) + 1
 	var drv_v: Variant = extra.get("drives", null)
 	if not (drv_v is Dictionary):
 		return
 	var drv: Dictionary = drv_v
-	var pers: String = str(extra.get("personality", ""))
 	for k: String in DRIVE_STAT_KEYS:
 		if not drv.has(k):
 			continue
@@ -3189,6 +3195,11 @@ func add_shop_tax(amount: int) -> int:
 
 func on_goblin_died(g: Node, attacker: Node = null) -> void:
 	sim_stats["goblin_died"] = int(sim_stats.get("goblin_died",0)) + 1
+	# Смерти по характеру (дополнение Этапа0): срез для A/B этапа3.
+	if g != null and is_instance_valid(g) and ("personality" in g):
+		var d_p: String = str(g.personality)
+		if d_p in DRIVE_PERSONALITIES:
+			sim_stats["goblin_died_%s" % [d_p]] = int(sim_stats.get("goblin_died_%s" % [d_p], 0)) + 1
 	if g != null and is_instance_valid(g):
 		record_noise(g.global_position, 300.0, "goblin_death")
 	# Убивший гоблина монстр получает опыт (долгий прогон: монстры тоже качаются)
