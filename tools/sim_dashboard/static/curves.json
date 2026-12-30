@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "updated": "2026-12-30",
+  "title": "Кривые отклика и пресеты характеров",
+  "sources": {
+    "curves": "scripts/goblin_curves.gd",
+    "profile": "scripts/goblin_profile.gd"
+  },
+  "functions": [
+    {
+      "name": "clamp01",
+      "formula": "clamp(x, 0, 1)",
+      "desc": "Ограничение диапазоном 0..1. Вспомогательная, используется внутри остальных кривых.",
+      "params": [],
+      "usage": ["drives.safety", "drives.fear"],
+      "wired": true
+    },
+    {
+      "name": "linear",
+      "formula": "lerp(y0, y1, clamp01(x))",
+      "desc": "Линейная кривая: 0→y0, 1→y1. По умолчанию — тождественная.",
+      "params": [
+        {"name": "y0", "default": 0.0, "min": -1.0, "max": 1.0, "step": 0.05},
+        {"name": "y1", "default": 1.0, "min": -1.0, "max": 1.0, "step": 0.05}
+      ],
+      "usage": [],
+      "wired": false
+    },
+    {
+      "name": "quadratic",
+      "formula": "pow(clamp01(x), exponent)",
+      "desc": "Степенная кривая: exponent > 1 — медленный старт, < 1 — ранний отклик.",
+      "params": [
+        {"name": "exponent", "default": 2.0, "min": 0.1, "max": 4.0, "step": 0.1}
+      ],
+      "usage": [],
+      "wired": false
+    },
+    {
+      "name": "inverse",
+      "formula": "pow(1 - clamp01(x), exponent)",
+      "desc": "Обратная кривая: 1 при x=0, 0 при x=1 — чем меньше запас/дистанция, тем выше отклик.",
+      "params": [
+        {"name": "exponent", "default": 1.0, "min": 0.1, "max": 4.0, "step": 0.1}
+      ],
+      "usage": ["drives.hunger", "danger_prox (близость врага)"],
+      "wired": true
+    },
+    {
+      "name": "exp_decay",
+      "formula": "exp(-rate * clamp01(x))",
+      "desc": "Экспоненциальное затухание: 1 при x=0 — страх/срочность быстро оттаивают.",
+      "params": [
+        {"name": "rate", "default": 5.0, "min": 0.0, "max": 12.0, "step": 0.5}
+      ],
+      "usage": [],
+      "wired": false
+    },
+    {
+      "name": "bell",
+      "formula": "exp(-((clamp01(x) - midpoint) / width)^2)",
+      "desc": "Колокол: 1 в midpoint, спад с шириной width — комфортная зона сна/отдыха/сытости.",
+      "params": [
+        {"name": "midpoint", "default": 0.5, "min": 0.0, "max": 1.0, "step": 0.05},
+        {"name": "width", "default": 0.2, "min": 0.05, "max": 0.5, "step": 0.05}
+      ],
+      "usage": [],
+      "wired": false
+    },
+    {
+      "name": "threshold",
+      "formula": "smoothstep(t - softness, t + softness, x)",
+      "desc": "Порог с мягким фронтом: 0 до t, 1 после t; softness=0 — жёсткая ступенька.",
+      "params": [
+        {"name": "t", "default": 0.5, "min": 0.0, "max": 1.0, "step": 0.05},
+        {"name": "softness", "default": 0.05, "min": 0.0, "max": 0.4, "step": 0.01}
+      ],
+      "usage": [],
+      "wired": false
+    }
+  ],
+  "drives": [
+    {"name": "hunger", "curve": "inverse", "expr": "inverse(motiv_norm)", "where": "goblin.gd:1825"},
+    {"name": "danger_prox", "curve": "inverse", "expr": "inverse(enemy_d / 300)", "where": "goblin.gd:1811"},
+    {"name": "safety", "curve": "clamp01", "expr": "clamp01((1-hp)*0.5 + danger*0.3 + (1-morale)*0.2)", "where": "goblin.gd:1826"},
+    {"name": "fear", "curve": "clamp01", "expr": "clamp01((1-morale)*0.5 + burst*0.3 + danger*0.2 + shout + boost)", "where": "goblin.gd:1834"}
+  ],
+  "personalities": [
+    {
+      "name": "normal",
+      "ru": "Обычный",
+      "curves": {"fear": "exp_decay", "hunger": "inverse", "greed": "threshold", "work": "threshold"},
+      "weights": {"greed_base": 0.3, "loyalty_mult": 1.0, "carry_weight": 1.0, "raid_weight": 1.0, "loot_weight": 1.0, "bravado_weight": 1.0},
+      "flee": {"hp_delta": 0.0, "morale_delta": 0.0}
+    },
+    {
+      "name": "brave",
+      "ru": "Смелый",
+      "curves": {"fear": "quadratic", "hunger": "inverse", "greed": "threshold", "work": "threshold"},
+      "weights": {"greed_base": 0.2, "loyalty_mult": 1.0, "carry_weight": 1.0, "raid_weight": 1.05, "loot_weight": 1.0, "bravado_weight": 1.15},
+      "flee": {"hp_delta": -0.08, "morale_delta": -0.08}
+    },
+    {
+      "name": "greedy",
+      "ru": "Жадный",
+      "curves": {"fear": "exp_decay", "hunger": "inverse", "greed": "linear", "work": "threshold"},
+      "weights": {"greed_base": 0.7, "loyalty_mult": 1.0, "carry_weight": 0.9, "raid_weight": 1.15, "loot_weight": 1.2, "bravado_weight": 1.0},
+      "flee": {"hp_delta": 0.0, "morale_delta": 0.0}
+    },
+    {
+      "name": "coward",
+      "ru": "Трус",
+      "curves": {"fear": "exp_decay", "hunger": "threshold", "greed": "threshold", "work": "threshold"},
+      "weights": {"greed_base": 0.3, "loyalty_mult": 0.8, "carry_weight": 1.1, "raid_weight": 0.7, "loot_weight": 0.8, "bravado_weight": 0.8},
+      "flee": {"hp_delta": 0.05, "morale_delta": 0.1}
+    }
+  ],
+  "wiring": {
+    "wired": [
+      {"item": "greed_base", "where": "goblin.gd:1817 (_update_drives)"},
+      {"item": "loyalty_mult", "where": "goblin.gd:1819 (_update_drives)"},
+      {"item": "flee_hp_delta / flee_morale_delta", "where": "goblin.gd:5242-5243 (_should_flee)"},
+      {"item": "inverse / clamp01 в драйвах", "where": "goblin.gd:1811,1825,1826,1834"}
+    ],
+    "not_wired": [
+      {"item": "curves.* (выбор кривой по характеру)", "note": "Пресет объявляет кривую для fear/hunger/greed/work, но _update_drives считает драйвы фиксированными формулами — выбор кривой пока не применяется."},
+      {"item": "carry_weight / raid_weight / loot_weight / bravado_weight", "note": "Веса пресетов объявлены, но ещё не читаются при счёте кандидатов."}
+    ]
+  }
+}

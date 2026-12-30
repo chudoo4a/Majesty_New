@@ -1114,6 +1114,66 @@ func _test_map_and_blind_tools() -> void:
 		"dashboard: index page shows motivation tree")
 	_assert(an_html.find("data-motivation-tree") >= 0 and an_html.find("motivation_tree.js") >= 0,
 		"analytics: page shows motivation tree")
+	# Панель кривых отклика: curves.json синхронизирован с goblin_profile.PRESETS.
+	var cv_path: String = "res://tools/sim_dashboard/static/curves.json"
+	_assert(FileAccess.file_exists(cv_path), "dashboard: curves JSON exists")
+	var cv: Variant = JSON.parse_string(FileAccess.get_file_as_string(cv_path))
+	_assert(cv is Dictionary and int((cv as Dictionary).get("version", 0)) >= 1,
+		"dashboard: curves JSON parses")
+	var cv_dict: Dictionary = cv if cv is Dictionary else {}
+	_assert((cv_dict.get("functions", []) as Array).size() >= 7,
+		"dashboard: curves JSON lists all 7 curve functions")
+	var cv_names: Array = []
+	for fn: Variant in (cv_dict.get("functions", []) as Array):
+		cv_names.append(str((fn as Dictionary).get("name", "")))
+	for required: String in ["clamp01", "linear", "quadratic", "inverse", "exp_decay", "bell", "threshold"]:
+		_assert(cv_names.has(required), "dashboard: curves JSON has function %s" % required)
+	# Пресеты в JSON обязаны бит-в-бит совпадать с goblin_profile.PRESETS.
+	var prof: Variant = load("res://scripts/goblin_profile.gd")
+	var sync_ok: bool = true
+	var wire_ok: bool = true
+	for cv_p: Variant in (cv_dict.get("personalities", []) as Array):
+		var cname: String = str((cv_p as Dictionary).get("name", ""))
+		if not prof.PRESETS.has(cname):
+			sync_ok = false
+			continue
+		var real: Dictionary = prof.PRESETS[cname]
+		var real_curves: Dictionary = real.get("curves", {})
+		var json_curves: Dictionary = (cv_p as Dictionary).get("curves", {})
+		if real_curves.size() != json_curves.size():
+			sync_ok = false
+		for k: Variant in real_curves:
+			if not json_curves.has(k) or str(json_curves[k]) != str(real_curves[k]):
+				sync_ok = false
+		var real_w: Dictionary = {}
+		for wk: String in ["greed_base", "loyalty_mult", "carry_weight", "raid_weight", "loot_weight", "bravado_weight"]:
+			real_w[wk] = real.get(wk, 0.0)
+		var json_w: Dictionary = (cv_p as Dictionary).get("weights", {})
+		for wk: String in real_w:
+			if not json_w.has(wk) or absf(float(json_w[wk]) - float(real_w[wk])) > 0.0001:
+				sync_ok = false
+		var real_flee: Dictionary = {"hp_delta": real.get("flee_hp_delta", 0.0), "morale_delta": real.get("flee_morale_delta", 0.0)}
+		var json_flee: Dictionary = (cv_p as Dictionary).get("flee", {})
+		for wk: Variant in real_flee:
+			if not json_flee.has(wk) or absf(float(json_flee[wk]) - float(real_flee[wk])) > 0.0001:
+				sync_ok = false
+	_assert(sync_ok, "dashboard: curves JSON personalities match goblin_profile.PRESETS")
+	var cv_src: String = FileAccess.get_file_as_string("res://scripts/goblin_curves.gd")
+	for fn2: Dictionary in (cv_dict.get("functions", []) as Array):
+		if not cv_src.contains("static func %s(" % str(fn2.get("name", ""))):
+			wire_ok = false
+	_assert(wire_ok, "dashboard: every curves JSON function exists in goblin_curves.gd")
+	_assert((cv_dict.get("drives", []) as Array).size() >= 4,
+		"dashboard: curves JSON maps drives to curves")
+	var cv_js: String = FileAccess.get_file_as_string("res://tools/sim_dashboard/static/curves.js")
+	_assert(cv_js.find("CurvesPanel") >= 0 and cv_js.find("curves.json") >= 0,
+		"dashboard: curves renderer loads JSON")
+	_assert(cv_js.find("exp_decay") >= 0 and cv_js.find("threshold") >= 0,
+		"dashboard: curves renderer mirrors curve functions")
+	_assert(idx_html.find("data-curves") >= 0 and idx_html.find("curves.js") >= 0,
+		"dashboard: index page shows curves panel")
+	_assert(an_html.find("data-curves") >= 0 and an_html.find("curves.js") >= 0,
+		"analytics: page shows curves panel")
 
 
 func _test_distance_field() -> void:

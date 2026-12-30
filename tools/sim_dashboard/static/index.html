@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Goblin King — Панель статистики ИИ</title>
   <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/curves.css" />
 </head>
 <body>
   <header>
@@ -130,6 +131,12 @@
     </section>
 
     <section class="panel">
+      <h2>Кривые отклика и пресеты характеров</h2>
+      <p class="muted">Чистые кривые <code>goblin_curves.gd</code> (можно крутить параметры) и пресеты <code>goblin_profile.gd</code>: какая кривая объявлена для каждого характера и что из этого реально подключено к игровой логике.</p>
+      <div id="curvesPanelIndex" data-curves></div>
+    </section>
+
+    <section class="panel">
       <h2>Дерево решений (policy tree)</h2>
       <p class="muted">Гибрид policy tree + Utility AI: дерево выбирает приоритетное действие по признакам, Utility AI получает бонус к кандидату. Счётчики — сколько раз лист выбирался в выборке (нужны прогоны с <code>--policy-tree=1</code>).</p>
       <div id="policyTree"></div>
@@ -203,6 +210,7 @@
   </div>
 
   <script src="/motivation_tree.js"></script>
+  <script src="/curves.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

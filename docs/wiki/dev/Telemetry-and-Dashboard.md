@@ -149,3 +149,15 @@ python3 server.py          # Windows: run_dashboard.bat
 - **Blind-прогоны** идут через отдельный протокол с паузой между командами; задержка агента не влияет на мир, но сам агент видит только `obs.json`.
 - **Метаданные ревизии.** Если `git_sha=unknown`, прогон нельзя уверенно привязать к коммиту — проверьте `.git_revision`, `GOBLIN_GIT_SHA` или запуск из репозитория с `.git`.
 - **Дашборд — инструмент наблюдения, а не сервер продакшена.** SQLite и статика локальны; `stats.db`, `live_runs` и кэши не коммитятся.
+
+## Панель кривых отклика и пресетов характеров (30.12.2026)
+
+Статическая панель на обеих страницах дашборда (`index.html` и `analytics.html`, контейнер `data-curves`):
+
+- **`tools/sim_dashboard/static/curves.json`** — данные: 7 функций `goblin_curves.gd` (формула, параметры с дефолтами/диапазонами, где используется, бейдж «подключено/не подключено»), 4 драйва на кривых (`hunger/danger_prox → inverse`, `safety/fear → clamp01` с указанием строк `goblin.gd`), 4 пресета характеров (`curves.*`, веса, flee-дельты) и честный раздел `wiring.wired` / `wiring.not_wired`.
+- **`curves.js`** (`window.CurvesPanel`) — зеркало формул `goblin_curves.gd` на JS (проверено 11 эталонными значениями против GDScript), SVG-графики со слайдерами параметров, таблицы драйвов/пресетов/статуса подключения. Авто-init по `DOMContentLoaded`, контейнеры `[data-curves]`.
+- **`curves.css`** — стили панели; общие классы (`badge`, `heatmap`, `metric-block`) продублированы для `index.html`, где нет `analytics.css`.
+
+**Честный статус:** в gameplay реально входят `inverse` (hunger, danger_prox), `clamp01` (safety, fear), пресетные `greed_base/loyalty_mult/flee_*-дельты`. Выбор кривой по характеру (`PRESETS[*].curves`) и веса `carry/raid/loot/bravado_weight` объявлены, но ещё не читаются при счёте драйвов — панель помечает их бейджем «не подключено».
+
+**Тесты:** `run_tests.gd` (_test_map_and_blind_tools) — +17 проверок: JSON парсится, все 7 функций существуют в `goblin_curves.gd`, пресеты бит-в-бит совпадают с `goblin_profile.PRESETS` (sync-guard), `drives` ≥4, рендерер и обе HTML-страницы содержат панель. Итого **2322/0**.

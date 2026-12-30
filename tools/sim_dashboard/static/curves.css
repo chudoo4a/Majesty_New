@@ -1,0 +1,25 @@
+/* Панель кривых отклика (curves.js). Стили совместимы с analytics.css:
+   badge/heatmap/metric-block переопределяются только если та страница их не отдаёт. */
+.curve-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.curve-card { background: #151a21; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.curve-plot { background: #0f1318; border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
+.curve-plot svg { display: block; max-width: 100%; height: auto; }
+.curve-sliders { display: grid; gap: 6px; margin-top: 8px; }
+.curve-slider { display: grid; gap: 2px; font-size: 11px; color: #cbd5e1; }
+.curve-slider input[type=range] { width: 100%; accent-color: #7cc36a; }
+.curve-wiring { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.curve-wiring h4 { font-size: 12px; margin: 0 0 6px 0; color: #e2e8f0; }
+.curve-wiring ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.curve-wiring li { background: #151a21; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+.curve-wiring li .badge { margin-right: 6px; }
+
+/* Общие классы (для index.html, где нет analytics.css) */
+.badge { display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 700; }
+.b-ok { background: #214a2f; color: #b9f0c2; }
+.b-warn { background: #4a3a1c; color: #ffe3b0; }
+.b-bad { background: #4a2222; color: #ffc9c9; }
+.metric-block { background: #151a21; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.metric-title { font-size: 12px; font-weight: 700; color: #e2e8f0; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 8px; }
+.heatmap { width: 100%; border-collapse: collapse; font-size: 12px; }
+.heatmap th, .heatmap td { border: 1px solid var(--line); padding: 6px 8px; text-align: center; }
+.heatmap th:first-child, .heatmap td:first-child { text-align: left; min-width: 150px; }
