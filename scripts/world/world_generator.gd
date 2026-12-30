@@ -84,6 +84,9 @@ func generate(place_objects: bool = true) -> void:
 		for vv_r: Variant in villages:
 			var vr: Dictionary = vv_r
 			road_anchors.append(map.world_to_grid(vr.get("pos", Vector2.ZERO)))
+		# р3 (B): брод — тоже якорь сети (связность переправ).
+		if map.crossing.x >= 0 and not road_anchors.has(map.crossing):
+			road_anchors.append(map.crossing)
 		# 4б: 16–24 декор-хутора (якоря-ответвления) — после деревень, до сети дорог.
 		var hutor_cells: Array = []
 		if map.has_method("place_decoration_hutors"):

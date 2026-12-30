@@ -408,3 +408,20 @@ A/B, baseline). Baseline `tools/regression/baseline.json` (sha 4cbaa6f) посл
   `biome_object_mismatch=0`, `object_center_ratio=0.398`, large+mid 2753, small 6336, decals 794.
 - **Гейты:** `run_tests` 2404/0, `campaign_maps` failures=0.
 
+## 11. Калибровка р3 (30.12.2026): одна сеть дорог (реальные причины дублей) + биом-состав
+
+**Дороги (A/B):** корень — `_build_road_graph` вызывался ДО `_prepare_biome_weights`: `weight_grid` пуст
+→ `skip_mst_paint` не срабатывал, MST-кривые 16 регионов писались в `road_cells` → legacy-реставрация
+стирала биом, но клетки оставались фантомами (40%) → `road_dist` фантомный → `_clear_road_corridors`
+вычищал просеки (~5–6 тыс. клеток) = вторая видимая дорога; нить 3.2b не красилась (не в `painted`),
+`route_dist` шёл по невидимой линии. Исправлено: `_prepare_biome_weights` до `_build_road_graph` (A1);
+`_clear_road_corridors` на weighted не чистит сплайн/MST (A2); `build_weighted_roads` красит нить и
+crossing-спурт в `old_road` (A4), `road_cells` = только сеть (A3, фантомы 0), обочины сети чистятся
+`_clear_around(c,1)`; якорь `crossing` добавлен (B), нить — жадный ближайший обход + 2-opt по
+`best_cost`. Метрики: `road_phantom_cells=0`, `thread_unpainted_cells=0`. На 320×240 seed 101:
+`road_cells=3110`, `route_cells=1428`, `old_road` 3139, `biome_object_mismatch=0`, `center_ratio=0.39`.
+**Объекты (B2):** `grove_k=smoothstep(0.25,0.75)`, `w_eff=sqrt(w)`, `prob_l=w_eff·(0.30+0.45·grove_k)`,
+`edge_mask×0.75`, сетка large 3 (±1), `needs_shade` — вероятность 0.3 при дереве/пне в радиусе 3,
+small не на клетках large/mid, mid/small тоже на `w_eff`.
+Гейты: `run_tests` 2404/0, `campaign_maps` failures=0.
+

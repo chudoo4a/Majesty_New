@@ -344,6 +344,10 @@ func _generate_main_map() -> void:
 	_assign_region_biomes(rng)
 	_build_heightmap(rng)
 	_plan_route_via_regions(rng)
+	# Калибровка р3 (A1): веса биомов должны быть готовы ДО _build_road_graph (иначе
+	# skip_mst_paint видел пустой weight_grid и MST-дороги строились поверх сети).
+	if biome_weights_enabled:
+		_prepare_biome_weights()
 	_build_road_graph(rng)
 	route_dist = _distance_field(route_cells)
 	road_dist = _distance_field(road_cells)
@@ -356,8 +360,6 @@ func _generate_main_map() -> void:
 
 	_clear_around(start_cell, 5)
 	_clear_around(finish_cell, 4)
-	if biome_weights_enabled:
-		_prepare_biome_weights()
 	_apply_region_biomes()
 	_reserve_initial_sites()
 	if crossing.x >= 0:
@@ -987,10 +989,13 @@ func _add_curved_road(a: int, b: int, rng: RandomNumberGenerator) -> void:
 			road_cells.append(c)
 
 func _clear_road_corridors() -> void:
-	for c: Vector2i in route_cells:
-		_clear_around(c, 2)
-	for c2: Vector2i in road_cells:
-		_clear_around(c2, 1)
+	# Калибровка р3 (A2): на картах с весами тракт-сплайн/MST — временные (их заменит A*-сеть),
+	# просеки вдоль них не чистим; сеть чистится после build_weighted_roads.
+	if weight_grid.size() != 4:
+		for c: Vector2i in route_cells:
+			_clear_around(c, 2)
+		for c2: Vector2i in road_cells:
+			_clear_around(c2, 1)
 	_clear_around(start_cell, 4)
 	_clear_around(finish_cell, 4)
 
@@ -1881,6 +1886,16 @@ func _compute_mapgen_report_metrics() -> void:
 		if a.length_squared() > 0.001 and b.length_squared() > 0.001:
 			wig += absf(a.angle_to(b))
 			wcnt += 1
+	var phantom: int = 0
+	for rcx: Vector2i in road_cells:
+		if rcx.x >= 0 and rcx.y >= 0 and rcx.x < map_width and rcx.y < map_height and str(biome_grid[rcx.y][rcx.x]) != "old_road":
+			phantom += 1
+	var unpainted: int = 0
+	for rcy: Vector2i in route_cells:
+		if rcy.x >= 0 and rcy.y >= 0 and rcy.x < map_width and rcy.y < map_height and str(biome_grid[rcy.y][rcy.x]) != "old_road":
+			unpainted += 1
+	generation_report["road_phantom_cells"] = phantom
+	generation_report["thread_unpainted_cells"] = unpainted
 	generation_report["road_junctions"] = junc
 	generation_report["road_duplicates"] = dups
 	generation_report["road_trunk_share"] = snappedf(float(route_cells.size()) / float(maxi(1, old_cnt)), 0.001)
@@ -2139,6 +2154,15 @@ func _road_smooth_cells(pth: Array, wiggle: float, iters: int) -> Array[Vector2i
 		pts.append(Vector2(c.x, c.y) + off)
 	return _road_rasterize(_road_chaikin(pts, iters))
 
+func _chain_order_cost(order: Array, node_idx: Dictionary, best_cost: Array) -> float:
+	var tot: float = 0.0
+	for k in range(order.size() - 1):
+		var a: int = int(node_idx.get(order[k], -1))
+		var b: int = int(node_idx.get(order[k + 1], -1))
+		if a >= 0 and b >= 0:
+			tot += float(best_cost[a][b])
+	return tot
+
 ## Этап3 MapgenSpecReview (решения Р3+Б): дорожная сеть по стоимости биомов.
 ## Якоря (клетки деревень) соединяются MST по A*-стоимости (`road_cell_cost`), плюс 1–2
 ## выхода к краям карты. Пути сглаживаются (2 итерации усреднения) и расширяются до полосы
@@ -2322,21 +2346,53 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 	out["anchors"] = n
 	out["ok"] = int(out["paths"]) > 0
 	if out["ok"]:
-		for rc: Vector2i in road_added:
-			if not road_cells.has(rc):
-				road_cells.append(rc)
-		road_dist = _distance_field(road_cells)
-		# 3.2b (решение Б): «нить тракта» = западный край → деревни по x → восточный край
-		# по сети дорог. Тракт больше не ведёт к порталу и соединяет крупные деревни/края.
+		# 3.2b (решение Б) + калибровка р3 (B): «нить тракта» = западный край → деревни
+		# (жадный ближайший обход + 2-opt по стоимости A*) → восточный край.
 		var chain: Array[Vector2i] = []
 		var w_node: Vector2i = _nearest_edge_walkable(0, nodes[west_i].y)
 		var e_node: Vector2i = _nearest_edge_walkable(map_width - 1, nodes[east_i].y)
-		var by_x: Array = nodes.duplicate()
-		by_x.sort_custom(func(a, b): return a.x < b.x)
+		var order: Array = []
+		var left_nodes: Array = nodes.duplicate()
+		var cur_p: Vector2 = Vector2(w_node) if w_node.x >= 0 else Vector2(nodes[west_i])
+		while not left_nodes.is_empty():
+			var bi2: int = 0
+			var bd2: float = INF
+			for ii in range(left_nodes.size()):
+				var nd: Vector2i = left_nodes[ii]
+				var dd2: float = Vector2(nd).distance_squared_to(cur_p)
+				if dd2 < bd2:
+					bd2 = dd2
+					bi2 = ii
+			order.append(left_nodes[bi2])
+			cur_p = Vector2(left_nodes[bi2])
+			left_nodes.remove_at(bi2)
+		# 2-opt по стоимости A* (best_cost между узлами) — порядок прохода через деревни.
+		var node_idx: Dictionary = {}
+		for i_n in range(nodes.size()):
+			node_idx[nodes[i_n]] = i_n
+		var ch_cost: float = _chain_order_cost(order, node_idx, best_cost)
+		for _pass_2opt in range(3):
+			var improved: bool = false
+			for i2 in range(order.size() - 1):
+				for j2 in range(i2 + 2, order.size()):
+					var cand: Array = order.duplicate()
+					var seg2: Array = []
+					for k2 in range(i2, j2 + 1):
+						seg2.append(cand[k2])
+					seg2.reverse()
+					for k2 in range(i2, j2 + 1):
+						cand[k2] = seg2[k2 - i2]
+					var c_cost: float = _chain_order_cost(cand, node_idx, best_cost)
+					if c_cost + 0.001 < ch_cost:
+						order = cand
+						ch_cost = c_cost
+						improved = true
+			if not improved:
+				break
 		var seq: Array = []
 		if w_node.x >= 0:
 			seq.append(w_node)
-		for c0: Variant in by_x:
+		for c0: Variant in order:
 			seq.append(c0)
 		if e_node.x >= 0:
 			seq.append(e_node)
@@ -2363,9 +2419,29 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 							var scv3: Vector2i = sc3
 							if not route_cells.has(scv3):
 								route_cells.append(scv3)
+			# A4: нить — видимая дорога (красим в old_road, добавляем в painted/road_added).
+			for chc: Vector2i in route_cells:
+				if chc.x < 0 or chc.y < 0 or chc.x >= map_width or chc.y >= map_height:
+					continue
+				if grid[chc.y][chc.x] == 1:
+					continue
+				var chk: int = chc.y * map_width + chc.x
+				if painted.has(chk):
+					continue
+				painted[chk] = true
+				if str(biome_grid[chc.y][chc.x]) != "old_road":
+					biome_grid[chc.y][chc.x] = "old_road"
+				road_added.append(chc)
 			_rebuild_route_world()
 			route_dist = _distance_field(route_cells)
 			out["route_cells"] = route_cells.size()
+		# A3: road_cells = только сеть (painted+нить), без фантомов legacy; чистка обочин сети.
+		road_cells.clear()
+		for rcx: Vector2i in road_added:
+			road_cells.append(rcx)
+		road_dist = _distance_field(road_cells)
+		for rcy: Vector2i in road_added:
+			_clear_around(rcy, 1)
 		# Вернуть биом legacy old_road вне новой сети (перекрёстки: сеть painted приоритетна).
 		for lc: Vector2i in legacy_old:
 			var lk: int = lc.y * map_width + lc.x
