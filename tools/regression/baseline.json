@@ -1,6 +1,6 @@
 {
- "created": "2026-12-29T19:28:15+00:00",
- "git_sha": "015342a",
+ "created": "2026-12-30T06:48:16+00:00",
+ "git_sha": "4cbaa6f",
  "params": {
   "seeds": [
    101,
@@ -20,7 +20,7 @@
   "living": "on",
   "delay": 90,
   "sim_seconds": 1200,
-  "project": "C:\\Goblin-king"
+  "project": "C:\\Goblin-king-stage0"
  },
  "tolerances": {
   "max_outcome_mismatches": 2,
@@ -31,85 +31,86 @@
  "runs": {
   "101": {
    "outcome": "won",
-   "seconds": 477.2,
+   "seconds": 545.0,
    "progress": 100,
    "deaths": 6
   },
   "102": {
    "outcome": "won",
-   "seconds": 371.4,
+   "seconds": 336.1,
    "progress": 100,
-   "deaths": 1
+   "deaths": 3
   },
   "103": {
    "outcome": "won",
-   "seconds": 468.7,
-   "progress": 100,
-   "deaths": 18
-  },
-  "104": {
-   "outcome": "won",
-   "seconds": 482.0,
-   "progress": 100,
-   "deaths": 22
-  },
-  "105": {
-   "outcome": "won",
-   "seconds": 372.2,
-   "progress": 100,
-   "deaths": 12
-  },
-  "106": {
-   "outcome": "won",
-   "seconds": 470.8,
-   "progress": 100,
-   "deaths": 7
-  },
-  "107": {
-   "outcome": "won",
-   "seconds": 351.5,
-   "progress": 100,
-   "deaths": 2
-  },
-  "108": {
-   "outcome": "won",
-   "seconds": 420.7,
+   "seconds": 357.4,
    "progress": 100,
    "deaths": 4
   },
+  "104": {
+   "outcome": "won",
+   "seconds": 403.5,
+   "progress": 100,
+   "deaths": 3
+  },
+  "105": {
+   "outcome": "won",
+   "seconds": 410.0,
+   "progress": 100,
+   "deaths": 15
+  },
+  "106": {
+   "outcome": "lost",
+   "seconds": 343.1,
+   "progress": 83,
+   "deaths": 10
+  },
+  "107": {
+   "outcome": "won",
+   "seconds": 350.1,
+   "progress": 100,
+   "deaths": 6
+  },
+  "108": {
+   "outcome": "won",
+   "seconds": 418.2,
+   "progress": 100,
+   "deaths": 1
+  },
   "109": {
    "outcome": "won",
-   "seconds": 330.0,
+   "seconds": 373.5,
    "progress": 100,
-   "deaths": 2
+   "deaths": 13
   },
   "110": {
    "outcome": "won",
-   "seconds": 368.4,
+   "seconds": 487.1,
    "progress": 100,
-   "deaths": 7
+   "deaths": 14
   },
   "111": {
    "outcome": "won",
-   "seconds": 533.6,
+   "seconds": 375.4,
    "progress": 100,
-   "deaths": 20
+   "deaths": 2
   },
   "112": {
    "outcome": "won",
-   "seconds": 364.5,
+   "seconds": 375.2,
    "progress": 100,
-   "deaths": 11
+   "deaths": 6
   }
  },
  "aggregates": {
   "runs": 12,
   "errors": 0,
   "outcomes": {
-   "won": 12
+   "won": 11,
+   "lost": 1
   },
-  "mean_seconds": 417.58,
-  "mean_progress": 100.0,
-  "mean_deaths": 9.33
+  "mean_seconds": 397.88,
+  "mean_progress": 98.58,
+  "mean_deaths": 6.92
  }
 }
