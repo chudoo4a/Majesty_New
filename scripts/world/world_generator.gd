@@ -233,9 +233,19 @@ func _find_poi_spot(t: float, index: int = 0, preferred_biomes: Array = [], off_
 		var cell := map.world_to_grid(base + off)
 		if not map.is_walkable(cell):
 			continue
-		# р8: логова не на русле реки/мелководье.
-		if map.has_method("is_water_cell") and (map.is_water_cell(cell) or map.is_shallow_cell(cell)):
-			continue
+		# р8: логова не на русле реки/мелководье (окрестность radius2 — ревью р10).
+		if map.has_method("is_water_cell"):
+			var l_water: bool = false
+			for wy in range(cell.y - 2, cell.y + 3):
+				for wx in range(cell.x - 2, cell.x + 3):
+					if wx >= 0 and wy >= 0 and wx < map.map_width and wy < map.map_height:
+						if map.is_water_cell(Vector2i(wx, wy)) or map.is_shallow_cell(Vector2i(wx, wy)):
+							l_water = true
+							break
+				if l_water:
+					break
+			if l_water:
+				continue
 		if not preferred_biomes.is_empty() and not preferred_biomes.has(map.get_biome_at_cell(cell)):
 			continue
 		if map.get_route_distance_cell(cell) < 8 or map.is_site_reserved(cell, 2):
@@ -445,9 +455,20 @@ func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_
 		# р5: центр деревни — проходим и не вплотную к скалам/стенам (видимый переход к горам).
 		if not map.is_walkable(center_cell):
 			continue
-		# р8: деревня не на русле реки и не на кольце мелководья.
-		if map.has_method("is_water_cell") and (map.is_water_cell(center_cell) or map.is_shallow_cell(center_cell)):
-			continue
+		# р8: деревня не на русле реки и не на кольце мелководья (окрестность radius2 —
+		# footprint заходит за центральную клетку; ревью р10).
+		if map.has_method("is_water_cell"):
+			var v_water: bool = false
+			for wy in range(center_cell.y - 2, center_cell.y + 3):
+				for wx in range(center_cell.x - 2, center_cell.x + 3):
+					if wx >= 0 and wy >= 0 and wx < map.map_width and wy < map.map_height:
+						if map.is_water_cell(Vector2i(wx, wy)) or map.is_shallow_cell(Vector2i(wx, wy)):
+							v_water = true
+							break
+				if v_water:
+					break
+			if v_water:
+				continue
 		# Радиус отступа: 4 для кряжевых деревень (не на скалах), 3 для остальных;
 		# строго — в первых 300 попытках, дальше без запрета (чтобы не терять деревни на тесных сидах).
 		if attempt < 300:

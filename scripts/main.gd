@@ -2082,16 +2082,21 @@ func _update_king_carriers_needed() -> void:
 			break
 	king.carriers_needed = maxi(avail, 1)
 
-func pressure_interval_now() -> float:
+func pressure_interval_base() -> float:
 	# Долгий прогон: интервал плавно растёт, чтобы давление не захлёстывало; после P60 замедляется.
-	var interval := _pressure_interval + minf(40.0, float(world_pressure_level) * 2.0) + minf(30.0, maxf(0.0, float(world_pressure_level - 60)) * 0.5)
+	return _pressure_interval + minf(40.0, float(world_pressure_level) * 2.0) + minf(30.0, maxf(0.0, float(world_pressure_level - 60)) * 0.5)
+
+func pressure_interval_now() -> float:
+	var interval := pressure_interval_base()
 	if king != null and is_instance_valid(king) and king.has_target and king.can_move():
 		interval += 10.0
 	return interval
 
 func pressure_wave_progress() -> float:
 	# 0..1 — доля пройденного времени до следующей волны давления (прогресс-бар в HUD).
-	var iv := pressure_interval_now()
+	# Знаменатель — только базовый интервал (без +10 за движение короля): бар монотонен
+	# и не откатывается, когда король останавливается (ревью р10).
+	var iv := pressure_interval_base()
 	if iv <= 0.0:
 		return 0.0
 	return clampf(_pressure_timer / iv, 0.0, 1.0)

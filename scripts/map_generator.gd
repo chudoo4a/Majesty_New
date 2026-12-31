@@ -1126,7 +1126,12 @@ func _remove_tiny_biome_patches(min_size: int = 6) -> void:
 				continue
 			for k4: Variant in comp:
 				var kk2: int = int(k4)
-				biome_grid[kk2 / W][kk2 % W] = best_b
+				# р10: окрестность старта/финиша не трогаем (контракт биома порога).
+				var px: int = kk2 % W
+				var py: int = kk2 / W
+				if Vector2i(px, py).distance_to(start_cell) < 4.0 or Vector2i(px, py).distance_to(finish_cell) < 4.0:
+					continue
+				biome_grid[py][px] = best_b
 
 func _smooth_biome_majority(passes: int = 2) -> void:
 	if weight_grid.size() != 4 or biome_grid.is_empty():
@@ -1659,6 +1664,19 @@ func place_decoration_hutors(count_min: int = 16, count_max: int = 24, avoid_cel
 			break
 		var c := Vector2i(rng.randi_range(pad, map_width - pad - 1), rng.randi_range(pad, map_height - pad - 1))
 		if not is_walkable(c) or is_site_reserved(c, 2):
+			continue
+		# р10: хутор не на русле/кольце мелководья (в т.ч. соседние клетки).
+		var on_water: bool = false
+		for wy in range(c.y - 1, c.y + 2):
+			for wx in range(c.x - 1, c.x + 2):
+				if wx >= 0 and wy >= 0 and wx < map_width and wy < map_height:
+					var wk: int = wy * map_width + wx
+					if water_cells.has(wk) or shallow_cells.has(wk):
+						on_water = true
+						break
+			if on_water:
+				break
+		if on_water:
 			continue
 		var b: String = str(biome_grid[c.y][c.x])
 		if b != "meadow" and b != "dark_forest":
@@ -2325,7 +2343,16 @@ func _road_smooth_cells(pth: Array, wiggle: float, iters: int) -> Array[Vector2i
 			var pa: Vector2i = bridged[bridged.size() - 1]
 			var pb: Vector2i = safe[i_s]
 			if maxi(absi(pa.x - pb.x), absi(pa.y - pb.y)) > 1:
-				for mid_c: Vector2i in _walk_bridge_cells(pa, pb):
+				var mids: Array[Vector2i] = _walk_bridge_cells(pa, pb)
+				if mids.is_empty() and astar != null:
+					# р10 (fix по ревью): окно ±6 не хватило (толстая стена/край карты) —
+					# обход через общий A*, чтобы разрыв в сглаженной дороге не остался.
+					var ap: Array = astar.get_id_path(pa, pb)
+					for ai2 in range(1, ap.size()):
+						var ac: Vector2i = ap[ai2]
+						if mids.is_empty() or mids[mids.size() - 1] != ac:
+							mids.append(ac)
+				for mid_c: Vector2i in mids:
 					if bridged.is_empty() or bridged[bridged.size() - 1] != mid_c:
 						bridged.append(mid_c)
 		if bridged.is_empty() or bridged[bridged.size() - 1] != safe[i_s]:
@@ -2666,10 +2693,36 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 				if near_n.x >= 0:
 					var spur: Array = ra.get_id_path(crossing, near_n)
 					if spur.size() >= 2:
-						for sc3: Variant in spur:
-							var scv3: Vector2i = sc3
-							if not route_cells.has(scv3):
-								route_cells.append(scv3)
+						# р10 (fix по ревью): спурт вставляется в точке near_n «туда и
+						# обратно» — иначе полилиния миникарты прыгает от конца нити
+						# к броду (фантомный отрезок, тот же класс, что чинил р7).
+						var ins_idx: int = -1
+						for ri_sp in range(route_cells.size()):
+							if route_cells[ri_sp] == near_n:
+								ins_idx = ri_sp
+								break
+						if ins_idx >= 0:
+							var spur_fwd: Array = []
+							for sc3: Variant in spur:
+								var scv3: Vector2i = sc3
+								if spur_fwd.is_empty() or spur_fwd[spur_fwd.size() - 1] != scv3:
+									spur_fwd.append(scv3)
+							var insert_seq: Array = []
+							for ri2 in range(spur_fwd.size() - 1, -1, -1):
+								var rc3: Vector2i = spur_fwd[ri2]
+								if insert_seq.is_empty() or insert_seq[insert_seq.size() - 1] != rc3:
+									insert_seq.append(rc3)
+							for ri3 in range(1, spur_fwd.size()):
+								var fc3: Vector2i = spur_fwd[ri3]
+								if insert_seq.is_empty() or insert_seq[insert_seq.size() - 1] != fc3:
+									insert_seq.append(fc3)
+							for k_ins in range(insert_seq.size() - 1, -1, -1):
+								route_cells.insert(ins_idx + 1, insert_seq[k_ins])
+						else:
+							for sc4: Variant in spur:
+								var scv4: Vector2i = sc4
+								if not route_cells.has(scv4):
+									route_cells.append(scv4)
 			# A4: нить — видимая дорога; после р6 идёт по сглаженным клеткам сети,
 			# поэтому новых клеток не добавляет (chain_extra=0; сырых A*-дублей нет).
 			var chain_extra: int = 0
