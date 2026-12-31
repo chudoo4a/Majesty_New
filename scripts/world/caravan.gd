@@ -4,6 +4,8 @@ extends Node2D
 ## Модуль без class_name (preload).
 const NavigationScript = preload("res://scripts/navigation.gd")
 const RunMetrics = preload("res://scripts/run_metrics.gd")
+# р9: спрайт каравана (при отсутствии — прежняя процедурная отрисовка).
+const CARAVAN_TEX := preload("res://assets/textures/props/caravan.png")
 
 var map: Node = null
 var path: PackedVector2Array = PackedVector2Array()
@@ -47,7 +49,10 @@ func tick(delta: float) -> bool:
 func _draw() -> void:
 	if RunMetrics.data_only:
 		return
-	# Телега с грузом: тёмная обводка, деревянный корпус, золото/тюк, колёса.
+	# Телега с грузом: спрайт, при его отсутствии — процедурная отрисовка.
+	if CARAVAN_TEX != null:
+		draw_texture_rect(CARAVAN_TEX, Rect2(-24, -23, 48, 45), false)
+		return
 	draw_rect(Rect2(-15, -10, 30, 17), Color(0.12, 0.08, 0.04, 0.95))
 	draw_rect(Rect2(-13, -8, 26, 13), Color(0.55, 0.38, 0.18, 0.98))
 	draw_circle(Vector2(-9, 7), 4.0, Color(0.14, 0.10, 0.06))

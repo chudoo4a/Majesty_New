@@ -1,6 +1,6 @@
 # Мини-POI у тракта — `cache` / `shrine` / `waystone` (ожидают ассеты)
 
-> **Ассеты в git:** нет — этот файл является ТЗ для генерации. Целевые пути: `assets/textures/props/mini_cache.png`, `assets/textures/props/mini_shrine.png`, `assets/textures/props/mini_waystone.png`.
+> **Ассеты в git:** [схрон `mini_cache`](../../../assets/textures/props/mini_cache.png) · [путевой камень `mini_waystone`](../../../assets/textures/props/mini_waystone.png) (загружены 31.12.2026, подключены в `scripts/world/mini_poi.gd`). **Ожидает ассета:** святилище `assets/textures/props/mini_shrine.png` (пока процедурное).
 
 - **Код:** `scripts/world/mini_poi.gd` (сейчас рисуется процедурно: `cache` — сундук 22×15 px с золотой обвязкой, `shrine` — круг r15 с бирюзовым рунным треугольником, `waystone` — камень 14×26 px с холодным свечением), спавн — `scripts/world/world_generator.gd` (4 штуки на тракте: `t`=0.28 cache, 0.47 shrine, 0.68 waystone, 0.79 cache), взаимодействие — одноразовое при подходе гоблина; не считается логовом.
 - **Геймплей:** одноразовые находки вдоль дороги (золото/бафф/маркеры), маркер на миникарте — голубой ромб.
@@ -43,4 +43,9 @@
 ```
 
 ## Изображения в проекте
-- нет — ждут загрузку в `assets/textures/props/mini_{cache,shrine,waystone}.png`.
+- **Схрон**: [assets/textures/props/mini_cache.png](../../../assets/textures/props/mini_cache.png)
+- **Путевой камень**: [assets/textures/props/mini_waystone.png](../../../assets/textures/props/mini_waystone.png)
+- Святилище: ещё не загружено (`mini_shrine.png`).
+
+![Схрон](../../../assets/textures/props/mini_cache.png)
+![Путевой камень](../../../assets/textures/props/mini_waystone.png)

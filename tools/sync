@@ -39,6 +39,9 @@ for d in "${dests[@]}"; do
     # Текстуры биомов и воды (р8: water_v1.png + water_shallow_v1.png).
     mkdir -p "$d/assets/textures/biomes"
     rsync -a --delete --exclude '*.import' "$ROOT/assets/textures/biomes/" "$d/assets/textures/biomes/"
+    # Пропсы мира (р9: караван, мини-POI; раньше camp_tent/camp_pile).
+    mkdir -p "$d/assets/textures/props"
+    rsync -a --delete --exclude '*.import' "$ROOT/assets/textures/props/" "$d/assets/textures/props/"
     rsync -a --delete "$ROOT/docs/wiki/" "$d/docs/wiki/"
     rsync -a "$ROOT/docs/prompts/" "$d/docs/prompts/"
     cp "$ROOT/AGENTS.md" "$d/AGENTS.md"
