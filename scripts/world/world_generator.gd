@@ -233,6 +233,9 @@ func _find_poi_spot(t: float, index: int = 0, preferred_biomes: Array = [], off_
 		var cell := map.world_to_grid(base + off)
 		if not map.is_walkable(cell):
 			continue
+		# р8: логова не на русле реки/мелководье.
+		if map.has_method("is_water_cell") and (map.is_water_cell(cell) or map.is_shallow_cell(cell)):
+			continue
 		if not preferred_biomes.is_empty() and not preferred_biomes.has(map.get_biome_at_cell(cell)):
 			continue
 		if map.get_route_distance_cell(cell) < 8 or map.is_site_reserved(cell, 2):
@@ -441,6 +444,9 @@ func _try_place_village(index: int, vtype: String, rich: bool, peasants: int, t_
 			continue
 		# р5: центр деревни — проходим и не вплотную к скалам/стенам (видимый переход к горам).
 		if not map.is_walkable(center_cell):
+			continue
+		# р8: деревня не на русле реки и не на кольце мелководья.
+		if map.has_method("is_water_cell") and (map.is_water_cell(center_cell) or map.is_shallow_cell(center_cell)):
 			continue
 		# Радиус отступа: 4 для кряжевых деревень (не на скалах), 3 для остальных;
 		# строго — в первых 300 попытках, дальше без запрета (чтобы не терять деревни на тесных сидах).

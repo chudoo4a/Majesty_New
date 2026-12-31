@@ -395,6 +395,7 @@ func _init() -> void:
 	_test_map_generation_route_v2()
 	_test_biome_objects_in_maps()
 	_test_mapgen_weights()
+	_test_water_layer()
 	_test_distance_field()
 	_test_start_cache()
 	_test_lair_snap_rejection()
@@ -1257,6 +1258,53 @@ func _test_mapgen_weights() -> void:
 	_assert(smh.place_decoration_hutors(16, 24, []) == 0, "mapgen hutors: small map gets no hutors")
 	smh.free()
 	print("[TEST] mapgen_weights done")
+
+func _test_water_layer() -> void:
+	# р8: визуальный слой воды — ядро реки + кольцо мелководья (контракт bog не трогаем).
+	var M = load("res://scripts/map_generator.gd")
+	var m = M.new()
+	m.map_width = 320
+	m.map_height = 240
+	m.map_seed = 101
+	m.generate()
+	_assert(m.water_cells.size() > 0, "water layer: river core marked (%d)" % m.water_cells.size())
+	_assert(m.shallow_cells.size() > 0, "water layer: shallow ring marked (%d)" % m.shallow_cells.size())
+	var overlap: int = 0
+	var bad_wall: int = 0
+	for k: Variant in m.water_cells.keys():
+		var kk: int = int(k)
+		if m.shallow_cells.has(kk):
+			overlap += 1
+		var wc := Vector2i(kk % m.map_width, kk / m.map_width)
+		if not m.is_walkable(wc):
+			bad_wall += 1
+	_assert(overlap == 0, "water layer: no water/shallow overlap (%d)" % overlap)
+	_assert(bad_wall == 0, "water layer: water cells walkable (walls=%d)" % bad_wall)
+	_assert(int(m.get_generation_report().get("water_cells", -1)) == m.water_cells.size(),
+		"water layer: report water metric")
+	_assert(int(m.get_generation_report().get("shallow_cells", -1)) == m.shallow_cells.size(),
+		"water layer: report shallow metric")
+	# Поверхности: клетка реки -> water, кольцо -> water_shallow (старые дороги остаются old_road).
+	m._prepare_surface_cache()
+	var w_key: String = ""
+	for k2: Variant in m.water_cells.keys():
+		w_key = str(m._surf_keys[int(k2)])
+		if w_key.begins_with("water:"):
+			break
+	var s_key: String = ""
+	for k3: Variant in m.shallow_cells.keys():
+		s_key = str(m._surf_keys[int(k3)])
+		if s_key.begins_with("water_shallow:"):
+			break
+	_assert(w_key.begins_with("water:"), "water layer: surface key is water (%s)" % w_key)
+	_assert(s_key.begins_with("water_shallow:"), "water layer: surface key is shallow (%s)" % s_key)
+	# Чанк с водой собирается без ошибок.
+	var first_w: int = int(m.water_cells.keys()[0])
+	var cc := Vector2i((first_w % m.map_width) / M.CHUNK_CELLS, (first_w / m.map_width) / M.CHUNK_CELLS)
+	var tex = m._build_chunk_texture(cc)
+	_assert(tex != null, "water layer: chunk with water builds")
+	m.free()
+	print("[TEST] water_layer done")
 
 func _test_map_and_blind_tools() -> void:
 	var M = load("res://scripts/map_generator.gd")

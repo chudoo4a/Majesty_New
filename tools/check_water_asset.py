@@ -20,8 +20,9 @@ except Exception as exc:  # pragma: no cover
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT = [
-    ROOT / "assets/textures/biomes/water_v1.png",
-    ROOT / "assets/textures/biomes/water_v2.png",
+    ROOT / "assets/textures/biomes/water_v1.png",          # река (обязательный)
+    ROOT / "assets/textures/biomes/water_shallow_v1.png",  # мелководье/озёра (обязательный)
+    ROOT / "assets/textures/biomes/water_v2.png",          # опциональный второй вариант реки
 ]
 SIZE = (256, 256)
 
@@ -83,8 +84,10 @@ def check_file(path: Path, required: bool) -> bool:
         print("  WARN слишком тёмная, детали потеряются")
     if sat > 0.65:
         print("  WARN слишком насыщенная (неоновая); нужна приглушённая гамма")
-    if mean[2] < mean[0] - 4:
+    if mean[2] < mean[0] - 4 and "shallow" not in path.name:
         print("  WARN тон уходит в бурый/красный; вода ожидается сине-зелёной (B >= R)")
+    if "shallow" in path.name and mean[0] < mean[2] - 10:
+        print("  WARN мелководье ожидалось песчаным/тёплым (R >= B)")
     print(f"  => {'OK' if ok else 'FAIL'}")
     return ok
 
@@ -95,7 +98,7 @@ def main() -> int:
     required = len(args) > 0
     all_ok = True
     for i, p in enumerate(paths):
-        is_req = required or i == 0
+        is_req = required or i <= 1
         all_ok = check_file(p if p.is_absolute() else ROOT / p, is_req) and all_ok
     return 0 if all_ok else 1
 

@@ -73,6 +73,10 @@ var moisture_grid: Array = [] # 2D float 0..1
 var river_cells: Array[Vector2i] = []
 var ford_cells: Array[Vector2i] = []
 var river_dist: Array = []
+# р8: визуальный слой воды — ядро реки (deep) и кольцо-переход (shallow).
+# Ключ — y*map_width+x. Биом клеток НЕ меняется (контракт bog/old_road цел).
+var water_cells: Dictionary = {}
+var shallow_cells: Dictionary = {}
 # --- Биомные объекты (этап 1: сетка/визуал/API, без влияния на ИИ и AStar) ---
 var object_grid: PackedByteArray = PackedByteArray() # 0 = пусто, 1..N = индекс в _object_ids
 var _object_ids: PackedStringArray = PackedStringArray()
@@ -125,6 +129,9 @@ const BIOME_TEX_V2 := {
 }
 const ROCK_TEX_V1 := preload("res://assets/textures/biomes/rock_cliff_v1.png")
 const ROCK_TEX_V2 := preload("res://assets/textures/biomes/rock_cliff_v2.png")
+# р8: визуальный слой воды (логика/проходимость не меняются — биом реки остаётся bog).
+const WATER_TEX := preload("res://assets/textures/biomes/water_v1.png")
+const WATER_SHALLOW_TEX := preload("res://assets/textures/biomes/water_shallow_v1.png")
 # Альфа-смешивание соседних тайлов поверхностей (P1-ассеты mixed v1/v2 + биомы).
 const SURFACE_EDGE_LEFT := 0
 const SURFACE_EDGE_RIGHT := 1
@@ -233,6 +240,8 @@ const BIOME_COLORS := {
 	"bog": [Color(0.32, 0.36, 0.22), Color(0.29, 0.33, 0.20)],
 	"rocky_ridge": [Color(0.42, 0.40, 0.36), Color(0.38, 0.36, 0.33)],
 	"old_road": [Color(0.46, 0.40, 0.30), Color(0.43, 0.37, 0.28)],
+	"water": [Color(0.20, 0.33, 0.36), Color(0.18, 0.30, 0.33)],
+	"water_shallow": [Color(0.55, 0.55, 0.44), Color(0.52, 0.52, 0.42)],
 }
 const BIOME_NAMES_RU := {
 	"meadow": "Луг",
@@ -276,6 +285,8 @@ func generate_data() -> void:
 	_invalidate_chunks()
 	route_cells.clear()
 	route_world = PackedVector2Array()
+	water_cells.clear()
+	shallow_cells.clear()
 	reserved_sites.clear()
 	_ridge_anchors.clear()
 	_walk_comp = []
@@ -1183,6 +1194,26 @@ func _apply_region_biomes() -> void:
 		if rc.distance_to(start_cell) < 4 or rc.distance_to(finish_cell) < 4:
 			continue
 		biome_grid[rc.y][rc.x] = "bog"
+		water_cells[rc.y * map_width + rc.x] = true
+	# р8: кольцо мелководья (1 клетка вокруг ядра) — переход вода→суше.
+	# Стены/река/старт-финиш исключены; старые дороги и броды перекрываются позже
+	# (в _prepare_surface_cache приоритет old_road над водой).
+	for rc2: Vector2i in river_cells:
+		for dy2 in range(-1, 2):
+			for dx2 in range(-1, 2):
+				if dx2 == 0 and dy2 == 0:
+					continue
+				var nc2 := Vector2i(rc2.x + dx2, rc2.y + dy2)
+				if nc2.x < 0 or nc2.y < 0 or nc2.x >= map_width or nc2.y >= map_height:
+					continue
+				if grid[nc2.y][nc2.x] == 1:
+					continue
+				var nk2: int = nc2.y * map_width + nc2.x
+				if water_cells.has(nk2) or shallow_cells.has(nk2):
+					continue
+				if nc2.distance_to(start_cell) < 4 or nc2.distance_to(finish_cell) < 4:
+					continue
+				shallow_cells[nk2] = true
 	for c: Vector2i in road_cells:
 		for y in range(c.y - 1, c.y + 2):
 			for x in range(c.x - 1, c.x + 2):
@@ -1686,6 +1717,12 @@ func _shade_near(x: int, y: int) -> bool:
 				return true
 	return false
 
+func is_water_cell(c: Vector2i) -> bool:
+	return water_cells.has(c.y * map_width + c.x)
+
+func is_shallow_cell(c: Vector2i) -> bool:
+	return shallow_cells.has(c.y * map_width + c.x)
+
 func _object_cell_ok(x: int, y: int) -> bool:
 	if int(grid[y][x]) == 1:
 		return false
@@ -2100,6 +2137,8 @@ func _finalize_generation_report(route_connected: bool) -> void:
 	generation_report["route_regions"] = route_regions.duplicate()
 	generation_report["road_edges"] = road_edges.size()
 	generation_report["river_cells"] = river_cells.size()
+	generation_report["water_cells"] = water_cells.size()
+	generation_report["shallow_cells"] = shallow_cells.size()
 	generation_report["fords"] = ford_cells.size()
 	_compute_weight_diagnostics()
 	if weight_debug and not weight_grid.is_empty():
@@ -3151,6 +3190,9 @@ func _prepare_surface_cache() -> void:
 		var b1: Image = _tex_as_image(BIOME_TEX_V1[biome_k])
 		var b2: Image = _tex_as_image(BIOME_TEX_V2[biome_k])
 		_tile_pairs[str(biome_k)] = [b1, b2]
+	# р8: вода (1 вариант на текстуру — v1/v2 не чередуем).
+	_tile_pairs["water"] = [_tex_as_image(WATER_TEX), _tex_as_image(WATER_TEX)]
+	_tile_pairs["water_shallow"] = [_tex_as_image(WATER_SHALLOW_TEX), _tex_as_image(WATER_SHALLOW_TEX)]
 	var cell_count: int = map_width * map_height
 	_surf_keys = PackedStringArray()
 	_surf_keys.resize(cell_count)
@@ -3173,6 +3215,12 @@ func _prepare_surface_cache() -> void:
 				var biome: String = "meadow"
 				if y < biome_grid.size() and x < (biome_grid[y] as Array).size():
 					biome = str(biome_grid[y][x])
+				# р8: приоритет поверхности — old_road (дороги/броды) > вода > мелководье > биом.
+				if biome != "old_road":
+					if water_cells.has(ci):
+						biome = "water"
+					elif shallow_cells.has(ci):
+						biome = "water_shallow"
 				var bv: int = _surface_variant(x, y, biome)
 				var pair: Array = _tile_pairs.get(biome, [])
 				var src_img: Image = (pair[bv - 1] as Image) if pair.size() >= 2 else null
