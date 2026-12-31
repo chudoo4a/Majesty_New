@@ -1,5 +1,7 @@
 # Логова — 4 объекта (`lair_*`)
 
+> **Ассеты в git:** [крысы](../../../assets/textures/lairs/lair_rat_nest.png) · [лагерь](../../../assets/textures/lairs/lair_bandit_camp.png) · [громилы](../../../assets/textures/lairs/lair_brute_den.png) · [разрушенное](../../../assets/textures/lairs/lair_destroyed.png)
+
 - **Код:** `scripts/lair.gd`, `assets/textures/lairs/lair_<тип>.png`; логова 256×256 RGBA, читаемость при 88×88 px.
 
 - **Вид:** top-down 3/4, один объект по центру, без персонажей и окружения, ровный серый фон `#b5b5ae`.

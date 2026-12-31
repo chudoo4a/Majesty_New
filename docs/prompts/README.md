@@ -30,7 +30,7 @@
 
 ### Враги и монстры
 
-> Всего в игре **24 врага**: спрайт-листы и превью есть для всех (`assets/sprites/enemies/`), описания и промпты — в вики: [MonsterRosterPrompts.md](../../wiki/bestiary/MonsterRosterPrompts.md) (EN-промпты по биомам) и страницы `docs/wiki/bestiary/enemy_<id>.md`. По общей схеме `docs/prompts/enemies/` готовы 6 якорных (таблица ниже), остальные 18 при необходимости будут оформлены отдельными файлами.
+> Всего в игре **24 врага**: спрайт-листы и превью есть для всех (`assets/sprites/enemies/`), описания и промпты — в вики: [MonsterRosterPrompts.md](../wiki/bestiary/MonsterRosterPrompts.md) (EN-промпты по биомам) и страницы `wiki/bestiary/enemy_<id>.md`. По общей схеме `docs/prompts/enemies/` готовы 6 якорных (таблица ниже), остальные 18 при необходимости будут оформлены отдельными файлами.
 
 | Тип | Файл | Игровой id / роль | Ассеты в git |
 |---|---|---|---|

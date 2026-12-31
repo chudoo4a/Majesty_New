@@ -1,5 +1,7 @@
 # Стоянка — 2 объекта (`camp_tent`, `camp_pile`)
 
+> **Ассеты в git:** [палатка](../../../assets/textures/props/camp_tent.png) · [куча](../../../assets/textures/props/camp_pile.png)
+
 - **Код:** `scripts/camp.gd`, `assets/textures/props/camp_tent.png` и `camp_pile.png`; 128×128 RGBA, читаемость при 48×48 px.
 
 - **Вид:** top-down 3/4, один объект по центру, ровный серый фон `#b5b5ae`, без персонажей и сцены.

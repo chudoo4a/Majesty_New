@@ -82,11 +82,13 @@ func _build_map_texture(m) -> void:
 						if y < (m.biome_grid as Array).size() and x < (m.biome_grid[y] as Array).size():
 							biome = str(m.biome_grid[y][x])
 						col = BIOME_COLORS.get(biome, Color(0.24, 0.32, 0.22))
-						# р8: визуальный слой воды поверх биома на миникарте.
-						if "water_cells" in m and (m.water_cells as Dictionary).has(y * w + x):
-							col = Color(0.16, 0.28, 0.33)
-						elif "shallow_cells" in m and (m.shallow_cells as Dictionary).has(y * w + x):
-							col = Color(0.50, 0.52, 0.42)
+						# р8: визуальный слой воды поверх биома; приоритет как в мире:
+						# old_road (дороги/броды/мосты) > вода > мелководье > биом.
+						if biome != "old_road":
+							if "water_cells" in m and (m.water_cells as Dictionary).has(y * w + x):
+								col = Color(0.16, 0.28, 0.33)
+							elif "shallow_cells" in m and (m.shallow_cells as Dictionary).has(y * w + x):
+								col = Color(0.50, 0.52, 0.42)
 				img.set_pixel(x, y, col)
 	_map_tex = ImageTexture.create_from_image(img)
 	_cached_map_id = int(m.get_instance_id())

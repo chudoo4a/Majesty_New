@@ -1,5 +1,7 @@
 # Вода (река) — бесшовная тайловая текстура `water_v1` (опц. `water_v2`)
 
+> **Ассеты в git:** [река `water_v1`](../../../assets/textures/biomes/water_v1.png) · [мелководье `water_shallow_v1`](../../../assets/textures/biomes/water_shallow_v1.png)
+
 Ассеты визуального слоя воды: русло (`river_cells`) красится в биом `bog`, но рисуется отдельной текстурой воды — в тёмном лесу река больше не выглядит как «наложение биомов». Биом-контракт не меняется (`bog` + брод `old_road`, проходимость/`road_dist`/`biome_grid` те же), меняется только отрисовка.
 
 - **Код:** `scripts/map_generator.gd`; словари `water_cells` / `shallow_cells` (ключ `y*map_width+x`), ключи поверхностей `water` и `water_shallow` в `_prepare_surface_cache()` / `_surf_keys`, константы `WATER_TEX` / `WATER_SHALLOW_TEX`, фолбэк-цвета в `BIOME_COLORS`, хелперы `is_water_cell()` / `is_shallow_cell()`. Приоритет поверхности клетки: `old_road` (дороги/броды) > `water` > `water_shallow` > биом. Миникарта (`hud_minimap.gd`) рисует воду и мелководье своими цветами.

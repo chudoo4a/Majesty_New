@@ -1,5 +1,7 @@
 # Биомы — 12 бесшовных текстур (5 биомов + скалы, v1/v2)
 
+> **Ассеты в git:** [meadow v1](../../../assets/textures/biomes/meadow_v1.png) … все12 в `assets/textures/biomes/`
+
 - **Код:** `scripts/map_generator.gd`; 12 файлов `assets/textures/biomes/<биом>_v1.png` и `_v2.png`.
 
 - **Формат:** 1:1, 256×256 PNG без альфа-канала; генерировать 512–1024 и уменьшать; узор бесшовно повторяется по всем четырём краям.
