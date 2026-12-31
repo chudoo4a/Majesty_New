@@ -29,6 +29,9 @@
 | Барабанщик | [goblins/drummer.md](goblins/drummer.md) | `goblin_drummer` / `DRUMMER` | [лист](../../assets/sprites/goblins/goblin_drummer/goblin_drummer_preview.png) · [AI](../../assets/sprites/goblin_drummer_ai/preview/contact.png) |
 
 ### Враги и монстры
+
+> Всего в игре **24 врага**: спрайт-листы и превью есть для всех (`assets/sprites/enemies/`), описания и промпты — в вики: [MonsterRosterPrompts.md](../../wiki/bestiary/MonsterRosterPrompts.md) (EN-промпты по биомам) и страницы `docs/wiki/bestiary/enemy_<id>.md`. По общей схеме `docs/prompts/enemies/` готовы 6 якорных (таблица ниже), остальные 18 при необходимости будут оформлены отдельными файлами.
+
 | Тип | Файл | Игровой id / роль | Ассеты в git |
 |---|---|---|---|
 | Гигантская крыса | [enemies/rat.md](enemies/rat.md) | `enemy_rat` / `RAT` | [превью](../../assets/sprites/enemies/enemy_rat/enemy_rat_preview.png) · [лист](../../assets/sprites/enemies/enemy_rat/enemy_rat_sheet.png) |
@@ -61,6 +64,10 @@
 | Вода: река + мелководье (2 бесшовных тайла) | [world/water.md](world/water.md) | `map_generator.gd`, `assets/textures/biomes/water_v1.png` и `water_shallow_v1.png` | [река](../../assets/textures/biomes/water_v1.png) · [мелководье](../../assets/textures/biomes/water_shallow_v1.png) (опц. `water_v2.png` не загружен) |
 | Логова (4 объекта) | [world/lairs.md](world/lairs.md) | `lair.gd`, `assets/textures/lairs/` | [крысы](../../assets/textures/lairs/lair_rat_nest.png) · [лагерь](../../assets/textures/lairs/lair_bandit_camp.png) · [громилы](../../assets/textures/lairs/lair_brute_den.png) · [разрушенное](../../assets/textures/lairs/lair_destroyed.png) |
 | Стоянка (палатка, мусор) | [world/camp.md](world/camp.md) | `camp.gd`, `assets/textures/props/` | [палатка](../../assets/textures/props/camp_tent.png) · [куча](../../assets/textures/props/camp_pile.png) |
+| Декор-хуторы (3 спрайта 96×96) | [world/hutors.md](world/hutors.md) | `map_generator.gd` (`HUTOR_PATHS`, `_overlay_hutors`), 16–24 на карте | [a](../../assets/textures/villages/hutor_a.png) · [b](../../assets/textures/villages/hutor_b.png) · [c](../../assets/textures/villages/hutor_c.png) |
+| Постройки мира: портал (закрыт/открыт), клетка, круг обряда, башня, лавка, кузница | [world/buildings.md](world/buildings.md) | `expedition.gd`, `watchtower.gd`, `camp.gd` | [портал](../../assets/sprites/buildings/portal/portal_closed.png) · [клетка](../../assets/sprites/buildings/cage/cage.png) · [круг](../../assets/sprites/buildings/ritual_circle/ritual_circle.png) · [башня](../../assets/sprites/buildings/watchtower/watchtower.png) · [лавка](../../assets/sprites/buildings/camp_shop/camp_shop.png) · [кузница](../../assets/sprites/buildings/camp_forge/camp_forge.png) |
+| Караван с золотом (**ожидает ассета**) | [world/caravan.md](world/caravan.md) | `world/caravan.gd` (сейчас процедурно), `main.gd` (`_try_spawn_caravan`) | нет — ТЗ в файле, путь `assets/textures/props/caravan.png` |
+| Мини-POI: схрон, святилище, путевой камень (**ожидают ассеты**) | [world/mini_poi.md](world/mini_poi.md) | `world/mini_poi.gd` (сейчас процедурно) | нет — ТЗ в файлах, пути `assets/textures/props/mini_{cache,shrine,waystone}.png` |
 | Биомные объекты (75 спрайтов 64×64) | [world/biome_objects_v2.md](world/biome_objects_v2.md) (актуальные промпты) · [world/biome_objects.md](world/biome_objects.md) (процедурные заглушки v1) | `scripts/biome_objects.gd`, `map_generator.gd`, `assets/sprites/biome_objects/` | [ель](../../assets/sprites/biome_objects/forest_spruce_a.png) · [рогоз](../../assets/sprites/biome_objects/bog_cattails_b.png) · [плита](../../assets/sprites/biome_objects/road_stone_slab.png) · [стог](../../assets/sprites/biome_objects/meadow_haystack.png) (все 75 в `assets/sprites/biome_objects/`) |
 
 ### Предметы, стимулы и маркеры
@@ -75,6 +82,9 @@
 | Награда за врага/логово | [items/bounty_marker.md](items/bounty_marker.md) | `StimulusType.BOUNTY` (`T`) | [враг](../../assets/textures/items/bounty.png) · [логово](../../assets/textures/items/bounty_lair.png) |
 | Флаг разведки | [items/explore_flag.md](items/explore_flag.md) | `StimulusType.EXPLORE` (`E`) | [explore_flag.png](../../assets/textures/items/explore_flag.png) |
 | Метка грабежа деревни | [items/village_raid_marker.md](items/village_raid_marker.md) | `StimulusType.VILLAGE_RAID` (`T` по деревне) | [village_raid.png](../../assets/textures/items/village_raid.png) |
+| Ключ портала (3 куска в походе) | [items/portal_key.md](items/portal_key.md) | `expedition.gd` (`KEY_TEX`, 38×38 px) | [portal_key.png](../../assets/sprites/items/portal_key/portal_key.png) |
+| Экипировка гоблина (8 иконок) | [items/gear.md](items/gear.md) | `game_hud.gd` (`_loadout_item_icon`), `goblin.gd` (`gear_slots`) | [меч](../../assets/sprites/items/weapon_sword/weapon_sword.png) · [щит](../../assets/sprites/items/weapon_shield/weapon_shield.png) · [лук](../../assets/sprites/items/weapon_bow/weapon_bow.png) · [праща](../../assets/sprites/items/weapon_sling/weapon_sling.png) · [ярмо](../../assets/sprites/items/weapon_yoke/weapon_yoke.png) · [кирка](../../assets/sprites/items/weapon_pick/weapon_pick.png) · [барабан](../../assets/sprites/items/weapon_drum/weapon_drum.png) · [броня](../../assets/sprites/items/armor/armor.png) |
+| Зелья гоблина (4 иконки) | [items/potions.md](items/potions.md) | `game_hud.gd` (`_loadout_potion_icon`), `goblin.gd` (`potion_slots`) | [ярость](../../assets/sprites/items/potion_rage/potion_rage.png) · [камень](../../assets/sprites/items/potion_stoneskin/potion_stoneskin.png) · [скорость](../../assets/sprites/items/potion_swift/potion_swift.png) · [бодрость](../../assets/sprites/items/potion_vigor/potion_vigor.png) |
 
 ## Изображения в проекте
 
@@ -84,8 +94,8 @@
 - **Гоблины:** базовые листы 4×8 (`assets/sprites/goblins/`), AI-листы (`assets/sprites/goblin_*_ai/`), король (`assets/sprites/king/king/`).
 - **Враги:** готовые листы 4×8 и превью (`assets/sprites/enemies/`).
 - **Люди:** крестьяне (`assets/sprites/humans/villager_*`), королевская стража (`assets/sprites/humans/royal_guard_*`), деревни (`assets/textures/villages/`). Отдельного листа `militia` пока нет — ополчение использует листы `farmer`/`woman`/`elder`.
-- **Мир:** 12 текстур биомов (`assets/textures/biomes/`), 4 логова (`assets/textures/lairs/`), 2 объекта стоянки (`assets/textures/props/`), 75 биомных объектов (`assets/sprites/biome_objects/`). Текстуры воды (река, мелководье) — [world/water.md](world/water.md), загружены и подключены.
-- **Предметы и маркеры:** мировые спрайты в `assets/textures/items/` (золото, мясо, рацион, грибы/травы, камень, барабан, награда, флаг разведки, метка грабежа) и UI-иконки/анимации в `assets/ui/`. Мирового спрайта `WHIP` (кнут/флаг сбора) пока нет.
+- **Мир:** 12 текстур биомов + 2 текстуры воды (`assets/textures/biomes/`), 4 логова (`assets/textures/lairs/`), 2 объекта стоянки (`assets/textures/props/`), 75 биомных объектов (`assets/sprites/biome_objects/`), 3 декор-хутора (`assets/textures/villages/hutor_*`), 6 построек (`assets/sprites/buildings/`). Текстуры воды (река, мелководье) — [world/water.md](world/water.md), загружены и подключены. Караван и мини-POI пока рисуются кодом — ТЗ в [world/caravan.md](world/caravan.md) и [world/mini_poi.md](world/mini_poi.md).
+- **Предметы и маркеры:** мировые спрайты в `assets/textures/items/` (золото, мясо, рацион, грибы/травы, камень, барабан, награда, флаг разведки, метка грабежа), HUD-иконки экипировки/зельев и ключ портала в `assets/sprites/items/`, UI-иконки/анимации в `assets/ui/`. Мирового спрайта `WHIP` (кнут/флаг сбора) пока нет — промпт в [items/whip.md](items/whip.md).
 
 ## Правила хранения
 
