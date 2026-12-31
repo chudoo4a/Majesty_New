@@ -82,6 +82,7 @@ var _carriers_label: Label = null
 var _king_hp_label: Label = null
 var _avg_mot_label: Label = null
 var _pressure_label: Label = null
+var _pressure_bar = null
 var _carriers_bar = null
 var _king_hp_bar = null
 var _avg_mot_bar = null
@@ -928,6 +929,9 @@ func _build_top_bar() -> void:
 
 	_icon_rect(bg, _tex(SKIN + "res_pressure.png"), 744 * sx, 34, 19, 19)
 	_pressure_label = _label(bg, "Давление: 0", 767 * sx, 30, 150, 24, 13, UI.TEXT)
+	# Прогресс до следующей волны давления — заполняется по мере истечения интервала.
+	_pressure_bar = _make_bar(bg, UI.CORAL, 767 * sx, 52, 140, 6)
+	_pressure_bar.tooltip_text = "До следующей волны давления"
 
 	_anger_title = _label(bg, "Злость людей", 936 * sx, 10, 180, 22, 14, UI.GOLD)
 	_anger_bar = _make_bar(bg, UI.CORAL, 936 * sx, 39, 250, 7)
@@ -1793,6 +1797,8 @@ func refresh_hud() -> void:
 	_avg_mot_label.text = "Мотивация: %d%%" % int(round(avg_mot))
 	_avg_mot_bar.set_values(avg_mot, 100.0)
 	_pressure_label.text = "Давление: %d" % int(main.world_pressure_level)
+	if _pressure_bar != null and main.has_method("pressure_wave_progress"):
+		_pressure_bar.set_values(float(main.pressure_wave_progress()) * 100.0, 100.0)
 	_anger_bar.set_values(float(main.human_anger), float(main.HUMAN_ANGER_MAX))
 	_update_anger_badge()
 
