@@ -1157,7 +1157,7 @@ func _end_sally_metric(reason: String) -> void:
 	_sally_metric_active = false
 	if world == null or not is_instance_valid(world) or not world.has_method("record_world_event"):
 		return
-		world.record_world_event("lair_sally_end", {
+	world.record_world_event("lair_sally_end", {
 			"lair_id": lair_id, "enemy": name, "mode": _sally_mode, "reason": reason,
 			"duration": snappedf(_sally_t, 0.1),
 			"min_king_dist": snappedf(_sally_min_king_dist, 1.0) if _sally_min_king_dist >= 0.0 else -1.0,

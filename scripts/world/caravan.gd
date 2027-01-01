@@ -32,7 +32,9 @@ func setup(map_ref: Node, from_pos: Vector2, to_pos: Vector2, from_id: int, to_i
 	if map != null and map.has_method("get_path_world"):
 		path = map.get_path_world(from_pos, to_pos)
 	if path.is_empty():
-		path = PackedVector2Array([from_pos, to_pos])
+		# р15: нет пути — обоз не «призрачный» (раньше шёл по прямой сквозь стены/реку).
+		alive = false
+		return
 	path_index = NavigationScript.start_index(path, global_position, 4.0)
 	z_index = 3
 

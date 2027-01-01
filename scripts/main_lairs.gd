@@ -195,7 +195,8 @@ static func on_lair_alarm(host, lair: Node, attacker: Node) -> void:
 	var max_defenders: int = int(lair.effective_defense_allowance()) if lair.has_method("effective_defense_allowance") else int(lair.defense_allowance)
 	var room: int = maxi(0, max_defenders - active_defenders)
 	for _i in range(room):
-		if not host._can_auto_spawn_enemy():
+		# р15: резерв под волны давления согласован с from_lair (раньше защитники недоспавнивались).
+		if not host._can_auto_spawn_enemy(true):
 			break
 		spawn_lair_enemy(host, lair, int(lair.exit_enemy_type), "defender", false, attacker)
 	if not host.headless_data_only:

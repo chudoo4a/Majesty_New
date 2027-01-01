@@ -135,6 +135,9 @@ const VILLAGER_SHOUT_SPEED_MULT := 0.85
 const VILLAGER_SHOUT_DAMAGE_MULT := 0.85
 const KING_ESCORT_SPEED_MULT := 1.35
 const KING_DANGER_RADIUS := 240.0
+# р15: дозированная защита короля — откликаются ближайшие N в пределах leash.
+const KING_DEFEND_MAX := 4
+const KING_DEFEND_LEASH := 576.0
 # Улучшение короля «Королевское знамя»: аура +10% к скорости и урону рядом с королём.
 const ROYAL_BANNER_RADIUS := 260.0
 const ROYAL_BANNER_MULT := 1.10
@@ -2348,6 +2351,8 @@ func _decide_impl() -> void:
 	# Defend king when attacked or enemies are close to him (not carrying)
 	if is_instance_valid(king):
 		var def_target2: Node2D = _find_enemy_near_king()
+		if def_target2 != null and not _should_defend_king():
+			def_target2 = null
 		if def_target2 != null:
 			var plan_def2: Dictionary = _best_attack_plan(true)
 			var was_king_defending: bool = state == State.ATTACKING and _current_choice == "attack"
@@ -4323,6 +4328,14 @@ func _find_raid_candidate() -> Dictionary:
 	var marked_vid: int = int(mark.target_village) if mark != null and ("target_village" in mark) else -1
 	var greed: float = float(drives.get("greed", 0.0))
 	var marked := marked_vid >= 0
+	# р15: помеченный грабёж — с ограничениями (HP/король/расстояние до короля).
+	if marked:
+		if float(hp) < float(max_hp) * 0.55:
+			return out
+		if _king_in_danger():
+			return out
+		if king != null and is_instance_valid(king) and global_position.distance_to(king.global_position) > 1600.0:
+			return out
 	var radius := RAID_MARKED_RADIUS if marked else 280.0
 	if not marked and personality != "greedy" and greed < 0.45:
 		return out
@@ -5159,6 +5172,32 @@ func _find_enemy_near_king(any_threat: bool = false) -> Node2D:
 		_king_danger_cache_valid = true
 		_king_danger_cache_any = false
 	return best
+
+## р15: дозированная защита короля — только ближайшие KING_DEFEND_MAX гоблинов
+## в пределах KING_DEFEND_LEASH (раньше любой гоблин на карте бросал свои цели).
+func _should_defend_king() -> bool:
+	if king == null or not is_instance_valid(king):
+		return false
+	var kp: Vector2 = king.global_position
+	var my_d: float = global_position.distance_to(kp)
+	if my_d > KING_DEFEND_LEASH:
+		return false
+	if world == null or not GWApi.world_has_method(world, "get_goblins"):
+		return true
+	var closer: int = 0
+	for g: Variant in GWApi.get_goblins(world):
+		if g == self or not is_instance_valid(g):
+			continue
+		if ("alive" in g) and not bool(g.alive):
+			continue
+		if (g as Node2D).global_position.distance_to(kp) < my_d:
+			closer += 1
+			if closer >= KING_DEFEND_MAX:
+				if _logs_enabled():
+					_log("DEFEND_KING skip (dosage)")
+				_stat("defend_king_skip")
+				return false
+	return true
 
 func _find_nearest_enemy() -> Node2D:
 	# В реальном мире кэшируем ближайшего врага в пределах 0.1 с игрового времени.

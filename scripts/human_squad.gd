@@ -45,6 +45,7 @@ var repath_timer: float = 0.0
 var arrived_logged: bool = false
 var move_speed: float = 48.0
 var _path_unreachable: bool = false
+var _king_goal_retries: int = 0
 var hunt_time_left: float = 180.0
 var camp_duration: float = 90.0
 var camp_time_left: float = 0.0
@@ -184,7 +185,9 @@ func _handle_unreachable_goal() -> void:
 		world.record_world_event("punitive_goal_unreachable", {"wave": wave, "x": current_goal.x, "y": current_goal.y, "goal_index": goal_index, "units": _alive_count()})
 	goal_index += 1
 	if goal_index >= goals.size():
-		if _target_alive(king):
+		# р15: лимит повторов цели короля (раньше бесконечный цикл при недостижимой цели).
+		if _target_alive(king) and _king_goal_retries < 3:
+			_king_goal_retries += 1
 			goals.append((king as Node2D).global_position)
 			goal_index = goals.size() - 1
 			_set_goal(goals[goal_index])

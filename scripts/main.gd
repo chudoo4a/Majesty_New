@@ -2202,11 +2202,18 @@ func _alive_villages_list() -> Array:
 		out.append(v)
 	return out
 
+var _world_act_scan_acc: float = 0.0
+
 func _update_world_activities(delta: float) -> void:
 	if map == null:
 		return
-	_update_caravans(delta)
-	_update_mini_pois()
+	# р15: сканы караванов/POI — раз в 0.1с (раньше полный скан гоблинов каждый кадр).
+	_world_act_scan_acc += delta
+	var scan_dt: float = _world_act_scan_acc
+	if _world_act_scan_acc >= 0.1:
+		_world_act_scan_acc = 0.0
+		_update_caravans(scan_dt)
+		_update_mini_pois()
 	_caravan_timer -= delta
 	if _caravan_timer <= 0.0:
 		_caravan_timer = _world_activity_rng.randf_range(120.0, 180.0)
@@ -2262,6 +2269,8 @@ func _update_caravans(delta: float) -> void:
 					inc_stat("caravan_panic")
 					record_world_event("caravan_panic", {"from": int(c.from_village), "to": int(c.to_village), "dropped": dropped, "escort": bool(c.escort), "x": c.global_position.x, "y": c.global_position.y})
 					_spread_rumor("caravan_panic", int(c.to_village), c.global_position)
+					if dropped > 0:
+						MainLairsScript.spawn_gold_stash(self, c.global_position + Vector2(0, 18), dropped)
 					spawn_float_text(c.global_position + Vector2(0, -26), "Караван паникует!", Color(1.0, 0.85, 0.4))
 				if gd <= 42.0:
 					plundered = true
@@ -2397,9 +2406,15 @@ func _try_spawn_caravan() -> void:
 	var b: Vector2 = (v2 as Node2D).global_position
 	if a.distance_to(b) < 300.0:
 		return
+	# р15: обоз только по связанным дорогам (иначе «призрачный» караван сквозь стены/реку).
+	if map != null and map.has_method("same_component") and not map.same_component(a, b):
+		return
 	var c = CaravanScript.new()
 	add_child(c)
 	c.setup(map, a, b, int(v1.village_id), int(v2.village_id), _world_activity_rng)
+	if not c.alive:
+		c.queue_free()
+		return
 	# р14: из богатой деревни — конвой (золота больше, паникует раньше).
 	if "is_rich" in v1 and bool(v1.is_rich):
 		c.escort = true
@@ -3271,6 +3286,12 @@ func _rebuild_hostile_cache() -> void:
 		# Нейтральные звери не должны провоцировать глобальную защиту короля.
 		if ("neutral" in e) and bool(e.neutral) and not (("provoked" in e) and bool(e.provoked)):
 			continue
+		# р15 (горизонт1): спящие/домашние/страж-враги не «угроза рядом», пока не спровоцированы.
+		if "state" in e:
+			var st: int = int(e.state)
+			var active_exc: bool = ("provoked" in e and bool(e.provoked)) or ("hunts_king" in e and bool(e.hunts_king))
+			if st in [0, 1, 2, 4, 9] and not active_exc:  # HOME_IDLE/WANDER_HOME/SLEEP/GUARD/RETREAT
+				continue
 		_hostile_cache.append(e)
 	for h: Variant in get_human_combatants():
 		if is_instance_valid(h) and (not ("alive" in h) or bool(h.alive)):

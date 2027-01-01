@@ -149,7 +149,8 @@ static func best_lair_attack_plan(g: Variant, ctx: RefCounted = null) -> Diction
 				continue
 			ally_power += power(g, ally, l)
 			ally_count += 1
-		var required: float = calc_required_attack_ratio(1.0, false)
+		# р15: порог штурма логова выровнен к ATTACK_RATIO_REQUIRED (1.0), без скидки 0.75.
+		var required: float = calc_required_attack_ratio(0.0, false)
 		var ratio: float = ally_power / maxf(enemy_power, 1.0)
 		if ratio < required:
 			var rej_score := ratio - required
@@ -331,9 +332,9 @@ static func evaluate_attack_candidate(g: Variant, policy_pref: String, state: Di
 	var best_score: float = state["best_score"]
 	if plan.has("target") and plan["target"] != null and not plan.get("rejected", false):
 		var es: float = float(plan["score"])
-		# If this enemy has an open bounty, make it more tempting; bravado boosts showoff kills
+		# р15: баунти уже учтён в planner (0.60*bounty в score) — не удваиваем,
+		# оставляем только bravado-бонус за показной бой.
 		var bounty_bonus: float = g._bounty_bonus_for_target(plan["target"])
-		es += bounty_bonus
 		if bounty_bonus > 0.0:
 			es += 0.15 * g._bravado()
 		# high-level goblins may pick a bit more dangerous public fights

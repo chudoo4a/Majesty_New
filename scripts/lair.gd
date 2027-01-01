@@ -190,6 +190,8 @@ var _peace_timer: float = 0.0
 var _revenge_cd: float = 0.0
 var _social_cd: float = 0.0
 var _alarm_flash: float = 0.0
+var _bound_label_cache: String = ""
+var _bound_label_t: float = -1.0
 var _alarm_anim_t: float = 0.0
 
 
@@ -584,7 +586,12 @@ func _draw() -> void:
 	draw_rect(Rect2(-w / 2.0, bar_y, w * hp_ratio, 4.0), Color(0.85, 0.25, 0.2, 0.95))
 	var f := ThemeDB.fallback_font
 	if f != null:
-		var bound_txt := "%s %d/%d" % [lair_name_ru, get_bound_count(), effective_bound_cap()]
+		# р15: get_bound_count() сканирует всех врагов — кэшируем подпись на 0.5с.
+		var now_t: float = float(world._world_time) if world != null and ("_world_time" in world) else 0.0
+		if _bound_label_cache == "" or now_t - _bound_label_t >= 0.5 or now_t < _bound_label_t:
+			_bound_label_t = now_t
+			_bound_label_cache = "%s %d/%d" % [lair_name_ru, get_bound_count(), effective_bound_cap()]
+		var bound_txt: String = _bound_label_cache
 		draw_string(f, Vector2(-36.0, bar_y - 5.0), bound_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.92, 0.75, 0.9))
 	var dbg: bool = bool(world.debug_draw) if world != null and ("debug_draw" in world) else false
 	if dbg:

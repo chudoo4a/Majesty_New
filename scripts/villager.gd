@@ -27,6 +27,9 @@ var role: String = ROLE_PEASANT
 var villager_name_ru: String = "Крестьянин"
 var alive: bool = true
 var is_villager: bool = true
+# р15: детектор застревания (WORK) и точка бегства.
+var _stuck_timer: float = 0.0
+var _stuck_anchor: Vector2 = Vector2.ZERO
 
 var max_hp: int = 20
 var hp: int = 20
@@ -129,11 +132,27 @@ func set_villager_state(new_state: VillagerState, target: Vector2 = Vector2.INF,
 				_go_target(target)
 		VillagerState.FLEE:
 			_attack_target = null
-			_go_target(home_pos)
+			var flee_target: Vector2 = home_pos
+			if target != Vector2.INF:
+				var away: Vector2 = global_position - target
+				if away.length_squared() > 1.0:
+					var cand: Vector2 = global_position + away.normalized() * 140.0
+					var map_ref = village.map if (village != null and "map" in village) else null
+					if map_ref != null and map_ref.has_method("find_nearest_walkable"):
+						var wc: Vector2i = map_ref.find_nearest_walkable(map_ref.world_to_grid(cand), 8)
+						if wc.x >= 0:
+							cand = map_ref.grid_to_world(wc) + Vector2(16.0, 16.0)
+					flee_target = cand
+			_go_target(flee_target)
 		VillagerState.RETURN:
 			_attack_target = null
 			_go_target(home_pos)
 	_request_redraw()
+
+## р15: сдвинуть точку работы (после застревания).
+func work_points_advance() -> void:
+	_work_index += 1
+	_go_target(work_points[_work_index % maxi(1, work_points.size())] if not work_points.is_empty() else home_pos)
 
 func _ensure_work_target() -> void:
 	if work_points.is_empty():
@@ -234,6 +253,23 @@ func tick(delta: float) -> void:
 			_tick_fight(delta)
 		VillagerState.FLEE, VillagerState.RETURN:
 			_follow_path(delta, 10.0)
+	# р15: детектор застревания в WORK — если стоит на месте >1.5с, берём следующую точку.
+	if state == VillagerState.WORK and target_pos != Vector2.INF and global_position.distance_to(target_pos) > 24.0:
+		if _stuck_anchor == Vector2.ZERO:
+			_stuck_anchor = global_position
+			_stuck_timer = 0.0
+		elif global_position.distance_to(_stuck_anchor) < 4.0:
+			_stuck_timer += delta
+			if _stuck_timer >= 1.5:
+				_stuck_timer = 0.0
+				_stuck_anchor = global_position
+				work_points_advance()
+		else:
+			_stuck_anchor = global_position
+			_stuck_timer = 0.0
+	else:
+		_stuck_timer = 0.0
+		_stuck_anchor = Vector2.ZERO
 	_moving = global_position.distance_to(pos_before) > 0.05
 	_request_redraw()
 
@@ -305,7 +341,7 @@ func take_damage(amount: int, attacker: Node = null) -> void:
 		_die(attacker)
 		return
 	if state == VillagerState.FIGHT and float(hp) / float(maxi(1, max_hp)) < FLEE_HP_RATIO:
-		set_villager_state(VillagerState.FLEE)
+		set_villager_state(VillagerState.FLEE, attacker.global_position if (attacker != null and is_instance_valid(attacker) and attacker is Node2D) else Vector2.INF)
 	_request_redraw()
 
 func _die(attacker: Node = null) -> void:

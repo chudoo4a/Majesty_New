@@ -351,6 +351,15 @@ func _update_state(delta: float) -> void:
 	if state == VillageState.LOOTED or state == VillageState.RECOVERING:
 		return
 	if _alive_count() <= 0:
+		# р15: полное истребление жителей — не «WORKING без сопротивления», а разорение/восстановление.
+		if state != VillageState.LOOTED and state != VillageState.RECOVERING and initial_villager_count > 0:
+			_become_looted()
+			_set_state(VillageState.RECOVERING)
+			if world != null and world.has_method("inc_stat"):
+				world.inc_stat("village_wiped_out")
+			if world != null and world.has_method("record_world_event"):
+				world.record_world_event("village_wiped_out", {"village_id": village_id, "name": display_name_ru, "x": global_position.x, "y": global_position.y})
+			return
 		if state != VillageState.WORKING:
 			_set_state(VillageState.WORKING)
 		return
