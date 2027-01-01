@@ -149,8 +149,8 @@ static func best_lair_attack_plan(g: Variant, ctx: RefCounted = null) -> Diction
 				continue
 			ally_power += power(g, ally, l)
 			ally_count += 1
-		# р15: порог штурма логова выровнен к ATTACK_RATIO_REQUIRED (1.0), без скидки 0.75.
-		var required: float = calc_required_attack_ratio(0.0, false)
+		# Горизонт 3/A: порог штурма логова 1.0 -> 0.8 (скидка 20% по метке-награде за логово).
+		var required: float = calc_required_attack_ratio(0.8, false)
 		var ratio: float = ally_power / maxf(enemy_power, 1.0)
 		if ratio < required:
 			var rej_score := ratio - required
@@ -160,8 +160,22 @@ static func best_lair_attack_plan(g: Variant, ctx: RefCounted = null) -> Diction
 		var proximity: float = 1.0 - clampf((d_me - g.attack_range) / 500.0, 0.0, 1.0)
 		var confidence: float = clampf((ratio - required) / 0.8, 0.0, 1.0)
 		var ls: float = proximity * (0.30 + 0.90 * confidence) * g._role_aggression() + 0.60 + ally_count * 0.05
+		# Горизонт 3/A: лидер штурма — если рядом готовый воин не ниже по уровню, идём дружнее.
+		var leader_present: bool = false
+		for ally_l: Variant in all_goblins:
+			if not is_instance_valid(ally_l) or ally_l == g:
+				continue
+			if not g._ally_ready(ally_l):
+				continue
+			if ally_l.global_position.distance_to(g_pos) > g.ALLY_JOIN_RADIUS:
+				continue
+			if int(ally_l.goblin_type) == int(g.GoblinType.WARRIOR) and int(ally_l.level) >= int(g.level):
+				leader_present = true
+				break
+		if leader_present:
+			ls += 0.10
 		if ls > float(best.get("score", -999.0)):
-			best = {"target": l, "score": ls, "ratio": ratio, "required": required, "allies": ally_count, "enemy_power": enemy_power}
+			best = {"target": l, "score": ls, "ratio": ratio, "required": required, "allies": ally_count, "enemy_power": enemy_power, "leader": leader_present}
 	if best.is_empty() and not best_rejected.is_empty():
 		return best_rejected
 	return best
@@ -407,6 +421,8 @@ static func evaluate_lair_candidate(g: Variant, policy_pref: String, under_attac
 			var ls: float = float(best_lair_plan["score"]) + g._bounty_bonus_for_target(best_lair_plan["target"])
 			ls += float(g.drives.get("greed", 0.0)) * 0.10 + float(g.drives.get("bravado", 0.0)) * 0.10
 			ls += g._policy_bonus_for("attack_lair", 0.25, g.POLICY_BONUS_MAX)
+			if bool(best_lair_plan.get("leader", false)):
+				g._stat("lair_leader_assault")
 			candidates.append({"action":"attack_lair","score":ls,"reason":"lair_bounty","ratio":float(best_lair_plan.get("ratio",0.0)),"required":float(best_lair_plan.get("required",0.0)),"target":best_lair_plan["target"]})
 			if ls > best_score:
 				state["best_score"] = ls

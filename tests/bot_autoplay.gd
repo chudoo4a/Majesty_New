@@ -1041,6 +1041,9 @@ func _update_goal(main_node: Node) -> void:
 	if objective_mode != "legacy" and ("expedition" in main_node) and main_node.expedition != null:
 		if _try_camp_goal(main_node, kpos, goblins, lairs):
 			return
+		# Горизонт 3/A: детур к логовам (как у человека: сначала сила, потом штурм по пути).
+		if _try_expedition_lair_detour(main_node, kpos, goblins, lairs):
+			return
 		_choose_expedition_goal(main_node, kpos)
 		return
 	# Почти у портала — входим, не стоим рядом под волнами.
@@ -1057,6 +1060,34 @@ func _update_goal(main_node: Node) -> void:
 		_choose_aggressive_goal(main_node, kpos, lairs)
 		return
 	_choose_balanced_goal(main_node, kpos, lairs)
+
+## Горизонт 3/A: в expedition-режиме бот может сделать 1–3 детура к логовам (ставит метку-награду).
+func _try_expedition_lair_detour(main_node: Node, kpos: Vector2, goblins: Array, lairs: Array) -> bool:
+	var king = main_node.king
+	var hpr: float = float(king.hp) / float(maxi(1, int(king.max_hp)))
+	var cc: Dictionary = _combat_counts(goblins)
+	var fallback: bool = elapsed >= sim_seconds * 0.70
+	if _balanced_lair != null and is_instance_valid(_balanced_lair):
+		if not bool(_balanced_lair.alive):
+			_begin_collect(main_node, _balanced_lair)
+			_balanced_lair = null
+			return false
+		if elapsed < _balanced_lair_until and not fallback and goblins.size() >= 10 and hpr >= 0.55:
+			_set_goal(main_node, "lair", _balanced_lair_standoff, _balanced_lair)
+			return true
+		if bool(_balanced_lair.alive):
+			_skipped_lairs[int(_balanced_lair.lair_id)] = elapsed + 90.0
+		_balanced_lair = null
+	if not fallback and _lair_attempts < 3 and elapsed >= 85.0 and goblins.size() >= 11 			and int(cc.get("combat", 0)) >= 4 and hpr >= 0.65:
+		var best: Node = _pick_lair_goal(main_node, kpos, lairs, 1300.0, 500.0)
+		if best != null:
+			_lair_attempts += 1
+			_balanced_lair = best
+			_balanced_lair_until = elapsed + 34.0
+			_balanced_lair_standoff = _standoff_point(main_node, best, kpos, 350.0)
+			_set_goal(main_node, "lair", _balanced_lair_standoff, best)
+			return true
+	return false
 
 func _choose_expedition_goal(main_node: Node, kpos: Vector2) -> void:
 	var exp = main_node.expedition

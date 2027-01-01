@@ -631,6 +631,18 @@ route_dist≤2. C: rocky_dark_bush перекрашен (hue→32°, sat×0.5). 
 - **Дашборд:** срезы schema=2 (`d807f62`): карточки метрик, heatmap решений, winrate vs WPL,
   timeline switch-rate/P, king_death_context, gold_treasury_snapshot (node --check OK).
 
+## Горизонт 3/A (р18, 02.01.2027): штурм логова
+
+- **Порог штурма:** `calc_required_attack_ratio(0.8,false)`=0.8 (было1.0) — скидка20% по метке-награде.
+- **Лидер штурма:** если среди готовых allies есть WARRIOR уровня ≥ своего — +0.10 к скору логова
+  (`lair_leader_assault`).
+- **Бот (expedition):** детур к логовам `_try_expedition_lair_detour` (гейты balanced: 85с,
+  goblins≥11, combat≥4, hp≥0.65, до3 попыток, ставит bounty на логово).
+- **Проверка:** `run_tests` 2422/0; probe A (12 сидов×balanced×900с expedition): avg_lairs **2.08**
+  (было0.03–0.07), winrate92% (11/12), avg_t405.9с (285), deaths10.3 (6.3), bot_bounty_lair2.58/ран;
+  регрессия12 сидов (legacy finish, stage0): PASS 10W/2L (mismatch1/12:112 lost; baseline11W/1L),
+  прогресс93.08 vs96.67 (−3.59, допуск5), смерти7.83 vs7.92, секунды294.88 vs325.22 (−9.3%).
+
 ## Что проверять в следующих экспериментах
 
 - Серии из нескольких карт с переносом лидеров (рост силы отряда).
