@@ -77,7 +77,7 @@ static func execute(g: Variant, ctx: Dictionary) -> void:
 			g._cancel_roam()
 			g._clear_intents()
 			g.state = g.State.ATTACKING
-			g._attack_commit_cd = g.ATTACK_COMMIT_TIME
+			g._attack_commit_cd = g.attack_commit_time
 			if g._attack_target != null and is_instance_valid(g._attack_target):
 				var ratio_v: float = float(plan.get("ratio", 0.0))
 				var req_v: float = float(plan.get("required", 0.0))
@@ -88,7 +88,7 @@ static func execute(g: Variant, ctx: Dictionary) -> void:
 			g._cancel_roam()
 			g._clear_intents()
 			g.state = g.State.ATTACKING
-			g._attack_commit_cd = g.ATTACK_COMMIT_TIME
+			g._attack_commit_cd = g.attack_commit_time
 			if g._attack_target != null and is_instance_valid(g._attack_target):
 				if g._logs_enabled():
 					g._log("ATTACK_LAIR target=%s ratio=%.2f req=%.2f hp=%d/%d" % [str(g._attack_target.name), float(best_lair_plan.get("ratio", 0.0)), float(best_lair_plan.get("required", 0.0)), g.hp, g.max_hp])

@@ -104,6 +104,8 @@ const ATTACK_RATIO_REQUIRED := 1.00
 const BOUNTY_RATIO_DISCOUNT := 0.25
 const HOLD_RATIO_MARGIN := 0.15
 const ATTACK_COMMIT_TIME := 2.0
+# Горизонт 2/серия C: экспериментальный env-хук ATTACK_COMMIT_TIME (по умолчанию = константа 2.0).
+var attack_commit_time: float = 2.0
 const ENGAGE_LOCK_TIME := 1.5
 const RANGED_POWER_MULT := 1.30
 const FLEE_HP_RATIO := 0.25
@@ -559,6 +561,11 @@ func setup(_map: Node, _king: Node, _world: Node) -> void:
 	map = _map
 	king = _king
 	world = _world
+	attack_commit_time = ATTACK_COMMIT_TIME
+	if OS.has_environment("GK_ATTACK_COMMIT_TIME"):
+		var v_env: String = OS.get_environment("GK_ATTACK_COMMIT_TIME").strip_edges()
+		if v_env.is_valid_float():
+			attack_commit_time = clampf(float(v_env), 0.2, 10.0)
 	_apply_type_base_stats()
 	_recalc_stats()
 	hp = max_hp
@@ -2304,7 +2311,7 @@ func _decide_impl() -> void:
 					_record_decision("detach", "defend_king", 0.0, king, {"motivation": carry_motivation, "state_before": "CARRYING", "chain": "carry_interrupt"})
 					_detach_from_king(false, "defend_king")
 					_attack_target = plan_def["target"]
-					_attack_commit_cd = ATTACK_COMMIT_TIME
+					_attack_commit_cd = attack_commit_time
 					_current_choice = "attack"
 					state = State.ATTACKING
 					path = PackedVector2Array()
@@ -2359,7 +2366,7 @@ func _decide_impl() -> void:
 			if plan_def2.has("target") and plan_def2["target"] != null and not plan_def2.get("rejected", false):
 				var same_target: bool = _attack_target == plan_def2["target"] and state == State.ATTACKING
 				_attack_target = plan_def2["target"]
-				_attack_commit_cd = ATTACK_COMMIT_TIME
+				_attack_commit_cd = attack_commit_time
 				_current_choice = "attack"
 				state = State.ATTACKING
 				if not same_target:

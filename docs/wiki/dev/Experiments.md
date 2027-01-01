@@ -596,6 +596,16 @@ route_dist≤2. C: rocky_dark_bush перекрашен (hue→32°, sat×0.5). 
   `threat_filtered_passive`, `gold_flow_income=26`, событие `gold_treasury_snapshot`);
   регрессия12 сидов — **PASS с нулевым смещением** (все метрики совпали с baseline1:1).
 
+## Серии A/B/C (01.01.2027, фоновый запуск после р16)
+
+- **C (A/B гистерезиса):** `GK_ATTACK_COMMIT_TIME ∈ {1.0, 2.0, 3.0}` (env-хук; default=2.0) × 12 сидов
+  × 1200 с (`tools/regression/run_regression.py --out`), сравнение `no_attack/osc/deaths/seconds`.
+- **A (expedition):** 30 сидов (101–130) × 3 режима × 900 с (`run_bot_suite.py --objective expedition`),
+  цели: winrate ≥45%, `key_fragments_collected ≥3`, `attack_lair_started ≥30`.
+- **B (long):** 20 сидов (101–120) × balanced × 1800 с (`--objective long`), цели: золото 300–700,
+  revive ≤3, `flee_reenter` низкий.
+- Логи/итоги: `/tmp/opencode/series_{c_1.0,c_2.0,c_3.0,a,b}.{log,json}`, прогресс — `/tmp/opencode/series_status.log`.
+
 ## Что проверять в следующих экспериментах
 
 - Серии из нескольких карт с переносом лидеров (рост силы отряда).
