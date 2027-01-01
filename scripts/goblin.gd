@@ -4419,8 +4419,13 @@ func _update_looting(delta: float) -> void:
 			if _logs_enabled():
 				_log("LOOTED village=%s kind=%s treasury=%d personal=%d anger=%d" % [str(vid), str(res.get("kind", "")), int(res.get("treasury", 0)), int(res.get("personal", 0)), int(res.get("anger", 0))])
 		_clear_intents()
-		state = State.WANDER
-		_pick_wander_target(true)
+		if _under_attack_now() and hp < int(float(max_hp) * 0.65):
+			# Горизонт 3: отход с добычей — не остаёмся в деревне под ударом, уходим.
+			_raid_cooldown = maxf(_raid_cooldown, 6.0)
+			_start_flee()
+		else:
+			state = State.WANDER
+			_pick_wander_target(true)
 		_think_timer = 0.0
 
 func _do_attack(delta: float) -> void:
@@ -5239,13 +5244,14 @@ func _find_nearest_enemy() -> Node2D:
 				return _nearest_enemy_cached
 			_nearest_enemy_cache_valid = false
 	var best: Node2D = null
-	var best_d: float = 999999.0
+	var best_d2: float = 1e12
+	var my_pos: Vector2 = global_position
 	for e: Variant in _hostile_targets():
 		if not is_instance_valid(e):
 			continue
-		var d: float = global_position.distance_to((e as Node2D).global_position)
-		if d < best_d:
-			best_d = d; best = e
+		var d2: float = my_pos.distance_squared_to((e as Node2D).global_position)
+		if d2 < best_d2:
+			best_d2 = d2; best = e
 	if use_cache:
 		_nearest_enemy_cached = best
 		_nearest_enemy_cache_bucket = bucket

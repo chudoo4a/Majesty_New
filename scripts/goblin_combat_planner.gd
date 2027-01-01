@@ -292,6 +292,16 @@ static func best_attack_plan(g: Variant, defend_king: bool, ctx: RefCounted = nu
 			es += 0.15
 		if ally_count > 0:
 			es += 0.05 * float(ally_count)
+		# Горизонт 3: фокус-огонь — если союзник уже атакует эту цель, бить её выгоднее.
+		var focus_target: bool = false
+		for ally: Variant in allies:
+			if not is_instance_valid(ally):
+				continue
+			if ("_attack_target" in ally) and ally._attack_target == e:
+				focus_target = true
+				break
+		if focus_target:
+			es += 0.25
 		if defend_king:
 			# Защита короля: приоритет реальному нападающему и близости к королю.
 			var dk: float = king_pos.distance_to(epos)
@@ -306,7 +316,7 @@ static func best_attack_plan(g: Variant, defend_king: bool, ctx: RefCounted = nu
 			es += 0.10
 		if es > best_score:
 			best_score = es
-			best = {"target": e, "score": es, "ratio": ratio, "required": required, "allies": ally_count, "enemy_power": enemy_power}
+			best = {"target": e, "score": es, "ratio": ratio, "required": required, "allies": ally_count, "enemy_power": enemy_power, "focus": focus_target}
 	if best.is_empty() and not best_rejected.is_empty():
 		best_rejected["rejected"] = true
 		return best_rejected
@@ -345,6 +355,8 @@ static func evaluate_attack_candidate(g: Variant, policy_pref: String, state: Di
 			es *= 1.4
 		es += float(g.drives.get("bravado", 0.0)) * 0.15 + float(g.drives.get("pack", 0.0)) * 0.10 + float(g.drives.get("loyalty", 0.0)) * 0.10
 		es += g._policy_bonus_for("attack", 0.25, g.POLICY_BONUS_MAX)
+		if bool(plan.get("focus", false)):
+			g._stat("focus_fire_pick")
 		candidates.append({"action":"attack","score":es,"reason":"attack_plan","ratio":float(plan.get("ratio",0.0)),"required":float(plan.get("required",0.0)),"target":plan["target"]})
 		if es > best_score:
 			state["best_score"] = es
