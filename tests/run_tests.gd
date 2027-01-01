@@ -1293,6 +1293,20 @@ func _test_water_layer() -> void:
 	_assert(overlap == 0, "water layer: no water/shallow overlap (%d)" % overlap)
 	_assert(bad_wall == 0, "water layer: water cells walkable (walls=%d)" % bad_wall)
 	_assert(touches_border, "water layer: river reaches map border (р12)")
+	# р13: озёра — 0..3 на карту, суммарно ≤5% карты, без пересечения со стартом/финишем.
+	var lakes_n: int = int(m.get_generation_report().get("lakes", -1))
+	var lake_cells_n: int = int(m.get_generation_report().get("lake_cells", -1))
+	_assert(lakes_n >= 0 and lakes_n <= 3, "lake layer: lakes count 0..3 (%d)" % lakes_n)
+	_assert(lake_cells_n <= int(floor(float(m.map_width * m.map_height) * 0.05)),
+		"lake layer: total lake area <=5%% (%d)" % lake_cells_n)
+	var lake_bad: int = 0
+	for lk: Variant in m.lake_cells.keys():
+		var lc := Vector2i(int(lk) % m.map_width, int(lk) / m.map_width)
+		if lc.distance_to(m.start_cell) < 4 or lc.distance_to(m.finish_cell) < 4:
+			lake_bad += 1
+		if not m.water_cells.has(lk):
+			lake_bad += 1
+	_assert(lake_bad == 0, "lake layer: lake cells are water and away from start/finish (%d)" % lake_bad)
 	_assert(int(m.get_generation_report().get("water_cells", -1)) == m.water_cells.size(),
 		"water layer: report water metric")
 	_assert(int(m.get_generation_report().get("shallow_cells", -1)) == m.shallow_cells.size(),

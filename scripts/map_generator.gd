@@ -72,6 +72,8 @@ var height_grid: Array = [] # 2D float 0..1
 var moisture_grid: Array = [] # 2D float 0..1
 var river_cells: Array[Vector2i] = []
 var river_set: Dictionary = {}   # ключ y*W+x — клетка русла (для гардов стен/хребтов)
+var lake_cells: Dictionary = {}  # р13: клетки озёр (ядро воды; текстура как у реки)
+var lake_info: Array = []        # р13: [{shape, center, radius, cells}] для отчёта
 var ford_cells: Array[Vector2i] = []
 var river_dist: Array = []
 # р8: визуальный слой воды — ядро реки (deep) и кольцо-переход (shallow).
@@ -299,6 +301,8 @@ func generate_data() -> void:
 	river_crossings.clear()
 	extra_fords.clear()
 	river_set.clear()
+	lake_cells.clear()
+	lake_info.clear()
 	reserved_sites.clear()
 	_ridge_anchors.clear()
 	_walk_comp = []
@@ -384,6 +388,7 @@ func _generate_main_map() -> void:
 	_clear_around(start_cell, 5)
 	_clear_around(finish_cell, 4)
 	_apply_region_biomes()
+	_generate_lakes(rng)
 	_reserve_initial_sites()
 	if crossing.x >= 0:
 		reserve_site("crossing", crossing, 3)
@@ -1793,6 +1798,8 @@ func _object_cell_ok(x: int, y: int) -> bool:
 		return false
 	if river_dist.size() > y and river_dist[y].size() > x and int(river_dist[y][x]) <= 0:
 		return false
+	if water_cells.has(y * map_width + x) or shallow_cells.has(y * map_width + x):
+		return false
 	if ford_cells.has(cell):
 		return false
 	return true
@@ -2197,6 +2204,8 @@ func _finalize_generation_report(route_connected: bool) -> void:
 	generation_report["river_cells"] = river_cells.size()
 	generation_report["water_cells"] = water_cells.size()
 	generation_report["shallow_cells"] = shallow_cells.size()
+	generation_report["lakes"] = lake_info.size()
+	generation_report["lake_cells"] = lake_cells.size()
 	generation_report["fords"] = ford_cells.size()
 	_compute_weight_diagnostics()
 	if weight_debug and not weight_grid.is_empty():
@@ -2519,7 +2528,7 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 	for y in range(map_height):
 		for x in range(map_width):
 			var cc := Vector2i(x, y)
-			if grid[y][x] == 1:
+			if grid[y][x] == 1 or lake_cells.has(y * map_width + x):
 				ra.set_point_solid(cc, true)
 			else:
 				ra.set_point_weight_scale(cc, road_cell_cost(cc))
@@ -2815,6 +2824,138 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 
 ## Этап4 (схема C): средний вес биома (meadow/dark_forest/bog/rocky_ridge) в радиусе клеток.
 ## Без весов (малые карты/legacy) возвращает -1.0 — вызывающий код пропускает условие.
+## р13: озёра (0–3 на карту, суммарная площадь ≤5% карты). Формы: круг, залив с мысом,
+## серп, лодочка, восьмёрка, капля. Вода рисуется текстурой реки (water_cells), по краю —
+## мелководье (shallow_cells). Непроходимость — отдельным этапом (сейчас только визуал).
+func _generate_lakes(rng: RandomNumberGenerator) -> void:
+	lake_cells.clear()
+	lake_info.clear()
+	if map_width * map_height <= 160 * 120 or grid.is_empty():
+		return
+	var total_cap: int = int(floor(float(map_width * map_height) * 0.05))
+	# 0–3 озера: обычно 1–3, пустая карта (~15%) — тоже допустимый вариант.
+	var want: int = 0 if rng.randf() < 0.15 else rng.randi_range(1, 3)
+	var shapes: Array = ["round", "bay", "crescent", "boat", "figure8", "drop"]
+	var used_area: int = 0
+	var made: int = 0
+	for _attempt in range(want * 40):
+		if made >= want or used_area >= total_cap:
+			break
+		var shape: String = str(shapes[rng.randi_range(0, shapes.size() - 1)])
+		var radius: int = rng.randi_range(5, 13)
+		# предельная площадь фигуры (круг/дуга ~πR²; серп/восьмёрка — меньше)
+		var max_area: int = int(float(total_cap - used_area))
+		var spot := Vector2i(rng.randi_range(12, map_width - 13), rng.randi_range(12, map_height - 13))
+		if int(grid[spot.y][spot.x]) == 1 or is_site_reserved(spot, 2):
+			continue
+		if int(route_dist[spot.y][spot.x]) < 10 or int(road_dist[spot.y][spot.x]) < 6:
+			continue
+		if river_dist.size() > spot.y and int(river_dist[spot.y][spot.x]) < 8:
+			continue
+		if spot.distance_to(start_cell) < 16 or spot.distance_to(finish_cell) < 16:
+			continue
+		if crossing.x >= 0 and spot.distance_to(crossing) < 12:
+			continue
+		var cells := _lake_shape_cells(shape, spot, radius, rng)
+		if cells.size() < 12 or cells.size() > max_area:
+			continue
+		# проверка: все клетки свободны от стен/тракта/реки/старт-финиша, и не касаются других озёр
+		var ok: bool = true
+		for lc: Vector2i in cells:
+			if lc.x < 6 or lc.y < 6 or lc.x >= map_width - 6 or lc.y >= map_height - 6:
+				ok = false
+				break
+			if int(grid[lc.y][lc.x]) == 1:
+				ok = false
+				break
+			if int(route_dist[lc.y][lc.x]) < 6 or int(road_dist[lc.y][lc.x]) < 3:
+				ok = false
+				break
+			if river_dist.size() > lc.y and int(river_dist[lc.y][lc.x]) < 4:
+				ok = false
+				break
+			if lake_cells.has(lc.y * map_width + lc.x):
+				ok = false
+				break
+			if lc.distance_to(start_cell) < 12 or lc.distance_to(finish_cell) < 12:
+				ok = false
+				break
+		if not ok:
+			continue
+		# применяем: ядро + кольцо мелководья
+		for lc2: Vector2i in cells:
+			var k: int = lc2.y * map_width + lc2.x
+			lake_cells[k] = true
+			water_cells[k] = true
+			if int(grid[lc2.y][lc2.x]) == 0:
+				biome_grid[lc2.y][lc2.x] = "bog"
+		for lc3: Vector2i in cells:
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					if dx == 0 and dy == 0:
+						continue
+					var nx: int = lc3.x + dx
+					var ny: int = lc3.y + dy
+					if nx < 0 or ny < 0 or nx >= map_width or ny >= map_height:
+						continue
+					if int(grid[ny][nx]) == 1:
+						continue
+					var nk: int = ny * map_width + nx
+					if water_cells.has(nk) or shallow_cells.has(nk):
+						continue
+					if Vector2i(nx, ny).distance_to(start_cell) < 4 or Vector2i(nx, ny).distance_to(finish_cell) < 4:
+						continue
+					shallow_cells[nk] = true
+		lake_info.append({"shape": shape, "center": spot, "radius": radius, "cells": cells.size()})
+		used_area += cells.size()
+		made += 1
+
+func _lake_shape_cells(shape: String, center: Vector2i, radius: int, rng: RandomNumberGenerator) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var r: float = float(radius)
+	var ang0: float = rng.randf_range(0.0, TAU)
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.seed = (int(map_seed) * 104729 + center.x * 131 + center.y * 977) & 0x7FFFFFFF
+	noise.frequency = 0.22
+	var ca: float = cos(ang0)
+	var sa: float = sin(ang0)
+	var half: int = radius + 3
+	for dy in range(-half, half + 1):
+		for dx in range(-half, half + 1):
+			# локальные координаты вдоль оси озера (поворот на ang0)
+			var lx: float = float(dx) * ca + float(dy) * sa
+			var ly: float = -float(dx) * sa + float(dy) * ca
+			var dist: float = sqrt(float(dx * dx + dy * dy))
+			var inside: bool = false
+			match shape:
+				"round":
+					var edge: float = r * (1.0 + 0.30 * noise.get_noise_2d(float(dx + center.x), float(dy + center.y)))
+					inside = dist <= edge
+				"bay":
+					# круг с мысом суши, вдающимся внутрь с одной стороны
+					var edge2: float = r * (1.0 + 0.22 * noise.get_noise_2d(float(dx + center.x), float(dy + center.y)))
+					inside = dist <= edge2
+					if inside and lx > r * 0.1 and absf(ly) < r * 0.36:
+						inside = false
+				"crescent":
+					var ring: float = sqrt(lx * lx + (ly + r * 0.55) * (ly + r * 0.55))
+					inside = ring >= r * 0.45 and ring <= r * 1.25 and ly <= r * 0.35
+				"boat":
+					var ell: float = (lx * lx) / (r * r * 1.9) + (ly * ly) / (r * r * 0.55)
+					inside = ell <= 1.0 + 0.25 * noise.get_noise_2d(float(dx + center.x), float(dy + center.y))
+				"figure8":
+					var d1: float = Vector2(lx - r * 0.45, ly).length()
+					var d2: float = Vector2(lx + r * 0.45, ly).length()
+					var r1: float = r * (0.62 + 0.15 * noise.get_noise_2d(float(dx + center.x), float(dy + center.y)))
+					inside = (d1 <= r1 or d2 <= r1) and not (absf(ly) > r1 * 1.05)
+				"drop":
+					var w: float = r * (0.45 + 0.65 * clampf((lx + r) / (2.0 * r), 0.0, 1.0))
+					inside = absf(ly) <= w * 0.62 and lx >= -r and lx <= r * 1.15 and (lx * lx + ly * ly) <= (r * 1.15) * (r * 1.15) + 2.0 * r * r
+			if inside:
+				out.append(Vector2i(center.x + dx, center.y + dy))
+	return out
+
 ## р11: кластеры «дорога ∩ река» → данные моста (центр, угол дороги, длина полотна).
 func _compute_river_crossings() -> void:
 	river_crossings.clear()
