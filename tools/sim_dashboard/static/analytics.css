@@ -84,3 +84,13 @@ label.inline input[type="checkbox"] { width: auto; }
 .batch-card.batch-b { border-color: #7a5f2a; }
 .batch-card h3 { margin: 0 0 10px 0; font-size: 14px; display: flex; align-items: center; gap: 8px; }
 .batch-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* schema=2 additions */
+.decision-heat-wrap { overflow-x:auto; }
+.decision-heat-wrap canvas { display:block; max-width:100%; height:auto; background:#0f1318; border:1px solid var(--line); border-radius:8px; }
+.heat-legend { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:11px; color:var(--muted); }
+.heat-legend .grad { width:140px; height:10px; border-radius:4px; background:linear-gradient(90deg,#16222d,#2a6a9a,#7cc36a,#f2d06b,#e07a5f); border:1px solid var(--line); }
+.wpl-table { width:100%; border-collapse:collapse; font-size:12px; }
+.wpl-table th,.wpl-table td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
+.wpl-table th:first-child,.wpl-table td:first-child { text-align:left; }
+.mini-note { font-size:11px; color:var(--muted); margin-top:6px; }

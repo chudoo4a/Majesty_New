@@ -208,6 +208,44 @@
     </section>
 
     <section class="panel">
+      <h2>Новые метрики schema=2: решения гоблинов</h2>
+      <p class="muted small">Счётчики <code>choice_*</code>, удержания гистерезиса, причины побега/без-атаки/переноса, экономика золота и события мира. Показываются только группы, где есть данные.</p>
+      <div id="schema2ChoiceMetrics" class="metric-grid"></div>
+      <div id="schema2ReasonMetrics" class="metric-grid" style="margin-top:12px;"></div>
+      <div id="schema2WorldCounters" class="metric-grid" style="margin-top:12px;"></div>
+    </section>
+
+    <section class="grid2">
+      <div class="panel">
+        <h2>Heatmap решений (гоблины)</h2>
+        <p class="muted small">По <code>decisions[]</code> выбранного прогона (team=goblin, <code>extra.pos_x/pos_y</code>). Сетка 20×15, цвет — частота.</p>
+        <div class="row" style="margin-bottom:8px;gap:8px;align-items:center;">
+          <label class="muted small">Действие: <select id="decisionHeatAction" style="min-width:160px;"></select></label>
+          <span id="decisionHeatInfo" class="muted small"></span>
+        </div>
+        <div id="decisionHeatmap" class="chart"></div>
+      </div>
+      <div class="panel">
+        <h2>Winrate vs WPL</h2>
+        <p class="muted small">Сводка побед/поражений по бинам <code>world_pressure_level</code> (pressure_end) в выборке.</p>
+        <div id="wplWinrate" class="metrics-wrap"></div>
+        <div id="wplScatter" class="chart" style="margin-top:10px;"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Динамика: переключения / активность и P</h2>
+      <p class="muted small">По <code>timeline[]</code> выбранного прогона: линия P (давление) и оценка активности (изменение числа гоблинов/давления между точками). Если есть state_samples — показывается сводка.</p>
+      <div id="switchTimeline" class="small-multiples"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Контекст мира (world_events)</h2>
+      <p class="muted small">Данные из выбранного прогона (обычно live). Если событий нет — блок скрыт.</p>
+      <div id="worldContextCard" class="muted">Выберите прогон в таблице ниже.</div>
+    </section>
+
+    <section class="panel">
       <h2>Дерево мотиваций и поведения гоблинов (v3)</h2>
       <p class="muted small">Новое дерево мотиваций: слои SAFETY → LOYALTY → SOCIAL → NEEDS, 12 драйвов (8 базовых + 4 новых v3), сервисный слой новых механик (снаряжение, зелья, покупки, стоянка, караваны, схроны) и таблица влияний «механика → мотив → действие». Динамика выборки подставляется по текущим фильтрам.</p>
       <div id="motivationTree" data-motivation-tree></div>

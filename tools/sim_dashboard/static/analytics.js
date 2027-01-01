@@ -791,6 +791,7 @@ function renderRunsTable(runs, groups) {
     wrap.style.gridColumn = '1 / -1';
     prof.appendChild(wrap);
     renderSparklines(wrap, run);
+    refreshRunDetailPanels();
   }));
 }
 
@@ -824,6 +825,511 @@ function renderMotivationStats(runs) {
   });
   const counters = Object.keys(sums).map(name => ({ name, sum_value: sums[name], avg_value: sums[name] / n }));
   window.MotivationTree.setStats({ runs: runs.length, counters });
+}
+
+function avgCounterRuns(runs, key) {
+  if (!runs.length) return 0;
+  return runs.reduce((s, r) => s + num((r.counters || {})[key]), 0) / runs.length;
+}
+function hasAnyCounter(runs, key) {
+  return runs.some(r => num((r.counters || {})[key]) !== 0);
+}
+function collectKeys(runs, pred) {
+  const set = new Set();
+  runs.forEach(r => Object.keys(r.counters || {}).forEach(k => { if (pred(k) && num((r.counters || {})[k]) !== 0) set.add(k); }));
+  return [...set].sort();
+}
+function metricBlocksFromKeys(titlePrefix, keys, groups, groupRuns, opts) {
+  const o = opts || {};
+  const blocks = [];
+  keys.forEach(k => {
+    const present = groups.some(g => hasAnyCounter(groupRuns[g] || [], k));
+    if (!present) return;
+    blocks.push({
+      title: (o.labelMap && o.labelMap[k]) || (o.titleFn ? o.titleFn(k) : (titlePrefix + k)),
+      unit: o.unit || '',
+      get: (_a, g) => avgCounterRuns(groupRuns[g] || [], k),
+      fmt: o.fmt || fmt1
+    });
+  });
+  return blocks;
+}
+function renderSchema2Counters(groups, aggs) {
+  const gr = (state.view && state.view.groupRuns) || {};
+  const allRuns = (state.view && state.view.allRuns) || [];
+  const choiceActionKeys = collectKeys(allRuns, k => k.startsWith('choice_') && !k.startsWith('choice_reason_'));
+  const choiceReasonKeys = collectKeys(allRuns, k => k.startsWith('choice_reason_'));
+  const fleeKeys = collectKeys(allRuns, k => k.startsWith('flee_reason_'));
+  const noAtkKeys = collectKeys(allRuns, k => k.startsWith('no_attack_reason_'));
+  const carryKeys = collectKeys(allRuns, k => k.startsWith('carry_detach_'));
+
+  const blocks1 = [];
+  // choice_<action> distribution
+  choiceActionKeys.forEach(k => blocks1.push({
+    title: 'Решение: ' + k.replace(/^choice_/, ''),
+    unit: 'ср./партию',
+    get: (_a, g) => avgCounterRuns(gr[g] || [], k),
+    fmt: fmt1
+  }));
+  // hyst/margin/commit kept
+  ['hyst_kept', 'margin_kept', 'commit_kept'].forEach(k => {
+    if (!groups.some(g => hasAnyCounter(gr[g] || [], k))) return;
+    blocks1.push({ title: 'Удержание: ' + k.replace('_kept', ''), unit: 'ср./партию', get: (_a, g) => avgCounterRuns(gr[g] || [], k), fmt: fmt1 });
+  });
+  // share of kept among them
+  const keptKeys = ['hyst_kept', 'margin_kept', 'commit_kept'].filter(k => groups.some(g => hasAnyCounter(gr[g] || [], k)));
+  if (keptKeys.length) {
+    keptKeys.forEach(k => blocks1.push({
+      title: 'Доля ' + k,
+      unit: '% от удержаний',
+      get: (_a, g) => {
+        const runs = gr[g] || [];
+        let s = 0, total = 0;
+        runs.forEach(r => { const v = num((r.counters || {})[k]); s += v; keptKeys.forEach(kk => { total += num((r.counters || {})[kk]); }); });
+        return total > 0 ? (s / total * 100) : null;
+      },
+      fmt: fmtPct
+    }));
+  }
+
+  const blocks2 = [];
+  fleeKeys.forEach(k => blocks2.push({ title: 'Побег: ' + k.replace(/^flee_reason_/, ''), unit: 'ср./партию', get: (_a, g) => avgCounterRuns(gr[g] || [], k), fmt: fmt1 }));
+  noAtkKeys.forEach(k => blocks2.push({ title: 'Нет атаки: ' + k.replace(/^no_attack_reason_/, ''), unit: 'ср./партию', get: (_a, g) => avgCounterRuns(gr[g] || [], k), fmt: fmt1 }));
+  if (groups.some(g => hasAnyCounter(gr[g] || [], 'path_fail_reason_empty_path'))) {
+    blocks2.push({ title: 'Путь пуст (empty_path)', unit: 'ср./партию', get: (_a, g) => avgCounterRuns(gr[g] || [], 'path_fail_reason_empty_path'), fmt: fmt1 });
+  }
+  carryKeys.forEach(k => blocks2.push({ title: 'Сброс переноса: ' + k.replace(/^carry_detach_/, ''), unit: 'ср./партию', get: (_a, g) => avgCounterRuns(gr[g] || [], k), fmt: fmt1 }));
+
+  const blocks3 = [];
+  const worldKeys = [
+    ['threat_filtered_passive', 'Отфильтровано угроз (пассив)'],
+    ['gold_flow_income', 'Золото: приток'],
+    ['gold_flow_hire', 'Золото: найм'],
+    ['gold_flow_revive', 'Золото: оживления'],
+    ['gold_flow_upgrades', 'Золото: улучшения'],
+    ['defend_king_skip', 'Пропуск защиты короля'],
+    ['hunter_squad_called', 'Охотничий отряд: вызван'],
+    ['hunter_squad_defeated', 'Охотничий отряд: разбит'],
+    ['hunter_squad_withdrew', 'Охотничий отряд: отступил'],
+    ['lair_scout_sally', 'Вылазка разведки логова'],
+    ['caravan_panic', 'Караван: паника'],
+    ['rumor_spread', 'Слух распространён'],
+    ['rumor_heard', 'Слух услышан']
+  ];
+  worldKeys.forEach(([k, label]) => {
+    if (!groups.some(g => hasAnyCounter(gr[g] || [], k))) return;
+    blocks3.push({ title: label, unit: 'ср./партию', get: (_a, g) => avgCounterRuns(gr[g] || [], k), fmt: fmt1 });
+  });
+
+  const setOrEmpty = (id, blocks, empty) => {
+    const node = el(id);
+    if (!node) return;
+    node.innerHTML = blocks.length ? metricBlocksHtml(blocks, groups, aggs) : `<p class="muted small">${esc(empty)}</p>`;
+  };
+  setOrEmpty('schema2ChoiceMetrics', blocks1, 'Нет данных по choice_*/hyst/margin/commit в выборке.');
+  setOrEmpty('schema2ReasonMetrics', blocks2, 'Нет данных по причинам flee/no_attack/path_fail/carry_detach.');
+  setOrEmpty('schema2WorldCounters', blocks3, 'Нет данных по gold_flow/угрозам/отрядам/слухам.');
+}
+
+function wplBin(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  if (n < 6) return '<6';
+  if (n < 12) return '6-11';
+  if (n < 16) return '12-15';
+  return '>=16';
+}
+const WPL_BINS = ['<6', '6-11', '12-15', '>=16'];
+
+function renderWplWinrate() {
+  const box = el('wplWinrate');
+  const scat = el('wplScatter');
+  const runs = (state.view ? state.view.allRuns : []).filter(r => r.pressure_end !== null && r.pressure_end !== undefined);
+  if (!runs.length) { if (box) box.innerHTML = '<p class="muted small">Нет данных WPL (pressure_end).</p>'; if (scat) scat.innerHTML = ''; return; }
+  const bins = {};
+  WPL_BINS.forEach(b => { bins[b] = { n: 0, wins: 0, losses: 0, tls: 0 }; });
+  runs.forEach(r => {
+    const b = wplBin(r.pressure_end);
+    if (!b) return;
+    bins[b].n += 1;
+    if (r.outcome === 'win') bins[b].wins += 1;
+    else if (r.outcome === 'loss') bins[b].losses += 1;
+    else if (r.outcome === 'time_limit') bins[b].tls += 1;
+  });
+  let html = '<table class="wpl-table"><thead><tr><th>Бин WPL</th><th>Прогонов</th><th>Побед</th><th>Поражений</th><th>time_limit</th><th>Winrate</th></tr></thead><tbody>';
+  WPL_BINS.forEach(b => {
+    const x = bins[b];
+    const wr = x.n ? (x.wins / x.n * 100) : null;
+    html += `<tr><td>${esc(b)}</td><td>${fmt0(x.n)}</td><td>${fmt0(x.wins)}</td><td>${fmt0(x.losses)}</td><td>${fmt0(x.tls)}</td><td>${wr === null ? '—' : fmtPct(wr)}</td></tr>`;
+  });
+  html += '</tbody></table>';
+  box.innerHTML = html;
+
+  // scatter/summary chart: winrate by bin as bars
+  const W = 420, H = 180, left = 44, right = 16, top = 16, bottom = 34;
+  const pw = W - left - right, ph = H - top - bottom;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">`;
+  for (let t = 0; t <= 4; t++) {
+    const v = t * 25;
+    const y = top + (1 - v / 100) * ph;
+    svg += `<line x1="${left}" y1="${y.toFixed(1)}" x2="${left + pw}" y2="${y.toFixed(1)}" stroke="#2a3442"/>`;
+    svg += `<text x="${left - 6}" y="${(y + 4).toFixed(1)}" fill="#9aa7b4" font-size="9" text-anchor="end">${v}%</text>`;
+  }
+  const bw = pw / WPL_BINS.length;
+  WPL_BINS.forEach((b, i) => {
+    const x = bins[b];
+    const wr = x.n ? (x.wins / x.n * 100) : 0;
+    const bh = (wr / 100) * ph;
+    const bx = left + i * bw + bw * 0.18;
+    const bww = bw * 0.64;
+    const by = top + ph - bh;
+    const color = wr >= 55 ? '#5aa35a' : (wr >= 48 ? '#c9a44a' : '#c0504d');
+    svg += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bww.toFixed(1)}" height="${bh.toFixed(1)}" fill="${color}" rx="3"><title>${esc(b)}: winrate ${wr.toFixed(1)}% (${x.wins}/${x.n})</title></rect>`;
+    svg += `<text x="${(bx + bww / 2).toFixed(1)}" y="${(top + ph + 14).toFixed(1)}" fill="#9aa7b4" font-size="10" text-anchor="middle">${esc(b)}</text>`;
+    svg += `<text x="${(bx + bww / 2).toFixed(1)}" y="${(by - 4).toFixed(1)}" fill="#e8edf2" font-size="10" text-anchor="middle">${x.n ? wr.toFixed(0) + '%' : '—'}</text>`;
+  });
+  svg += `<text x="${left}" y="11" fill="#9aa7b4" font-size="10">Winrate по бинам WPL</text>`;
+  svg += '</svg>';
+  scat.innerHTML = svg;
+}
+
+function ensureRunDetail(runId) {
+  if (!runId) return Promise.resolve(null);
+  state.runDetailCache = state.runDetailCache || {};
+  if (state.runDetailCache[runId]) return Promise.resolve(state.runDetailCache[runId]);
+  if (state.runDetailPending === runId) return state.runDetailPromise;
+  state.runDetailPending = runId;
+  state.runDetailPromise = api('/api/run/' + encodeURIComponent(runId)).then(d => {
+    state.runDetailCache[runId] = d;
+    state.runDetailPending = null;
+    return d;
+  }).catch(e => { state.runDetailPending = null; throw e; });
+  return state.runDetailPromise;
+}
+
+function extractDecisionPos(d) {
+  let ex = d.extra_json;
+  if (typeof ex === 'string') {
+    try { ex = JSON.parse(ex); } catch (_) { ex = null; }
+  }
+  const src = (ex && typeof ex === 'object') ? ex : d;
+  const x = Number(src.pos_x ?? src.x ?? (src.pos && src.pos[0]));
+  const y = Number(src.pos_y ?? src.y ?? (src.pos && src.pos[1]));
+  return (Number.isFinite(x) && Number.isFinite(y)) ? { x, y } : null;
+}
+function decisionAction(d) { return String(d.action || d.chosen_action || d.reason_action || 'unknown'); }
+function decisionTeam(d) { return String(d.team || d.unit_team || '').toLowerCase(); }
+
+function renderDecisionHeatmap(detail) {
+  const box = el('decisionHeatmap');
+  const info = el('decisionHeatInfo');
+  const sel = el('decisionHeatAction');
+  if (!box) return;
+  const decisions = (detail && (detail.decisions || detail.goblins_decisions || detail.gobin_decisions)) || [];
+  // prefer decisions[]; include goblin_decisions if they look like decisions
+  let list = Array.isArray(detail && detail.decisions) ? detail.decisions : [];
+  // fallback: sometimes decisions may be in goblin_decisions
+  if (!list.length && Array.isArray(detail && detail.goblin_decisions)) list = detail.goblin_decisions;
+  const gob = list.filter(d => {
+    const team = decisionTeam(d);
+    return !team || team === 'goblin' || team === 'goblins';
+  });
+  const withPos = gob.map(d => ({ d, p: extractDecisionPos(d), a: decisionAction(d) })).filter(x => x.p);
+  const actions = [...new Set(withPos.map(x => x.a))].sort();
+  const prev = sel ? sel.value : '';
+  if (sel) {
+    sel.innerHTML = '<option value="">Все действия</option>' + actions.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
+    if (actions.includes(prev)) sel.value = prev;
+  }
+  const chosen = sel ? sel.value : '';
+  const filtered = chosen ? withPos.filter(x => x.a === chosen) : withPos;
+  if (info) info.textContent = detail ? `точек: ${filtered.length} / ${gob.length} решений (прогон #${detail.id || '?'})` : 'нет выбранного прогона';
+  if (!detail) { box.innerHTML = '<p class="muted small">Выберите прогон в таблице, чтобы построить heatmap.</p>'; return; }
+  if (!filtered.length) { box.innerHTML = '<p class="muted small">Нет координат (extra.pos_x/pos_y) в decisions[] для выбранного фильтра.</p>'; return; }
+
+  const cols = 20, rows = 15;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  filtered.forEach(x => { minX = Math.min(minX, x.p.x); maxX = Math.max(maxX, x.p.x); minY = Math.min(minY, x.p.y); maxY = Math.max(maxY, x.p.y); });
+  if (minX === maxX) { minX -= 1; maxX += 1; }
+  if (minY === maxY) { minY -= 1; maxY += 1; }
+  const padX = (maxX - minX) * 0.05 || 1;
+  const padY = (maxY - minY) * 0.05 || 1;
+  minX -= padX; maxX += padX; minY -= padY; maxY += padY;
+  const grid = Array.from({ length: rows }, () => Array(cols).fill(0));
+  filtered.forEach(x => {
+    const cx = Math.min(cols - 1, Math.max(0, Math.floor((x.p.x - minX) / (maxX - minX) * cols)));
+    const cy = Math.min(rows - 1, Math.max(0, Math.floor((x.p.y - minY) / (maxY - minY) * rows)));
+    grid[cy][cx] += 1;
+  });
+  let maxV = 0;
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) maxV = Math.max(maxV, grid[y][x]);
+  maxV = Math.max(1, maxV);
+
+  const W = 520, H = 320, left = 38, right = 16, top = 14, bottom = 28;
+  const pw = W - left - right, ph = H - top - bottom;
+  const cw = pw / cols, ch = ph / rows;
+  const colorFor = (v) => {
+    if (v <= 0) return '#141a21';
+    const t = Math.min(1, v / maxV);
+    // blue -> green -> yellow -> red
+    const stops = [[22,34,45],[42,106,154],[124,195,106],[242,208,107],[224,122,95]];
+    const p = t * (stops.length - 1);
+    const i = Math.floor(p), j = Math.min(stops.length - 1, i + 1), f = p - i;
+    const c = stops[i].map((v0, k) => Math.round(v0 + (stops[j][k] - v0) * f));
+    return `rgb(${c[0]},${c[1]},${c[2]})`;
+  };
+
+  let html = `<div class="decision-heat-wrap"><canvas id="decisionHeatCanvas" width="${W}" height="${H}"></canvas>`;
+  html += `<div class="heat-legend"><span>меньше</span><span class="grad"></span><span>больше (max ${maxV})</span></div>`;
+  html += `<div class="mini-note">Ось: X ${fmt0(minX)}…${fmt0(maxX)}, Y ${fmt0(minY)}…${fmt0(maxY)}. Цвет = число решений в ячейке.</div></div>`;
+  box.innerHTML = html;
+  const canvas = el('decisionHeatCanvas');
+  if (!canvas || !canvas.getContext) return;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#11161d';
+  ctx.fillRect(0, 0, W, H);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      ctx.fillStyle = colorFor(grid[y][x]);
+      ctx.fillRect(left + x * cw, top + y * ch, cw - 1, ch - 1);
+    }
+  }
+  ctx.strokeStyle = '#2a3442';
+  ctx.strokeRect(left, top, pw, ph);
+  ctx.fillStyle = '#9aa7b4';
+  ctx.font = '10px sans-serif';
+  ctx.fillText(String(Math.round(minX)), left, H - 6);
+  ctx.fillText(String(Math.round(maxX)), left + pw - 18, H - 6);
+  ctx.save();
+  ctx.translate(10, top + ph / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText('Y', 0, 0);
+  ctx.restore();
+  ctx.fillText('X', left + pw / 2, H - 6);
+}
+
+function renderSwitchTimeline(detail, runAgg) {
+  const box = el('switchTimeline');
+  if (!box) return;
+  if (!detail && !runAgg) { box.innerHTML = '<p class="muted small">Выберите прогон для графика P/активности.</p>'; return; }
+  // detail.timeline may be raw list of dicts with t,g,p,khp; or compacted.
+  let pts = [];
+  const rawTl = detail && Array.isArray(detail.timeline) ? detail.timeline : null;
+  if (rawTl) {
+    rawTl.forEach((st, i) => {
+      if (!st || typeof st !== 'object') return;
+      const t = Number(st.t ?? i);
+      const p = Number(st.p ?? st.pressure ?? st.pressure_level);
+      const g = Number(st.g ?? st.goblins_alive ?? st.g_alive);
+      const khp = Number(st.khp ?? st.king_hp);
+      pts.push({ t: Number.isFinite(t) ? t : i, p: Number.isFinite(p) ? p : null, g: Number.isFinite(g) ? g : null, khp: Number.isFinite(khp) ? khp : null });
+    });
+  }
+  // fallback to compacted timeline from raw_json if present
+  if (!pts.length && detail && detail.raw_json) {
+    try {
+      const raw = JSON.parse(detail.raw_json);
+      const arr = Array.isArray(raw.timeline) ? raw.timeline : [];
+      arr.forEach((st, i) => {
+        if (!st || typeof st !== 'object') return;
+        pts.push({ t: Number(st.t ?? i), p: Number(st.p), g: Number(st.g ?? st.g_alive), khp: Number(st.khp) });
+      });
+    } catch (_) {}
+  }
+  // fallback to aggregate run compacted timeline: pts [frac, khp, e_alive, g_alive, p]
+  if (!pts.length && runAgg && runAgg.timeline && Array.isArray(runAgg.timeline.pts)) {
+    const dur = Math.max(1, num(runAgg.seconds));
+    runAgg.timeline.pts.forEach(pt => {
+      const frac = Number(pt[0]) || 0;
+      pts.push({ t: frac * dur, khp: Number.isFinite(Number(pt[1])) ? Number(pt[1]) : null, g: Number.isFinite(Number(pt[3])) ? Number(pt[3]) : null, p: Number.isFinite(Number(pt[4])) ? Number(pt[4]) : null });
+    });
+  }
+  // fallback: use compacted pts from run list object (not in detail) - not here
+  if (!pts.length) {
+    // Try from state_samples: no time series; show summary only
+    const ss = (detail && detail.state_samples) || (runAgg && runAgg.state_samples) || {};
+    const hasSS = Object.keys(ss).length > 0;
+    if (hasSS) {
+      const parts = [];
+      Object.keys(ss).forEach(side => {
+        const states = ss[side] || {};
+        const rows = Object.entries(states).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>`${esc(k)}: ${fmt0(v)}`).join(', ');
+        parts.push(`<div class="metric-block"><div class="metric-title"><span>Сэмплы состояний (${esc(side)})</span></div><div class="small muted">${rows || '—'}</div></div>`);
+      });
+      box.innerHTML = `<div class="mini-note">Нет timeline точек (t,g,p,khp); показана сводка state_samples.</div><div class="metric-grid">${parts.join('')}</div>`;
+      return;
+    }
+    box.innerHTML = '<p class="muted small">Нет данных timeline/state_samples для выбранного прогона.</p>';
+    return;
+  }
+
+  // compute activity proxy: normalized |Δg| + |Δp|
+  const act = [0];
+  for (let i = 1; i < pts.length; i++) {
+    const dg = (Number.isFinite(pts[i].g) && Number.isFinite(pts[i - 1].g)) ? Math.abs(pts[i].g - pts[i - 1].g) : 0;
+    const dp = (Number.isFinite(pts[i].p) && Number.isFinite(pts[i - 1].p)) ? Math.abs(pts[i].p - pts[i - 1].p) : 0;
+    act.push(dg + dp);
+  }
+  const maxAct = Math.max(1, ...act);
+  const actNorm = act.map(v => v / maxAct * 100);
+
+  // Build two charts using lineChartSvg style manually (custom x labels by t)
+  function timeChart(title, series, yFmt) {
+    const W = 520, H = 190, left = 42, right = 14, top = 18, bottom = 26;
+    const pw = W - left - right, ph = H - top - bottom;
+    const allVals = series.flatMap(s => s.values.filter(v => v !== null && v !== undefined && Number.isFinite(v)));
+    if (!allVals.length) return '';
+    let minV = Math.min(...allVals), maxV = Math.max(...allVals);
+    if (minV === maxV) { minV -= 1; maxV += 1; }
+    const minT = pts[0].t, maxT = pts[pts.length - 1].t;
+    const spanT = (maxT - minT) || 1;
+    const x = (t) => left + ((t - minT) / spanT) * pw;
+    const y = (v) => top + (1 - (v - minV) / (maxV - minV)) * ph;
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">`;
+    svg += `<text x="${left}" y="12" fill="#e2e8f0" font-size="11" font-weight="700">${esc(title)}</text>`;
+    for (let i = 0; i <= 4; i++) {
+      const vv = minV + (maxV - minV) * i / 4;
+      const yy = y(vv);
+      svg += `<line x1="${left}" y1="${yy.toFixed(1)}" x2="${left + pw}" y2="${yy.toFixed(1)}" stroke="#2a3442"/>`;
+      svg += `<text x="${left - 5}" y="${(yy + 3).toFixed(1)}" fill="#9aa7b4" font-size="9" text-anchor="end">${esc((yFmt||fmt1)(vv))}</text>`;
+    }
+    for (let i = 0; i <= 4; i++) {
+      const tv = minT + spanT * i / 4;
+      const xx = x(tv);
+      svg += `<line x1="${xx.toFixed(1)}" y1="${top}" x2="${xx.toFixed(1)}" y2="${top + ph}" stroke="#1b222c"/>`;
+      svg += `<text x="${xx.toFixed(1)}" y="${H - 6}" fill="#9aa7b4" font-size="9" text-anchor="middle">${fmt0(tv)}s</text>`;
+    }
+    series.forEach(s => {
+      let d = '', pen = false;
+      pts.forEach((pt, i) => {
+        const v = s.values[i];
+        if (v === null || v === undefined || !Number.isFinite(Number(v))) { pen = false; return; }
+        d += `${pen ? 'L' : 'M'}${x(pt.t).toFixed(1)},${y(v).toFixed(1)} `;
+        pen = true;
+      });
+      if (d) svg += `<path d="${d.trim()}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></path>`;
+    });
+    svg += '</svg>';
+    return svg;
+  }
+
+  const charts = [];
+  charts.push(`<div class="mini-chart">${timeChart('P (давление) и активность', [
+    { name: 'P', color: '#e0a84a', values: pts.map(p => p.p) },
+    { name: 'Активность %', color: '#4aa3df', values: actNorm }
+  ], fmt1)}<div class="legend"><span><i style="background:#e0a84a"></i>P</span><span><i style="background:#4aa3df"></i>Активность (|Δg|+|ΔP|), норм.</span></div></div>`);
+  charts.push(`<div class="mini-chart">${timeChart('Гоблины (g) и HP короля (khp)', [
+    { name: 'g', color: '#7cc36a', values: pts.map(p => p.g) },
+    { name: 'khp', color: '#d96a8f', values: pts.map(p => p.khp) }
+  ], fmt0)}<div class="legend"><span><i style="background:#7cc36a"></i>g (гоблины)</span><span><i style="background:#d96a8f"></i>khp</span></div></div>`);
+
+  // state_samples summary if present
+  const ss = (detail && detail.state_samples) || (runAgg && runAgg.state_samples) || {};
+  const ssSides = Object.keys(ss);
+  let ssHtml = '';
+  if (ssSides.length) {
+    ssHtml = '<div class="mini-chart" style="grid-column:1/-1;"><div class="metric-title"><span>Сводка state_samples</span><small>сумма сэмплов по состояниям</small></div><div class="metric-grid">';
+    ssSides.forEach(side => {
+      const rows = Object.entries(ss[side] || {}).sort((a, b) => b[1] - a[1]).slice(0, 10);
+      ssHtml += `<div class="metric-block"><div class="metric-title"><span>${esc(side)}</span></div>` +
+        rows.map(([k, v]) => `<div class="metric-row"><div class="metric-label">${esc(k)}</div><div class="metric-track"><div class="metric-fill" style="width:${Math.max(2, (v / (rows[0][1] || 1)) * 100).toFixed(1)}%;background:#4aa3df"></div></div><div class="metric-val">${fmt0(v)}</div></div>`).join('') +
+        `</div>`;
+    });
+    ssHtml += '</div></div>';
+  }
+  box.innerHTML = charts.join('') + ssHtml;
+}
+
+function renderWorldContext(detail) {
+  const box = el('worldContextCard');
+  if (!box) return;
+  if (!detail) { box.innerHTML = '<span class="muted">Выберите прогон в таблице ниже.</span>'; return; }
+  const events = Array.isArray(detail.world_events) ? detail.world_events : [];
+  if (!events.length) { box.innerHTML = '<span class="muted small">В этом прогоне нет world_events.</span>'; return; }
+
+  const kingDeaths = events.filter(e => String(e.event || e.type || '').toLowerCase().includes('king_death'));
+  const treasury = events.filter(e => String(e.event || e.type || '').toLowerCase().includes('gold_treasury') || String(e.event || e.type || '').toLowerCase().includes('treasury'));
+
+  let html = '';
+  // king_death_context
+  const death = kingDeaths.length ? kingDeaths[kingDeaths.length - 1] : null;
+  if (death) {
+    let meta = death.meta_json ?? death.meta ?? {};
+    if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch (_) { meta = {}; } }
+    const m = (meta && typeof meta === 'object') ? meta : {};
+    const killerType = m.killer_type ?? m.killer ?? m.enemy_type ?? '—';
+    const killerLevel = m.level ?? m.killer_level ?? m.enemy_level ?? '—';
+    const dist = m.nearest_ally_dist ?? m.nearest_ally_distance ?? m.ally_dist ?? null;
+    const enemies = m.enemies_in_200 ?? m.enemies_near ?? m.enemies_in_radius ?? null;
+    const t = death.t ?? death.time ?? m.t;
+    html += `<div class="metric-block" style="margin-bottom:10px;"><div class="metric-title"><span>Контекст смерти короля</span><small>${esc(String(death.event || 'king_death'))}${t !== undefined ? ` · t=${esc(String(t))}` : ''}</small></div>
+      <div class="metric-grid">
+        ${[['Тип убийцы', killerType], ['Уровень убийцы', killerLevel], ['Дистанция до ближайшего союзника', dist === null ? '—' : fmt1(dist)], ['Врагов в радиусе 200', enemies === null ? '—' : fmt0(enemies)]].map(([k,v]) => `<div class="live-stat"><div class="lbl">${esc(k)}</div><div class="val" style="font-size:16px;">${esc(String(v))}</div></div>`).join('')}
+      </div></div>`;
+  } else {
+    html += '<div class="muted small" style="margin-bottom:8px;">Событие king_death_context не найдено.</div>';
+  }
+
+  // gold_treasury_snapshot sparkline
+  if (treasury.length) {
+    const pts = treasury.map(e => {
+      let meta = e.meta_json ?? e.meta ?? {};
+      if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch (_) { meta = {}; } }
+      const m = (meta && typeof meta === 'object') ? meta : {};
+      return { t: Number(e.t ?? m.t ?? 0), gold: Number(m.gold ?? m.treasury_gold ?? m.gold_total), personal: Number(m.personal ?? m.personal_gold ?? m.personal_total) };
+    }).filter(p => Number.isFinite(p.t));
+    const W = 520, H = 170, left = 42, right = 14, top = 18, bottom = 26;
+    const pw = W - left - right, ph = H - top - bottom;
+    const maxT = Math.max(1, ...pts.map(p => p.t));
+    const vals = pts.flatMap(p => [p.gold, p.personal].filter(v => Number.isFinite(v)));
+    const maxV = Math.max(1, ...vals);
+    const x = t => left + (t / maxT) * pw;
+    const y = v => top + (1 - (Math.max(0, v) / maxV)) * ph;
+    const line = (key, color) => {
+      let d = '', pen = false;
+      pts.forEach(p => { const v = p[key]; if (!Number.isFinite(v)) { pen = false; return; } d += `${pen ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(v).toFixed(1)} `; pen = true; });
+      return d ? `<path d="${d.trim()}" fill="none" stroke="${color}" stroke-width="2" />` : '';
+    };
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">`;
+    svg += `<text x="${left}" y="12" fill="#e2e8f0" font-size="11" font-weight="700">gold_treasury_snapshot</text>`;
+    svg += `<line x1="${left}" y1="${top}" x2="${left}" y2="${top+ph}" stroke="#2a3442"/><line x1="${left}" y1="${top+ph}" x2="${left+pw}" y2="${top+ph}" stroke="#2a3442"/>`;
+    svg += line('gold', '#e0a84a') + line('personal', '#7cc36a');
+    svg += `</svg>`;
+    html += `<div class="mini-chart"><div class="metric-title"><span>Казна/личное золото по времени</span><small>${pts.length} снимков</small></div>${svg}<div class="legend"><span><i style="background:#e0a84a"></i>gold (казна)</span><span><i style="background:#7cc36a"></i>personal</span></div></div>`;
+  } else {
+    html += '<div class="muted small">События gold_treasury_snapshot не найдены.</div>';
+  }
+
+  box.innerHTML = html;
+}
+
+async function refreshRunDetailPanels() {
+  const runId = state.selectedRunId;
+  const boxHeat = el('decisionHeatmap');
+  const boxCtx = el('worldContextCard');
+  const boxSw = el('switchTimeline');
+  if (!runId) {
+    if (boxHeat) boxHeat.innerHTML = '<p class="muted small">Выберите прогон в таблице, чтобы построить heatmap.</p>';
+    if (boxCtx) boxCtx.innerHTML = '<span class="muted">Выберите прогон в таблице ниже.</span>';
+    if (boxSw) boxSw.innerHTML = '<p class="muted small">Выберите прогон для графика P/активности.</p>';
+    return;
+  }
+  if (boxHeat) boxHeat.innerHTML = '<p class="muted small">Загрузка данных прогона…</p>';
+  if (boxCtx) boxCtx.innerHTML = '<span class="muted small">Загрузка…</span>';
+  if (boxSw) boxSw.innerHTML = '<p class="muted small">Загрузка…</p>';
+  try {
+    const detail = await ensureRunDetail(runId);
+    const runAgg = (state.data && state.data.runs || []).find(r => r.id === runId) || null;
+    renderDecisionHeatmap(detail);
+    renderWorldContext(detail);
+    renderSwitchTimeline(detail, runAgg);
+  } catch (e) {
+    const msg = '<p class="muted small">Ошибка загрузки прогона: ' + esc(e) + '</p>';
+    if (boxHeat) boxHeat.innerHTML = msg;
+    if (boxCtx) boxCtx.innerHTML = msg;
+    if (boxSw) boxSw.innerHTML = msg;
+  }
 }
 
 function renderAll() {
@@ -933,12 +1439,15 @@ function renderAll() {
     { title: 'Choice decisions', get: a => a.avgChoices, fmt: fmt1 },
     { title: 'Ошибок пути (path_fail)', get: a => a.avgPathFail, fmt: fmt1 }
   ], groups, aggs);
+  renderSchema2Counters(groups, aggs);
+  renderWplWinrate();
   renderMotivationStats(runs);
   renderTimelines(groups, aggs);
   renderDiagnostics(groups, aggs);
   renderLiveCard();
   renderMetricsTable(groups, aggs);
   renderRunsTable(runs, groups);
+  refreshRunDetailPanels();
 }
 
 function initBatchControls() {
@@ -1050,6 +1559,12 @@ function onCompareToggle() {
   renderAll();
 }
 function bindControls() {
+  const heatSel = el('decisionHeatAction');
+  if (heatSel) heatSel.addEventListener('change', () => {
+    const rid = state.selectedRunId;
+    const detail = rid && state.runDetailCache && state.runDetailCache[rid];
+    if (detail) renderDecisionHeatmap(detail);
+  });
   el('fSource').addEventListener('change', () => {
     state.source = el('fSource').value;
     buildScenarioFilter();
