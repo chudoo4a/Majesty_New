@@ -77,6 +77,9 @@ var river_dist: Array = []
 # Ключ — y*map_width+x. Биом клеток НЕ меняется (контракт bog/old_road цел).
 var water_cells: Dictionary = {}
 var shallow_cells: Dictionary = {}
+# р11: пересечения дороги с рекой (мосты) и декоративные броды — данные для оверлея.
+var river_crossings: Array = []   # {center: Vector2, angle: float, deck_px: float}
+var extra_fords: Array = []       # {cell: Vector2i, pos: Vector2, angle: float}
 # --- Биомные объекты (этап 1: сетка/визуал/API, без влияния на ИИ и AStar) ---
 var object_grid: PackedByteArray = PackedByteArray() # 0 = пусто, 1..N = индекс в _object_ids
 var _object_ids: PackedStringArray = PackedStringArray()
@@ -132,6 +135,11 @@ const ROCK_TEX_V2 := preload("res://assets/textures/biomes/rock_cliff_v2.png")
 # р8: визуальный слой воды (логика/проходимость не меняются — биом реки остаётся bog).
 const WATER_TEX := preload("res://assets/textures/biomes/water_v1.png")
 const WATER_SHALLOW_TEX := preload("res://assets/textures/biomes/water_shallow_v1.png")
+# р11: мосты (3 части) и броды — визуальный слой поверх реки (см. scripts/world/river_crossings.gd).
+const BRIDGE_START_TEX := preload("res://assets/textures/props/bridge_start.png")
+const BRIDGE_DECK_TEX := preload("res://assets/textures/props/bridge_deck.png")
+const BRIDGE_END_TEX := preload("res://assets/textures/props/bridge_end.png")
+const FORD_TEX := preload("res://assets/textures/props/ford.png")
 # Альфа-смешивание соседних тайлов поверхностей (P1-ассеты mixed v1/v2 + биомы).
 const SURFACE_EDGE_LEFT := 0
 const SURFACE_EDGE_RIGHT := 1
@@ -287,6 +295,8 @@ func generate_data() -> void:
 	route_world = PackedVector2Array()
 	water_cells.clear()
 	shallow_cells.clear()
+	river_crossings.clear()
+	extra_fords.clear()
 	reserved_sites.clear()
 	_ridge_anchors.clear()
 	_walk_comp = []
@@ -2748,6 +2758,11 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 		for rcx: Vector2i in road_added:
 			road_cells.append(rcx)
 		road_dist = _distance_field(road_cells)
+		# р11: мосты на пересечениях дороги и реки + декоративные броды (для оверлея).
+		_compute_river_crossings()
+		_compute_extra_fords()
+		out["bridges"] = river_crossings.size()
+		out["extra_fords"] = extra_fords.size()
 		for rcy: Vector2i in road_added:
 			_clear_around(rcy, 1)
 		# Вернуть биом legacy old_road вне новой сети (перекрёстки: сеть painted приоритетна).
@@ -2770,6 +2785,127 @@ func build_weighted_roads(anchors: Array, edge_exits: int = 2, radius: int = 1, 
 
 ## Этап4 (схема C): средний вес биома (meadow/dark_forest/bog/rocky_ridge) в радиусе клеток.
 ## Без весов (малые карты/legacy) возвращает -1.0 — вызывающий код пропускает условие.
+## р11: кластеры «дорога ∩ река» → данные моста (центр, угол дороги, длина полотна).
+func _compute_river_crossings() -> void:
+	river_crossings.clear()
+	if water_cells.is_empty() or road_cells.is_empty():
+		return
+	var road_set: Dictionary = {}
+	for rc: Vector2i in road_cells:
+		road_set[rc.y * map_width + rc.x] = true
+	var inter: Dictionary = {}
+	for rk: Variant in road_set.keys():
+		if water_cells.has(rk):
+			inter[rk] = true
+	if inter.is_empty():
+		return
+	var ts: float = float(tile_size)
+	var seen: Dictionary = {}
+	for k0: Variant in inter.keys():
+		if seen.has(k0):
+			continue
+		var comp: Array = []
+		var st: Array = [int(k0)]
+		seen[int(k0)] = true
+		while not st.is_empty():
+			var kk: int = int(st.pop_back())
+			comp.append(kk)
+			var cx: int = kk % map_width
+			var cy: int = kk / map_width
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nk: int = (cy + d.y) * map_width + (cx + d.x)
+				if inter.has(nk) and not seen.has(nk):
+					seen[nk] = true
+					st.append(nk)
+		if comp.is_empty():
+			continue
+		# Подходы: road-клетки вне воды вокруг кластера (берега).
+		var appr: Array = []
+		for ck: Variant in comp:
+			var ax: int = int(ck) % map_width
+			var ay: int = int(ck) / map_width
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var nx: int = ax + dx
+					var ny: int = ay + dy
+					if nx < 0 or ny < 0 or nx >= map_width or ny >= map_height:
+						continue
+					var nk2: int = ny * map_width + nx
+					if road_set.has(nk2) and not inter.has(nk2) and not appr.has(nk2):
+						appr.append(nk2)
+		if appr.size() < 2:
+			continue
+		# Направление дороги: пара наиболее удалённых подходов.
+		var best_a: int = int(appr[0])
+		var best_b: int = int(appr[1])
+		var best_d: float = -1.0
+		for i1 in range(appr.size()):
+			for i2 in range(i1 + 1, appr.size()):
+				var p1 := Vector2(int(appr[i1]) % map_width, int(appr[i1]) / map_width)
+				var p2 := Vector2(int(appr[i2]) % map_width, int(appr[i2]) / map_width)
+				var dd: float = p1.distance_squared_to(p2)
+				if dd > best_d:
+					best_d = dd
+					best_a = int(appr[i1])
+					best_b = int(appr[i2])
+		var pa := Vector2(best_a % map_width, best_a / map_width)
+		var pb := Vector2(best_b % map_width, best_b / map_width)
+		var dirv: Vector2 = pb - pa
+		if dirv.length_squared() < 0.001:
+			dirv = Vector2(1, 0)
+		var ang: float = atan2(dirv.y, dirv.x)
+		var u := dirv.normalized()
+		# Продольный размер кластера (в клетках) + заход на берега.
+		var proj_min: float = 1e9
+		var proj_max: float = -1e9
+		var csum := Vector2.ZERO
+		for ck2: Variant in comp:
+			var cc := Vector2(int(ck2) % map_width, int(ck2) / map_width) + Vector2(0.5, 0.5)
+			csum += cc
+			var pr: float = cc.dot(u)
+			proj_min = minf(proj_min, pr)
+			proj_max = maxf(proj_max, pr)
+		var center_cell: Vector2 = csum / float(comp.size())
+		var center_w: Vector2 = grid_to_world(Vector2i(int(center_cell.x), int(center_cell.y))) + Vector2(ts, ts) * 0.5
+		var deck_px: float = maxf(2.0, (proj_max - proj_min) + 1.5) * ts
+		river_crossings.append({"center": center_w, "angle": ang, "deck_px": deck_px})
+
+## р11: два декоративных брода вне тракта (детерминированно по индексам русла).
+func _compute_extra_fords() -> void:
+	extra_fords.clear()
+	if river_cells.size() < 24:
+		return
+	var ts: float = float(tile_size)
+	var used: Array = []
+	for frac: float in [0.2, 0.8]:
+		var idx: int = clampi(int(float(river_cells.size()) * frac), 6, river_cells.size() - 7)
+		var fc: Vector2i = river_cells[idx]
+		if fc.x < 1 or fc.y < 1 or fc.x >= map_width - 1 or fc.y >= map_height - 1:
+			continue
+		if int(grid[fc.y][fc.x]) == 1:
+			continue
+		if fc.distance_to(start_cell) < 8 or fc.distance_to(finish_cell) < 8:
+			continue
+		if route_dist.size() > fc.y and route_dist[fc.y].size() > fc.x and int(route_dist[fc.y][fc.x]) <= 6:
+			continue
+		var too_close: bool = false
+		for uc: Variant in used:
+			if fc.distance_to(uc) < 24:
+				too_close = true
+				break
+		if too_close:
+			continue
+		used.append(fc)
+		var p0: Vector2i = river_cells[maxi(0, idx - 4)]
+		var p1: Vector2i = river_cells[mini(river_cells.size() - 1, idx + 4)]
+		var tang := Vector2(float(p1.x - p0.x), float(p1.y - p0.y))
+		if tang.length_squared() < 1.0:
+			tang = Vector2(1, 0)
+		# Широкая ось тайла брода поперёк течения → поворот = угол течения + 90°.
+		var flow_ang: float = atan2(tang.y, tang.x)
+		var pos_w: Vector2 = grid_to_world(fc) + Vector2(ts, ts) * 0.5
+		extra_fords.append({"cell": fc, "pos": pos_w, "angle": flow_ang + PI * 0.5})
+
 func get_biome_weight_avg(cell: Vector2i, biome: String, radius: int) -> float:
 	if weight_grid.size() != 4 or radius < 0:
 		return -1.0

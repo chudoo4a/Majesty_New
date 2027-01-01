@@ -87,6 +87,10 @@ func generate(place_objects: bool = true) -> void:
 		# р3 (B): брод — тоже якорь сети (связность переправ).
 		if map.crossing.x >= 0 and not road_anchors.has(map.crossing):
 			road_anchors.append(map.crossing)
+		elif map.ford_cells.size() > 0 and not road_anchors.has(map.ford_cells[0]):
+			# р11: если явный crossing не задан — якорем становится первый брод тракта,
+			# чтобы сеть гарантированно пересекала реку там, где нужен мост.
+			road_anchors.append(map.ford_cells[0])
 		# 4б: 16–24 декор-хутора (якоря-ответвления) — после деревень, до сети дорог.
 		var hutor_cells: Array = []
 		if map.has_method("place_decoration_hutors"):

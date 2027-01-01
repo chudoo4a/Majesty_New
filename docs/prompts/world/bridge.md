@@ -1,6 +1,6 @@
 # Мост через реку — `bridge_start` / `bridge_deck` / `bridge_end` (ожидают ассеты)
 
-> **Ассеты в git:** нет — этот файл является ТЗ для генерации. Целевые пути: `assets/textures/props/bridge_start.png`, `assets/textures/props/bridge_deck.png`, `assets/textures/props/bridge_end.png`.
+> **Ассеты в git:** [начало `bridge_start`](../../../assets/textures/props/bridge_start.png) · [полотно `bridge_deck`](../../../assets/textures/props/bridge_deck.png) · [спуск `bridge_end`](../../../assets/textures/props/bridge_end.png) (загружены 01.01.2027, подключены: оверлей `scripts/world/river_crossings.gd`, спавн в `main.gd`, данные — `_compute_river_crossings()` в `map_generator.gd`).
 
 - **Код (будущее подключение):** `scripts/map_generator.gd` — точка пересечения тракта и реки `crossing` (река становится непроходимой, переправа — только мост/брод); приоритет поверхности `old_road` над водой уже реализован (`_prepare_surface_cache`), мост будет отдельным слоем поверх воды по клеткам пересечения. Метрики: `bridges`, `river_crossings_total`.
 - **Геймплей:** единственный гарантированный переход через непроходимую реку на тракте; состоит из3 частей, которые ставятся вдоль дороги: **начало** (берег, переход дорога→настил), **полотно** (над водой, может повторяться несколько клеток вдоль русла), **спуск** (настил→дорога на другом берегу).
@@ -43,4 +43,10 @@
 ```
 
 ## Изображения в проекте
-- нет — ждут загрузку в `assets/textures/props/bridge_{start,deck,end}.png`.
+- **Начало**: [assets/textures/props/bridge_start.png](../../../assets/textures/props/bridge_start.png)
+- **Полотно**: [assets/textures/props/bridge_deck.png](../../../assets/textures/props/bridge_deck.png)
+- **Спуск**: [assets/textures/props/bridge_end.png](../../../assets/textures/props/bridge_end.png)
+
+![Начало](../../../assets/textures/props/bridge_start.png)
+![Полотно](../../../assets/textures/props/bridge_deck.png)
+![Спуск](../../../assets/textures/props/bridge_end.png)

@@ -154,6 +154,7 @@ var _lair_respawns: Array = []
 # Мирные активности мира: караваны, бродячие стаи, налёты логов, мини-POI.
 var caravans: Array = []
 var mini_pois: Array = []
+var _river_crossings_node = null
 var _world_activity_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _caravan_timer: float = 60.0
 var _pack_timer: float = 75.0
@@ -958,6 +959,11 @@ func _spawn_sites() -> void:
 		add_child(mp_node)
 		mini_pois.append(mp_node)
 		record_world_event("mini_poi_spawned", {"kind": str(mp_node.kind), "x": mp_node.global_position.x, "y": mp_node.global_position.y})
+	# р11: мосты на пересечениях дороги с рекой + декоративные броды (визуальный слой).
+	if map != null and ("river_crossings" in map) and ((map.river_crossings as Array).size() > 0 or (map.extra_fords as Array).size() > 0):
+		_river_crossings_node = load("res://scripts/world/river_crossings.gd").new()
+		(_river_crossings_node as Node).setup(map)
+		add_child(_river_crossings_node)
 	_world_activity_rng.seed = int(map.map_seed) + 27182
 	_caravan_timer = _world_activity_rng.randf_range(45.0, 90.0)
 	_pack_timer = _world_activity_rng.randf_range(60.0, 100.0)
@@ -975,6 +981,9 @@ func _clear_poi_markers() -> void:
 		if is_instance_valid(mp):
 			(mp as Node).queue_free()
 	mini_pois.clear()
+	if _river_crossings_node != null and is_instance_valid(_river_crossings_node):
+		(_river_crossings_node as Node).queue_free()
+	_river_crossings_node = null
 
 # ---------------------------------------------------------------------------
 # P0: враждебные деревни, грабёж, злость людей

@@ -1202,6 +1202,13 @@ func _test_mapgen_weights() -> void:
 		if not rm.is_walkable(rc2):
 			route_wall += 1
 	_assert(route_wall == 0, "mapgen roads: route cells walkable (walls=%d)" % route_wall)
+	# р11: данные мостов/бродов для оверлея (структура; количество зависит от пересечений).
+	_assert(rm.river_crossings is Array and rm.extra_fords is Array,
+		"mapgen roads: river crossings/fords arrays present")
+	for rcw: Variant in rm.river_crossings:
+		_assert((rcw as Dictionary).has("center") and (rcw as Dictionary).has("angle") and float((rcw as Dictionary).get("deck_px", 0.0)) > 0.0,
+			"mapgen roads: crossing entry has center/angle/deck_px")
+		break
 	# Этап4 (схема C): средний вес биома в радиусе (для правил размещения деревень).
 	var w_avg: float = rm.get_biome_weight_avg(Vector2i(100, 90), "bog", 8)
 	var w_bad: float = rm.get_biome_weight_avg(Vector2i(100, 90), "nope", 8)
