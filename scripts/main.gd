@@ -201,7 +201,7 @@ var _meat_rng_seeded: bool = false
 # World pressure (gradual difficulty, no hard timer)
 var world_pressure_level: int = 0
 var _pressure_timer: float = 0.0
-var _pressure_interval: float = 20.0
+var _pressure_interval: float = 50.0 # H1 (31.12.2026, ревью баланса):20→50 — партии ≥30 мин вместо2–10 мин loss
 var _raider_far_time: Dictionary = {}
 var _raider_cleanup_accum: float = 0.0
 var _recent_goblin_falls: Array = []
