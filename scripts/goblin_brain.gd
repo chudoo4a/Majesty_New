@@ -48,6 +48,7 @@ func pick_action_with_hysteresis(candidates: Array, raw_best_action: String, raw
 			by_action[a] = cd
 	var chosen: String = raw_best_action
 	var chosen_score: float = raw_best_score
+	var res_source: String = "raw"
 	if by_action.has(chosen):
 		chosen_score = float((by_action[chosen] as Dictionary).get("score", chosen_score))
 	# 1. Инерция/маржа: не дёргаться, если текущее полезное действие почти не уступает лучшему.
@@ -59,6 +60,7 @@ func pick_action_with_hysteresis(candidates: Array, raw_best_action: String, raw
 		if not leave_wander and cur_sc > 0.0 and raw_best_score < cur_sc + NEEDS_SWITCH_MARGIN:
 			chosen = current_choice
 			chosen_score = cur_sc
+			res_source = "margin"
 	# 2. Commit-окно needs-действий: не переключаться, кроме override (атака/защита/помощь).
 	if needs_commit_cd > 0.0 and needs_commit_action != "" and chosen != needs_commit_action and by_action.has(needs_commit_action):
 		var commit_sc: float = float((by_action[needs_commit_action] as Dictionary).get("score", 0.0))
@@ -66,7 +68,8 @@ func pick_action_with_hysteresis(candidates: Array, raw_best_action: String, raw
 		if commit_sc > 0.0 and not override_now:
 			chosen = needs_commit_action
 			chosen_score = commit_sc
-	var res: Dictionary = {"action": chosen, "score": chosen_score}
+			res_source = "commit"
+	var res: Dictionary = {"action": chosen, "score": chosen_score, "source": res_source}
 	if by_action.has(chosen):
 		res["candidate"] = by_action[chosen]
 	return res

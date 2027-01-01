@@ -2551,6 +2551,13 @@ func _decide_impl() -> void:
 	best_action = str(chosen_res.get("action", best_action))
 	best_score = float(chosen_res.get("score", best_score))
 	var hysteresis_kept: bool = best_action != raw_best_action
+	# Горизонт 2 (schema=2, аддитивно): счётчики гистерезиса/commit в обход обрезки логов.
+	if hysteresis_kept:
+		_stat("hyst_kept")
+		if str(chosen_res.get("source", "")) == "commit":
+			_stat("commit_kept")
+		else:
+			_stat("margin_kept")
 	var chosen_cand: Dictionary = {}
 	if chosen_res.has("candidate") and chosen_res["candidate"] is Dictionary:
 		chosen_cand = chosen_res["candidate"]
@@ -2961,6 +2968,13 @@ func _start_flee(policy_extra: Dictionary = {}) -> void:
 	if _logs_enabled():
 		_log("FLEE hp=%d/%d morale=%.2f burst=%.1f" % [hp, max_hp, _morale, _burst_damage])
 	_stat("flee_started")
+	# Горизонт 2: причина побега (грубая классификация по текущим драйвам).
+	var flee_kind: String = "low_hp"
+	if _burst_damage > 0.0:
+		flee_kind = "burst"
+	elif _morale < 0.35:
+		flee_kind = "morale"
+	_stat("flee_reason_" + flee_kind)
 	var flee_extra: Dictionary = {"morale": _morale, "burst": _burst_damage, "hp": hp, "hp_max": max_hp}
 	for pk: Variant in policy_extra.keys():
 		flee_extra[pk] = policy_extra[pk]
@@ -3829,6 +3843,10 @@ func _entity_name(node: Variant) -> String:
 func _record_decision(action: String, reason: String, score: float, target: Variant = null, extra: Dictionary = {}, alts: Array = []) -> void:
 	if world == null or not GWApi.world_has_method(world, "record_decision"):
 		return
+	# Горизонт 2: гистограмма действий в sim_stats (не зависит от обрезки decision_log).
+	_stat("choice_" + action)
+	if reason != "":
+		_stat("choice_reason_" + action + "_" + reason)
 	var target_name := _entity_name(target)
 	var target_id := _entity_id(target)
 	var dist_target := 0.0
@@ -4625,6 +4643,7 @@ func _detach_from_king(wander_away: bool = true, reason: String = "") -> void:
 		if _logs_enabled():
 			_log("DETACH reason=%s carry_motivation=%.1f hp=%d/%d" % [reason, carry_motivation, hp, max_hp])
 		_stat("carry_detached")
+		_stat("carry_detach_" + reason)
 		if GWApi.world_has_method(world, "record_world_event"):
 			GWApi.record_world_event(world, "carry_detach", {"by": goblin_name, "by_id": str(get_instance_id()), "motivation": carry_motivation, "hp": hp, "wander_away": wander_away, "reason": reason})
 
@@ -4967,6 +4986,7 @@ func _recalc_path() -> bool:
 					state = State.WANDER
 					_pick_wander_target(true)
 		_stat("path_fail")
+		_stat("path_fail_reason_empty_path")
 		if _logs_enabled():
 			_log("NAV empty_path to=%s from=%s" % [str(target_pos), str(global_position)])
 		_record_decision("path_fail", "empty_path", 0.0, null, {"to_x": target_pos.x, "to_y": target_pos.y, "from_x": global_position.x, "from_y": global_position.y, "failed_id": failed_id})

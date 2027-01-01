@@ -892,6 +892,7 @@ func _try_spawn_goblin_paid(type: Goblin.GoblinType, at_pos: Vector2 = Vector2.I
 		return false
 	var spawn_pos: Vector2 = _mouse_world_snapped() if at_pos == Vector2.INF else _snap_world_pos(at_pos)
 	_spawn_goblin(type, spawn_pos)
+	inc_stat("gold_flow_hire", cost)
 	record_world_event("goblin_hired", {"type": str(type), "cost": cost, "gold": gold})
 	_show_note("Нанят гоблин за %d зол." % cost)
 	_refresh_hud()
@@ -1987,6 +1988,8 @@ func _regenerate() -> void:
 		sim_stats[k] = 0
 	world_pressure_level = 0
 	_pressure_timer = 0.0
+	_treasury_snap_acc = 0.0
+	_king_death_logged = false
 	_distance_progress = 0.0
 	_last_king_pos = Vector2.ZERO
 	_world_time = 0.0
@@ -2141,6 +2144,16 @@ func _update_world_pressure(delta: float) -> void:
 	if _last_king_pos != Vector2.ZERO:
 		_distance_progress += moved
 	_last_king_pos = king.global_position
+	# Горизонт 2: срез казны/личного золота раз в 60 с (schema=2, аддитивно).
+	_treasury_snap_acc += delta
+	if _treasury_snap_acc >= 60.0:
+		_treasury_snap_acc = 0.0
+		var personal_sum: int = 0
+		var gs_snap: Array = get_goblins()
+		for g_s: Variant in gs_snap:
+			if is_instance_valid(g_s) and ("personal_gold" in g_s):
+				personal_sum += int(g_s.personal_gold)
+		record_world_event("gold_treasury_snapshot", {"gold": gold, "personal": personal_sum, "pressure": int(world_pressure_level), "goblins": gs_snap.size()})
 	_pressure_timer += delta
 	var interval := pressure_interval_now()
 	if _pressure_timer < interval:
@@ -2203,6 +2216,8 @@ func _alive_villages_list() -> Array:
 	return out
 
 var _world_act_scan_acc: float = 0.0
+var _treasury_snap_acc: float = 0.0
+var _king_death_logged: bool = false
 
 func _update_world_activities(delta: float) -> void:
 	if map == null:
@@ -3088,6 +3103,43 @@ func _cleanup_arrays() -> void:
 	villages = villages.filter(func(v): return is_instance_valid(v) and not v.is_queued_for_deletion())
 	_invalidate_world_index()
 
+## Горизонт 2: контекст гибели короля (schema=2, аддитивно) — для H2/баланс-анализа.
+func _record_king_death_context() -> void:
+	if _king_death_logged or king == null or not is_instance_valid(king):
+		return
+	_king_death_logged = true
+	var kp: Vector2 = king.global_position
+	var killer: Variant = king.last_attacker if ("last_attacker" in king) else null
+	var killer_type: String = ""
+	var killer_level: int = 0
+	if killer != null and is_instance_valid(killer):
+		if "enemy_type" in killer:
+			killer_type = str(killer.enemy_type)
+		elif "role_key" in killer:
+			killer_type = str(killer.role_key)
+		if "level" in killer:
+			killer_level = int(killer.level)
+	var nearest_ally: float = -1.0
+	for g: Variant in get_goblins():
+		if not is_instance_valid(g) or not (g is Node2D):
+			continue
+		if ("alive" in g) and not bool(g.alive):
+			continue
+		var d: float = (g as Node2D).global_position.distance_to(kp)
+		if nearest_ally < 0.0 or d < nearest_ally:
+			nearest_ally = d
+	var enemies_200: int = 0
+	for e: Variant in get_enemies():
+		if is_instance_valid(e) and (not ("alive" in e) or bool(e.alive)) and (e is Node2D) and (e as Node2D).global_position.distance_to(kp) <= 200.0:
+			enemies_200 += 1
+	var guardian_alive: bool = guardian != null and is_instance_valid(guardian) and (not ("alive" in guardian) or bool(guardian.alive))
+	record_world_event("king_death_context", {
+		"killer_type": killer_type, "killer_level": killer_level,
+		"king_hp": int(king.hp), "nearest_ally_dist": snappedf(nearest_ally, 1.0),
+		"guardian_alive": guardian_alive, "pressure": int(world_pressure_level),
+		"enemies_in_200": enemies_200, "anger": human_anger,
+	})
+
 func _check_win_lose(delta: float = 0.0) -> void:
 	if phase != GamePhase.PLAYING:
 		return
@@ -3101,6 +3153,8 @@ func _check_win_lose(delta: float = 0.0) -> void:
 		last_lose_reason = "" if won else "king_dead"
 		if expedition != null and won:
 			last_win_reason = "expedition_" + str(expedition.mode)
+		if not won:
+			_record_king_death_context()
 		record_world_event("win_reason" if won else "lose_reason", {"reason": last_win_reason if won else last_lose_reason, "t": _world_time, "king_hp": king.hp})
 		_finalize_live_run("win" if won else "loss")
 		process_mode = Node.PROCESS_MODE_DISABLED
@@ -3127,6 +3181,7 @@ func _check_win_lose(delta: float = 0.0) -> void:
 			phase = GamePhase.LOST
 			disarm_action()
 			last_lose_reason = "king_dead"
+			_record_king_death_context()
 			record_world_event("lose_reason", {"reason": last_lose_reason, "t": _world_time})
 			if _logs_enabled():
 				_log("LOSE")
@@ -3148,6 +3203,7 @@ func _check_win_lose(delta: float = 0.0) -> void:
 		phase = GamePhase.LOST
 		disarm_action()
 		last_lose_reason = "king_dead"
+		_record_king_death_context()
 		record_world_event("lose_reason", {"reason": last_lose_reason, "t": _world_time})
 		if _logs_enabled():
 			_log("LOSE")
@@ -3291,6 +3347,7 @@ func _rebuild_hostile_cache() -> void:
 			var st: int = int(e.state)
 			var active_exc: bool = ("provoked" in e and bool(e.provoked)) or ("hunts_king" in e and bool(e.hunts_king))
 			if st in [0, 1, 2, 4, 9] and not active_exc:  # HOME_IDLE/WANDER_HOME/SLEEP/GUARD/RETREAT
+				inc_stat("threat_filtered_passive")
 				continue
 		_hostile_cache.append(e)
 	for h: Variant in get_human_combatants():
@@ -3392,6 +3449,8 @@ func add_gold(amount: int) -> void:
 	if has_king_upgrade("royal_coin_purse"):
 		final_amount = int(ceil(float(amount) * 1.2))
 	economy.earn(final_amount)
+	if final_amount > 0:
+		inc_stat("gold_flow_income", final_amount)
 
 
 func add_shop_tax(amount: int) -> int:
@@ -3839,6 +3898,7 @@ func revive_goblin(index: int) -> bool:
 	var delay: float = revive_duration_for(snap)
 	revive_queue.append({"snap": snap, "cost": cost, "delay": delay, "remaining": delay})
 	inc_stat("revive_gold_spent", cost)
+	inc_stat("gold_flow_revive", cost)
 	inc_stat("revive_queued")
 	record_world_event("revive_queued", {
 		"name": str(snap.get("name", "")), "type": int(snap.get("type", 0)),
@@ -3982,6 +4042,7 @@ func _buy_king_upgrade(id: String) -> void:
 	if not economy.spend(cost):
 		return
 	owned_king_upgrades[id] = true
+	inc_stat("gold_flow_upgrades", cost)
 	_apply_king_upgrade(id)
 	if id in ["trade_charter", "apothecary_patent", "forge_patent", "royal_warrant"]:
 		inc_stat("patent_bought")

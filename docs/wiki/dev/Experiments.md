@@ -574,6 +574,28 @@ route_dist≤2. C: rocky_dark_bush перекрашен (hue→32°, sat×0.5). 
   смерти6.75 vs5.75 (+1.0, допуск2.5), секунды329.62 vs384.44 (−14.3%, допуск20%), ошибок0.
 - **Сверка трио:** ожидается подтверждение `gamedev-analyst` и `ai-tuner` (результаты — в ответе).
 
+## Горизонт 2: метрики качества ИИ (schema=2, аддитивно; р16, 01.01.2027)
+
+Только телеметрия, поведение/RNG не меняются. Новые счётчики в `sim_stats` (не зависят от обрезки
+`decision_log`/`world_event_log`):
+- `choice_<action>` — гистограмма всех решений/событий гоблинов (в т.ч. эмитируемых `_record_decision`);
+  `choice_reason_<action>_<reason>` — причины по действиям;
+- `hyst_kept` / `margin_kept` / `commit_kept` — удержание выбора гистерезисом (маржа/commit-окно;
+  `pick_action_with_hysteresis` теперь возвращает `source`);
+- `flee_reason_<low_hp|burst|morale>` — причины побега; `path_fail_reason_empty_path`;
+- `carry_detach_<reason>` — причины отцепки носильщиков (в паре с `carry_attached`);
+- `no_attack_reason_<reason>` — причины отказов атаки;
+- `threat_filtered_passive` — сколько врагов отфильтровано как «не активная угроза» (горизонт1);
+- `gold_flow_income` / `gold_flow_hire` / `gold_flow_revive` / `gold_flow_upgrades` — потоки казны;
+- `gold_treasury_snapshot` (world event раз в60с: казна, личное золото, P, гоблинов);
+- `king_death_context` (world event при гибели короля: killer_type/level, hp, nearest_ally_dist,
+  guardian_alive, pressure, enemies_in_200, anger).
+- Проверка: `run_tests` 2422/0, `ui` 0, `campaign_maps` 0; короткий SIM_JSON-прогон (60с, mixed,
+  seed555) подтвердил счётчики (`choice_attack=15`, `hyst_kept=27`, `commit_kept=19`,
+  `margin_kept=8`, `carry_detach_defend_king=6/no_motivation=7/relay=3`,
+  `threat_filtered_passive`, `gold_flow_income=26`, событие `gold_treasury_snapshot`);
+  регрессия12 сидов — **PASS с нулевым смещением** (все метрики совпали с baseline1:1).
+
 ## Что проверять в следующих экспериментах
 
 - Серии из нескольких карт с переносом лидеров (рост силы отряда).

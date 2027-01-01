@@ -374,6 +374,7 @@ static func evaluate_attack_candidate(g: Variant, policy_pref: String, state: Di
 				if g._logs_enabled():
 					g._log("NO_ATTACK nearby=%s d=%.0f hp=%d/%d motiv=%.0f ratio=%.2f req=%.2f allies=%d" % [str(ne.name), g.global_position.distance_to(ne.global_position), g.hp, g.max_hp, g.carry_motivation, ratio_v, req_v, allies_v])
 				g._stat("no_attack")
+				g._stat("no_attack_reason_" + reason)
 				g._record_decision("no_attack", reason, ratio_v, ne, {"dist": g.global_position.distance_to(ne.global_position), "hp": g.hp, "hp_max": g.max_hp, "motivation": g.carry_motivation, "ratio": ratio_v, "required": req_v, "allies": allies_v, "enemy_power": enemy_power_v})
 	return plan
 
