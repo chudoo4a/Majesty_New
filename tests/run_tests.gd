@@ -1278,15 +1278,21 @@ func _test_water_layer() -> void:
 	_assert(m.shallow_cells.size() > 0, "water layer: shallow ring marked (%d)" % m.shallow_cells.size())
 	var overlap: int = 0
 	var bad_wall: int = 0
+	var touches_border: bool = false
+	var bt_t: int = m.border_thickness
 	for k: Variant in m.water_cells.keys():
 		var kk: int = int(k)
 		if m.shallow_cells.has(kk):
 			overlap += 1
 		var wc := Vector2i(kk % m.map_width, kk / m.map_width)
-		if not m.is_walkable(wc):
+		var on_frame: bool = wc.x < bt_t or wc.y < bt_t or wc.x >= m.map_width - bt_t or wc.y >= m.map_height - bt_t
+		if on_frame:
+			touches_border = true
+		elif not m.is_walkable(wc):
 			bad_wall += 1
 	_assert(overlap == 0, "water layer: no water/shallow overlap (%d)" % overlap)
 	_assert(bad_wall == 0, "water layer: water cells walkable (walls=%d)" % bad_wall)
+	_assert(touches_border, "water layer: river reaches map border (р12)")
 	_assert(int(m.get_generation_report().get("water_cells", -1)) == m.water_cells.size(),
 		"water layer: report water metric")
 	_assert(int(m.get_generation_report().get("shallow_cells", -1)) == m.shallow_cells.size(),

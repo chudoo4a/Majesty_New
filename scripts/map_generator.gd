@@ -71,6 +71,7 @@ var road_dist: Array = []
 var height_grid: Array = [] # 2D float 0..1
 var moisture_grid: Array = [] # 2D float 0..1
 var river_cells: Array[Vector2i] = []
+var river_set: Dictionary = {}   # ключ y*W+x — клетка русла (для гардов стен/хребтов)
 var ford_cells: Array[Vector2i] = []
 var river_dist: Array = []
 # р8: визуальный слой воды — ядро реки (deep) и кольцо-переход (shallow).
@@ -297,6 +298,7 @@ func generate_data() -> void:
 	shallow_cells.clear()
 	river_crossings.clear()
 	extra_fords.clear()
+	river_set.clear()
 	reserved_sites.clear()
 	_ridge_anchors.clear()
 	_walk_comp = []
@@ -813,6 +815,27 @@ func _generate_river(rng: RandomNumberGenerator) -> void:
 					continue
 				seen[key] = true
 				river_cells.append(nc)
+	# р12: река уходит за карту — доводим оба конца до самого края (через рамку).
+	for ei in range(2):
+		var ext_dir_v: Vector2 = across if ei == 0 else -across
+		# Шаг строго по доминирующей оси: диагональный марш рвёт полосу на4-связности.
+		var dcell: Vector2i
+		if absf(ext_dir_v.x) >= absf(ext_dir_v.y):
+			dcell = Vector2i(1 if ext_dir_v.x > 0.0 else -1, 0)
+		else:
+			dcell = Vector2i(0, 1 if ext_dir_v.y > 0.0 else -1)
+		var cur: Vector2i = edge_a_cell if ei == 0 else edge_b_cell
+		for _j in range(map_width + map_height):
+			cur += dcell
+			if cur.x < 0 or cur.y < 0 or cur.x >= map_width or cur.y >= map_height:
+				break
+			var ekey: int = cur.y * map_width + cur.x
+			if seen.has(ekey):
+				continue
+			seen[ekey] = true
+			river_cells.append(cur)
+	for rc: Vector2i in river_cells:
+		river_set[rc.y * map_width + rc.x] = true
 	river_dist = _distance_field(river_cells)
 
 func _ray_to_border_cell(origin_world: Vector2, dir: Vector2) -> Vector2i:
@@ -821,7 +844,9 @@ func _ray_to_border_cell(origin_world: Vector2, dir: Vector2) -> Vector2i:
 	var last: Vector2i = start_c
 	var step: Vector2 = dir.normalized() * 8.0
 	var p: Vector2 = origin_world
-	for _i in range(400):
+	# р12: лимит был400 шагов (3200 px) — на320×240 луч не доходил до рамки и река
+	# обрывалась посреди карты; хватает худшего случая (две диагонали карты).
+	for _i in range((map_width + map_height) * 2):
 		p += step
 		var c: Vector2i = world_to_grid(p)
 		if c.x < border_thickness or c.y < border_thickness or c.x >= map_width - border_thickness or c.y >= map_height - border_thickness:
@@ -867,9 +892,6 @@ func _mark_fords() -> void:
 	ford_cells.clear()
 	if river_cells.is_empty():
 		return
-	var river_set: Dictionary = {}
-	for c: Vector2i in river_cells:
-		river_set[c.y * map_width + c.x] = true
 	var seen_f: Dictionary = {}
 	for c: Vector2i in road_cells:
 		var k: int = c.y * map_width + c.x
@@ -1203,12 +1225,17 @@ func _apply_region_biomes() -> void:
 	_smooth_biome_majority(2)
 	# р5: мелкие островки биома (<6 клеток) — в окружающий биом (резкие «дырки» убираем).
 	_remove_tiny_biome_patches(6)
+	var bt_w: int = border_thickness
 	for rc: Vector2i in river_cells:
-		if grid[rc.y][rc.x] == 1:
+		var on_frame: bool = rc.x < bt_w or rc.y < bt_w or rc.x >= map_width - bt_w or rc.y >= map_height - bt_w
+		# Стены не трогаем, кроме рамки карты: там вода рисуется поверх (река уходит за край),
+		# проходимость рамки не меняется (grid остаётся1).
+		if int(grid[rc.y][rc.x]) == 1 and not on_frame:
 			continue
 		if rc.distance_to(start_cell) < 4 or rc.distance_to(finish_cell) < 4:
 			continue
-		biome_grid[rc.y][rc.x] = "bog"
+		if not on_frame:
+			biome_grid[rc.y][rc.x] = "bog"
 		water_cells[rc.y * map_width + rc.x] = true
 	# р8: кольцо мелководья (1 клетка вокруг ядра) — переход вода→суше.
 	# Стены/река/старт-финиш исключены; старые дороги и броды перекрываются позже
@@ -1427,6 +1454,9 @@ func _paint_wall_disc(cx: int, cy: int, radius: float, min_route_dist: int) -> v
 			if int(route_dist[y][x]) < min_route_dist:
 				continue
 			if road_dist.size() > y and int(road_dist[y][x]) < 3:
+				continue
+			# р12: стены/хребты не заходят на русло реки (иначе река обрывается).
+			if river_set.has(y * map_width + x):
 				continue
 			if Vector2i(x, y).distance_to(start_cell) < 8 or Vector2i(x, y).distance_to(finish_cell) < 7:
 				continue
@@ -3391,7 +3421,11 @@ func _prepare_surface_cache() -> void:
 		for x in range(map_width):
 			var ci: int = y * map_width + x
 			var is_wall: bool = y < grid.size() and x < (grid[y] as Array).size() and int(grid[y][x]) == 1
-			if is_wall:
+			# р12: вода (в т.ч. клетки рамки карты) рисуется поверх стены — река уходит за край.
+			if water_cells.has(ci):
+				_surf_keys[ci] = "water:1"
+				_surf_imgs[ci] = _tile_pairs.get("water", [])[0] as Image
+			elif is_wall:
 				var rv: int = _surface_variant(x, y, "rock_cliff")
 				var rimg: Image = _rock_pair[rv - 1] as Image
 				if rimg != null:

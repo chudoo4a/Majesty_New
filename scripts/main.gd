@@ -964,6 +964,9 @@ func _spawn_sites() -> void:
 		_river_crossings_node = load("res://scripts/world/river_crossings.gd").new()
 		(_river_crossings_node as Node).setup(map)
 		add_child(_river_crossings_node)
+		record_world_event("river_crossings_spawned", {
+			"bridges": (map.river_crossings as Array).size(),
+			"fords": (map.extra_fords as Array).size()})
 	_world_activity_rng.seed = int(map.map_seed) + 27182
 	_caravan_timer = _world_activity_rng.randf_range(45.0, 90.0)
 	_pack_timer = _world_activity_rng.randf_range(60.0, 100.0)

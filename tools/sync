@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Синхронизация репозитория с Windows-копиями (prod/dev/stage0).
-#   tools/sync prod|dev|stage0|all [--with-tools]
+#   tools/sync prod|dev|stage0|testD|all [--with-tools]
 # Копирует scripts/, tests/, data/bestiary/, docs/wiki/, AGENTS.md; tools/ — с --with-tools
 # (по умолчанию тоже, кроме __pycache__). Пути: /mnt/c/Goblin-king*.
 set -eu
@@ -12,6 +12,7 @@ case "$TARGET" in
     prod)   dests=("/mnt/c/Goblin-king") ;;
     dev)    dests=("/mnt/c/Goblin-king-dev") ;;
     stage0) dests=("/mnt/c/Goblin-king-stage0") ;;
+    testD)  dests=("/mnt/c/Goblin-king-testD") ;;
     all)    dests=("/mnt/c/Goblin-king" "/mnt/c/Goblin-king-dev" "/mnt/c/Goblin-king-stage0") ;;
     *) echo "Неизвестная цель: $TARGET" >&2; exit 2 ;;
 esac
