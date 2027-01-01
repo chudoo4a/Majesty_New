@@ -49,6 +49,8 @@ var world: Node = null
 
 var state: VillageState = VillageState.WORKING
 var alert_timer: float = 0.0
+# р14 (живой мир): настороженность после слуха о грабеже/налёте соседей — шире радиус тревоги.
+var rumor_watch: float = 0.0
 var muster_timer: float = 0.0
 var rout_timer: float = 0.0
 var recovery_timer: float = 0.0
@@ -187,6 +189,7 @@ func setup_villagers(peasant_count: int, with_elder: bool = true) -> void:
 	recovery_timer = 0.0
 	recovery_total = RECOVERY_TIME_RICH if is_rich else RECOVERY_TIME_NORMAL
 	alert_timer = 0.0; muster_timer = 0.0; rout_timer = 0.0
+	rumor_watch = 0.0
 	for i in range(garden_ready.size()):
 		garden_ready[i] = true
 		garden_timers[i] = 0.0
@@ -245,6 +248,10 @@ func _set_state(new_state: VillageState) -> void:
 	if world != null and world.has_method("notify_village_state"):
 		world.notify_village_state(self, int(old_state), int(new_state))
 	queue_redraw()
+
+## р14: слух от соседней деревни/каравана — 30 с настороженности (шире радиус тревоги).
+func hear_rumor(duration: float = 30.0) -> void:
+	rumor_watch = maxf(rumor_watch, duration)
 
 func village_alert_counter() -> void:
 	if world != null and world.has_method("inc_stat"):
@@ -353,7 +360,10 @@ func _update_state(delta: float) -> void:
 			_return_to_work()
 		return
 	var watch: bool = settlement != null and "tower" in settlement.buildings
-	var threat_in: Node = get_nearest_threat(global_position, ALERT_RADIUS + (30.0 if watch else 0.0))
+	if rumor_watch > 0.0:
+		rumor_watch = maxf(0.0, rumor_watch - delta)
+	var rumor_bonus: float = ALERT_RADIUS * 0.3 if rumor_watch > 0.0 else 0.0
+	var threat_in: Node = get_nearest_threat(global_position, ALERT_RADIUS + (30.0 if watch else 0.0) + rumor_bonus)
 	match state:
 		VillageState.WORKING:
 			if threat_in != null:

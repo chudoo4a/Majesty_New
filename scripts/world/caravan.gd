@@ -16,6 +16,10 @@ var gold: int = 24
 var from_village: int = -1
 var to_village: int = -1
 var alive: bool = true
+var escort: bool = false
+var base_speed: float = 62.0
+var panic_timer: float = 0.0
+var panic_cd: float = 0.0
 var _nav_step: Dictionary = {"position": Vector2.ZERO, "path_index": 0, "moved": 0.0, "dir": Vector2.ZERO}
 
 func setup(map_ref: Node, from_pos: Vector2, to_pos: Vector2, from_id: int, to_id: int, rng: RandomNumberGenerator = null) -> void:
@@ -32,9 +36,25 @@ func setup(map_ref: Node, from_pos: Vector2, to_pos: Vector2, from_id: int, to_i
 	path_index = NavigationScript.start_index(path, global_position, 4.0)
 	z_index = 3
 
+## р14: паника — обоз ускоряется на 3 с (раз в 5 с) и теряет часть золота.
+func panic() -> int:
+	if not alive:
+		return 0
+	panic_cd = 5.0
+	panic_timer = 3.0
+	var dropped: int = int(float(gold) * 0.25)
+	gold = maxi(0, gold - dropped)
+	queue_redraw()
+	return dropped
+
 func tick(delta: float) -> bool:
 	if not alive:
 		return true
+	if panic_cd > 0.0:
+		panic_cd = maxf(0.0, panic_cd - delta)
+	if panic_timer > 0.0:
+		panic_timer = maxf(0.0, panic_timer - delta)
+	speed = base_speed * (1.5 if panic_timer > 0.0 else 1.0)
 	if path_index >= path.size():
 		alive = false
 		return true

@@ -124,6 +124,8 @@ func _draw() -> void:
 		draw_texture_rect(_map_tex, Rect2(Vector2.ZERO, size), false, Color(1.0, 1.0, 1.0, 0.92))
 	# Лёгкое затемнение по краям для читаемости маркеров.
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.09, 0.07, 0.12))
+	# р14: мосты/броды и пульсирующие событийные маркеры живого мира.
+	_draw_world_activity(m)
 
 	if _route_size != size:
 		_cache_route(m)
@@ -243,6 +245,65 @@ func _draw() -> void:
 		draw_circle(kp, 7.5, Color(0.12, 0.08, 0.04))
 		draw_arc(kp, 7.5, 0.0, TAU, 20, Color(0.95, 0.78, 0.34), 2.0)
 		draw_colored_polygon(PackedVector2Array([kp + Vector2(-4.2, 1.8), kp + Vector2(-3.6, -2.4), kp + Vector2(-1.4, -0.4), kp + Vector2(0.0, -3.6), kp + Vector2(1.4, -0.4), kp + Vector2(3.6, -2.4), kp + Vector2(4.2, 1.8)]), Color(0.96, 0.80, 0.36))
+
+## р14: мосты/броды + краткие маркеры последних событий мира (TTL 12 с).
+func _draw_world_activity(m) -> void:
+	if "river_crossings" in m:
+		for c: Variant in m.river_crossings:
+			var cd: Dictionary = c
+			var cp: Vector2 = _to_mini(cd.get("center", Vector2.ZERO), m)
+			draw_rect(Rect2(cp.x - 2.6, cp.y - 2.6, 5.2, 5.2), Color(0.12, 0.09, 0.04, 0.9))
+			draw_rect(Rect2(cp.x - 1.7, cp.y - 1.7, 3.4, 3.4), Color(1.0, 0.84, 0.30, 0.98))
+	if "extra_fords" in m:
+		for f: Variant in m.extra_fords:
+			var fd: Dictionary = f
+			var fp: Vector2 = _to_mini(fd.get("pos", Vector2.ZERO), m)
+			draw_circle(fp, 2.1, Color(0.50, 0.90, 0.98, 0.95))
+	if not ("world_event_log" in main):
+		return
+	var now: float = float(main._world_time) if ("_world_time" in main) else 0.0
+	var log_arr: Array = main.world_event_log
+	var scanned: int = 0
+	var from_i: int = maxi(0, log_arr.size() - 160)
+	for i in range(log_arr.size() - 1, from_i - 1, -1):
+		var e: Variant = log_arr[i]
+		if not (e is Dictionary):
+			continue
+		var ed: Dictionary = e
+		var et: float = float(ed.get("t", 0.0))
+		var age: float = now - et
+		if age < 0.0 or age > 12.0:
+			continue
+		var ev: String = str(ed.get("event", ""))
+		var meta: Dictionary = ed.get("meta", {}) if (ed.get("meta", {}) is Dictionary) else {}
+		var mx: float = float(meta.get("x", NAN))
+		var my: float = float(meta.get("y", NAN))
+		if is_nan(mx) or is_nan(my):
+			continue
+		var col: Color = Color(0.9, 0.9, 0.9, 0.9)
+		var rad: float = 4.0
+		match ev:
+			"village_raid", "village_alert", "village_looted", "village_mob_formed", "village_battle_started":
+				col = Color(1.0, 0.36, 0.28, 0.95); rad = 4.2
+			"caravan_raided", "caravan_panic":
+				col = Color(1.0, 0.84, 0.28, 0.95); rad = 3.6
+			"lair_village_raid", "pack_travel", "lair_sally", "lair_scout_sally", "lair_alarm":
+				col = Color(0.82, 0.42, 0.98, 0.95); rad = 3.8
+			"lair_reinforcement_up", "rumor_spread":
+				col = Color(0.45, 0.72, 1.0, 0.95); rad = 3.0
+			"punitive_squad_called", "punitive_squad_approaching", "hunter_squad_called":
+				col = Color(1.0, 0.55, 0.22, 0.98); rad = 5.2
+			"weather_change":
+				col = Color(0.88, 0.94, 1.0, 0.9); rad = 5.5
+			_:
+				continue
+		var ep: Vector2 = _to_mini(Vector2(mx, my), m)
+		var k: float = 1.0 - age / 12.0
+		draw_arc(ep, rad + (1.0 - k) * 6.0, 0.0, TAU, 14, Color(col.r, col.g, col.b, 0.35 + 0.55 * k), 1.6)
+		draw_circle(ep, 1.8, Color(col.r, col.g, col.b, 0.9))
+		scanned += 1
+		if scanned >= 24:
+			break
 
 func _draw_triangle(center: Vector2, r: float, color: Color) -> void:
 	var pts := PackedVector2Array([center + Vector2(0.0, -r), center + Vector2(r, r * 0.85), center + Vector2(-r, r * 0.85)])

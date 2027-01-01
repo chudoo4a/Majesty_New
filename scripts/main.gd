@@ -90,6 +90,12 @@ const PUNITIVE_WARNING_TIME: float = 40.0
 const PUNITIVE_COOLDOWN: float = 240.0
 const PUNITIVE_REWARD_GOLD: int = 100
 const PUNITIVE_XP_REWARD: int = 40
+# р14 (живой мир): промежуточные охотники за головами (злость60..99, только с P>=6).
+const HUNTER_ANGER_THRESHOLD: int = 60
+const HUNTER_MIN_PRESSURE: int = 6
+const HUNTER_COOLDOWN: float = 180.0
+var _hunter_squad: Node = null
+var _hunter_cooldown: float = 0.0
 var _punitive_squad: Node = null
 var _punitive_warning_timer: float = 0.0
 var _punitive_cooldown: float = 0.0
@@ -159,6 +165,7 @@ var _world_activity_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _caravan_timer: float = 60.0
 var _pack_timer: float = 75.0
 var _lair_raid_timer: float = 150.0
+var _lair_scout_timer: float = 90.0
 var _home_sample_timer: float = 0.0
 const START_GOLD: int = 30
 const KING_BASE_HP: int = 100
@@ -971,6 +978,7 @@ func _spawn_sites() -> void:
 	_caravan_timer = _world_activity_rng.randf_range(45.0, 90.0)
 	_pack_timer = _world_activity_rng.randf_range(60.0, 100.0)
 	_lair_raid_timer = _world_activity_rng.randf_range(120.0, 180.0)
+	_lair_scout_timer = _world_activity_rng.randf_range(70.0, 110.0)
 
 func _clear_poi_markers() -> void:
 	for c in get_children():
@@ -1001,6 +1009,13 @@ func _clear_villages() -> void:
 		else:
 			_punitive_squad.queue_free()
 	_punitive_squad = null
+	if _hunter_squad != null and is_instance_valid(_hunter_squad):
+		if _hunter_squad.has_method("_finish_and_free"):
+			_hunter_squad._finish_and_free()
+		else:
+			_hunter_squad.queue_free()
+	_hunter_squad = null
+	_hunter_cooldown = 0.0
 	_clear_punitive_marker()
 	_punitive_warning_timer = 0.0
 	_punitive_cooldown = 0.0
@@ -1152,6 +1167,7 @@ func notify_village_looted(v: Node) -> void:
 	_last_looted_village_pos = v.global_position
 	record_world_event("village_looted", {"village_id": int(v.village_id), "name": v.display_name_ru, "x": v.global_position.x, "y": v.global_position.y, "anger": human_anger})
 	_show_note("%s разграблена! Она восстановится через некоторое время." % v.display_name_ru)
+	_spread_rumor("village_looted", int(v.village_id), v.global_position)
 
 func _seed_meat_rng(seed_value: int) -> void:
 	_meat_rng.seed = seed_value
@@ -2203,6 +2219,11 @@ func _update_world_activities(delta: float) -> void:
 	if _lair_raid_timer <= 0.0:
 		_lair_raid_timer = _world_activity_rng.randf_range(220.0, 300.0)
 		_try_spawn_lair_village_raid()
+	# р14: логова «дышат» — разведка/малые вылазки по расписанию (с P>=2, лимит вылазок общий).
+	_lair_scout_timer -= delta
+	if _lair_scout_timer <= 0.0:
+		_lair_scout_timer = _world_activity_rng.randf_range(90.0, 150.0)
+		_try_spawn_lair_scout()
 
 func _award_map_gold(goblin: Variant, total: int, _source: String) -> int:
 	# 30% найденного/забранного на карте золота — личный кошелёк сборщика, 70% — казна.
@@ -2232,12 +2253,23 @@ func _update_caravans(delta: float) -> void:
 					continue
 				if "state" in g and int(g.state) in [int(Goblin.State.FLEEING), int(Goblin.State.HEALING)]:
 					continue
-				if (g as Node2D).global_position.distance_to(c.global_position) <= 42.0:
+				var gd: float = (g as Node2D).global_position.distance_to(c.global_position)
+				# р14: паника — гоблины рядом (120 px; конвой бдителен — 170), обоз ускоряется,
+				# теряет часть золота и шлёт сигнал деревне (слух соседям).
+				var panic_r: float = 170.0 if bool(c.escort) else 120.0
+				if gd > 42.0 and gd <= panic_r and float(c.panic_cd) <= 0.0:
+					var dropped: int = int(c.panic())
+					inc_stat("caravan_panic")
+					record_world_event("caravan_panic", {"from": int(c.from_village), "to": int(c.to_village), "dropped": dropped, "escort": bool(c.escort), "x": c.global_position.x, "y": c.global_position.y})
+					_spread_rumor("caravan_panic", int(c.to_village), c.global_position)
+					spawn_float_text(c.global_position + Vector2(0, -26), "Караван паникует!", Color(1.0, 0.85, 0.4))
+				if gd <= 42.0:
 					plundered = true
 					var by: String = str(g.goblin_name) if ("goblin_name" in g) else str(g.name)
 					var personal_share: int = _award_map_gold(g, int(c.gold), "caravan")
 					add_human_anger(15, "caravan_raided")
 					inc_stat("caravan_raided")
+					_spread_rumor("caravan_raided", int(c.to_village), c.global_position)
 					record_world_event("caravan_raided", {"by": by, "gold": int(c.gold), "personal_share": personal_share, "from": int(c.from_village), "to": int(c.to_village), "x": c.global_position.x, "y": c.global_position.y})
 					spawn_float_text(c.global_position + Vector2(0, -26), "+%d зол. (караван)" % int(c.gold), Color(1.0, 0.86, 0.3))
 					c.alive = false
@@ -2290,11 +2322,58 @@ func _update_mini_pois() -> void:
 					inc_stat("mini_poi_found")
 					record_world_event("mini_poi_found", {"kind": "waystone", "by": by, "exp": 15, "x": p.global_position.x, "y": p.global_position.y})
 					_show_note("Путевой камень: +15 опыта")
+					_share_waystone_rumor(p.global_position, by)
+				"well":
+					for g2: Variant in gs:
+						if not is_instance_valid(g2) or not (g2 is Node2D):
+							continue
+						if ("alive" in g2) and not bool(g2.alive):
+							continue
+						if (g2 as Node2D).global_position.distance_to(p.global_position) <= 220.0:
+							g2.carry_motivation = minf(100.0, float(g2.carry_motivation) + 20.0)
+					inc_stat("mini_poi_found")
+					record_world_event("mini_poi_found", {"kind": "well", "by": by, "x": p.global_position.x, "y": p.global_position.y})
+					_show_note("Колодец: отряд освежился (+20 мотивации)")
+				"mill":
+					for g2: Variant in gs:
+						if not is_instance_valid(g2) or not (g2 is Node2D):
+							continue
+						if ("alive" in g2) and not bool(g2.alive):
+							continue
+						if (g2 as Node2D).global_position.distance_to(p.global_position) <= 220.0:
+							var heal: int = int(ceil(float(g2.max_hp) * 0.12))
+							g2.hp = mini(int(g2.max_hp), int(g2.hp) + heal)
+					inc_stat("mini_poi_found")
+					record_world_event("mini_poi_found", {"kind": "mill", "by": by, "x": p.global_position.x, "y": p.global_position.y})
+					_show_note("Мельница: свежий хлеб подкрепил отряд")
+				"tavern":
+					for g2: Variant in gs:
+						if not is_instance_valid(g2) or not (g2 is Node2D):
+							continue
+						if ("alive" in g2) and not bool(g2.alive):
+							continue
+						if (g2 as Node2D).global_position.distance_to(p.global_position) <= 220.0 and g2.has_method("gain_exp"):
+							g2.gain_exp(10, "tavern")
+					inc_stat("mini_poi_found")
+					record_world_event("mini_poi_found", {"kind": "tavern", "by": by, "x": p.global_position.x, "y": p.global_position.y})
+					_show_note("Таверна: слухи и +10 опыта отряду")
 				_:
 					var personal_share: int = _award_map_gold(g, 20, "cache")
 					inc_stat("mini_poi_found")
 					record_world_event("mini_poi_found", {"kind": "cache", "by": by, "gold": 20, "personal_share": personal_share, "x": p.global_position.x, "y": p.global_position.y})
 					spawn_float_text(p.global_position + Vector2(0, -26), "+20 зол. (схрон)", Color(1.0, 0.86, 0.3))
+			# р14: объект у деревни (колодец/мельница/таверна) — гоблины его «портят»: +3 злости.
+			var near_v: Node = null
+			var best_vd: float = 240.0
+			for vv: Variant in get_villages():
+				if not is_instance_valid(vv) or not (vv is Node2D):
+					continue
+				var vd: float = (vv as Node2D).global_position.distance_to(p.global_position)
+				if vd < best_vd:
+					best_vd = vd
+					near_v = vv
+			if near_v != null and str(p.kind) in ["well", "mill", "tavern"]:
+				add_human_anger(3, "poi_spoiled_%s" % str(p.kind))
 			p.used = true
 			p.queue_free()
 			break
@@ -2321,6 +2400,10 @@ func _try_spawn_caravan() -> void:
 	var c = CaravanScript.new()
 	add_child(c)
 	c.setup(map, a, b, int(v1.village_id), int(v2.village_id), _world_activity_rng)
+	# р14: из богатой деревни — конвой (золота больше, паникует раньше).
+	if "is_rich" in v1 and bool(v1.is_rich):
+		c.escort = true
+		c.gold += 12
 	caravans.append(c)
 	inc_stat("caravan_spawned")
 	record_world_event("caravan_spawned", {"from": int(v1.village_id), "to": int(v2.village_id), "gold": int(c.gold), "x": a.x, "y": a.y})
@@ -2395,6 +2478,84 @@ func _try_spawn_lair_village_raid() -> void:
 	if spawned > 0:
 		inc_stat("lair_village_raid")
 		record_world_event("lair_village_raid", {"lair_id": int(l.lair_id), "village_id": int(best_v.village_id) if ("village_id" in best_v) else -1, "count": spawned, "x": vpos.x, "y": vpos.y})
+
+## р14: логово отправляет малую группу (2–3) в разведку/вылазку по расписанию.
+func _try_spawn_lair_scout() -> void:
+	if map == null or lairs.is_empty() or not _can_auto_spawn_enemy(true):
+		return
+	if int(world_pressure_level) < 2:
+		return  # ранняя игра P<2 не трогаем
+	var alive_lairs: Array = []
+	for l: Variant in lairs:
+		if is_instance_valid(l) and ("alive" in l) and bool(l.alive) and l.get_bound_count() >= 2:
+			alive_lairs.append(l)
+	if alive_lairs.is_empty():
+		return
+	var lair = alive_lairs[_world_activity_rng.randi_range(0, alive_lairs.size() - 1)]
+	if promote_lair_sally(lair, 2, "promote"):
+		inc_stat("lair_scout_sally")
+		record_world_event("lair_scout_sally", {"lair_id": int(lair.lair_id), "x": lair.global_position.x, "y": lair.global_position.y})
+
+## р14: слухи между поселениями — после грабежа/налёта соседи настораживаются.
+## р14: путевой камень сообщает слух о ближайшем логове (тип/направление).
+func _share_waystone_rumor(pos: Vector2, by: String) -> void:
+	var best_l = null
+	var best_d: float = 1e12
+	for l: Variant in lairs:
+		if not is_instance_valid(l) or not ("alive" in l) or not bool(l.alive):
+			continue
+		var d: float = (l as Node2D).global_position.distance_to(pos)
+		if d < best_d:
+			best_d = d
+			best_l = l
+	if best_l == null:
+		return
+	var dir_ru: String = "север"
+	var dv: Vector2 = best_l.global_position - pos
+	if absf(dv.x) >= absf(dv.y):
+		dir_ru = "восток" if dv.x > 0.0 else "запад"
+	else:
+		dir_ru = "юг" if dv.y > 0.0 else "север"
+	var kind_ru: String = "логово"
+	if "poi_type" in best_l:
+		kind_ru = str(best_l.poi_type)
+	var dist_m: int = int(best_d / 32.0)
+	inc_stat("rumor_heard")
+	record_world_event("rumor_heard", {"kind": "waystone", "by": by, "lair_dist_cells": dist_m, "dir": dir_ru, "x": pos.x, "y": pos.y})
+	_show_note("Слух у камня: %s — %s, ~%d клеток" % [kind_ru, dir_ru, dist_m])
+
+func _spread_rumor(reason: String, origin_id: int, pos: Vector2) -> void:
+	var vs: Array = _alive_villages_list()
+	if vs.is_empty():
+		return
+	var targets: Array = []
+	var best_d: Array = []
+	for v: Variant in vs:
+		if not is_instance_valid(v):
+			continue
+		if "village_id" in v and int(v.village_id) == origin_id:
+			continue
+		var d: float = (v as Node2D).global_position.distance_to(pos)
+		if d > 1600.0:
+			continue
+		best_d.append(d)
+		targets.append(v)
+	if targets.is_empty():
+		return
+	# ближайшие 2 деревни
+	var order: Array = range(targets.size())
+	order.sort_custom(func(a, b): return best_d[int(a)] < best_d[int(b)])
+	var spread: int = 0
+	for oi in order:
+		if spread >= 2:
+			break
+		var tv = targets[int(oi)]
+		if tv.has_method("hear_rumor"):
+			tv.hear_rumor(30.0)
+			spread += 1
+	if spread > 0:
+		inc_stat("rumor_spread")
+		record_world_event("rumor_spread", {"reason": reason, "origin_village": origin_id, "spread": spread, "x": pos.x, "y": pos.y})
 
 func _spawn_biome_resources() -> void:
 	if map == null: return

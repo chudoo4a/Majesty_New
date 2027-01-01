@@ -15,6 +15,9 @@ static func update_punitive(host, delta: float) -> void:
 	host._punitive_cooldown = maxf(0.0, host._punitive_cooldown - delta)
 	if host._punitive_squad != null and not is_instance_valid(host._punitive_squad):
 		host._punitive_squad = null
+	# р14 (живой мир): промежуточный отряд охотников за головами — при злости60..99,
+	# только с P>=6 (не ломает раннюю игру) и не одновременно с карательным отрядом.
+	update_hunter_squad(host, delta)
 	if host._punitive_squad != null:
 		return
 	if host._punitive_warning_timer > 0.0:
@@ -26,6 +29,45 @@ static func update_punitive(host, delta: float) -> void:
 		return
 	if host._punitive_cooldown <= 0.0 and host.human_anger >= host.PUNITIVE_ANGER_THRESHOLD:
 		begin_punitive_alert(host)
+
+
+static func update_hunter_squad(host, delta: float) -> void:
+	if host._hunter_squad != null and not is_instance_valid(host._hunter_squad):
+		host._hunter_squad = null
+	host._hunter_cooldown = maxf(0.0, host._hunter_cooldown - delta)
+	if host._hunter_squad != null or host._hunter_cooldown > 0.0:
+		return
+	if host.human_anger < host.HUNTER_ANGER_THRESHOLD or host.human_anger >= host.PUNITIVE_ANGER_THRESHOLD:
+		return
+	if int(host.world_pressure_level) < host.HUNTER_MIN_PRESSURE:
+		return
+	if host._punitive_squad != null or host._punitive_warning_timer > 0.0:
+		return
+	spawn_hunter_squad(host)
+
+
+static func spawn_hunter_squad(host) -> void:
+	if host.map == null or host.king == null or not is_instance_valid(host.king):
+		return
+	var king_pos: Vector2 = host.king.global_position
+	var entry: Dictionary = pick_punitive_entry(host, king_pos)
+	if entry.is_empty():
+		host._hunter_cooldown = 10.0
+		return
+	var squad = HumanSquadScript.new()
+	squad.name = "HunterSquad"
+	squad.light_mode = true
+	host.add_child(squad)
+	squad.setup(host, host.map, host.king, 1, [king_pos], entry.get("pos", Vector2.ZERO))
+	host._hunter_squad = squad
+	host._hunter_cooldown = host.HUNTER_COOLDOWN
+	host._mark_hostile_cache_dirty()
+	host.inc_stat("hunter_squad_called")
+	host.record_world_event("hunter_squad_called", {
+		"units": squad.units.size(), "x": squad.global_position.x, "y": squad.global_position.y,
+		"anger": host.human_anger, "pressure": int(host.world_pressure_level),
+	})
+	host._show_note("Люди выслали охотников за головами! (злость %d)" % host.human_anger)
 
 
 static func edge_name_ru(edge: String) -> String:
@@ -220,7 +262,27 @@ static func spawn_punitive_expedition(host) -> void:
 
 
 static func notify_punitive_squad_ended(host, squad: Node, result: String) -> void:
-	if squad == null or not is_instance_valid(squad):
+	if squad == null:
+		return
+	if host._hunter_squad != null and squad == host._hunter_squad:
+		# р14: охотники за головами — малая награда/штраф злости.
+		host._mark_hostile_cache_dirty()
+		host._hunter_squad = null
+		host._hunter_cooldown = host.HUNTER_COOLDOWN
+		if result == "defeated":
+			host.inc_stat("hunter_squad_defeated")
+			host.add_gold(30)
+			for g: Variant in host.get_goblins():
+				if is_instance_valid(g) and g.has_method("gain_exp") and g.global_position.distance_to(squad.global_position) <= 520.0:
+					g.gain_exp(15)
+			host.add_human_anger(-10, "hunter_squad_defeated")
+			host._show_note("Охотники за головами разбиты! +30 зол. в казну.")
+		else:
+			host.inc_stat("hunter_squad_withdrew")
+			host.add_human_anger(-5, "hunter_squad_withdrew")
+		host.record_world_event("hunter_squad_ended", {"result": result, "anger": host.human_anger})
+		return
+	if not is_instance_valid(squad):
 		return
 	host._mark_hostile_cache_dirty()
 	var wave_n: int = int(squad.wave) if "wave" in squad else host._punitive_wave
@@ -245,6 +307,8 @@ static func notify_punitive_squad_ended(host, squad: Node, result: String) -> vo
 static func notify_punitive_squad_finished(host, squad: Node) -> void:
 	if host._punitive_squad == squad:
 		host._punitive_squad = null
+	if host._hunter_squad == squad:
+		host._hunter_squad = null
 	host._mark_hostile_cache_dirty()
 
 

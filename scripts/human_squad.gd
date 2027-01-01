@@ -27,6 +27,7 @@ var world: Node = null
 var map: Node = null
 var king: Node = null
 var wave: int = 1
+var light_mode: bool = false   # р14: малый отряд (охотники за головами), без капитана/знамени
 var state: SquadState = SquadState.SEARCHING
 var auto_process: bool = true
 
@@ -95,6 +96,10 @@ func _build_units() -> void:
 	if world != null and ("world_pressure_level" in world):
 		level += int(float(world.world_pressure_level) / 6.0)
 	level = clampi(level, 2, 8)
+	if light_mode:
+		# р14: лёгкий отряд — 3–4 бойца без капитана и знамени (промежуточная месть людей).
+		roles = ["spearman", "spearman", "crossbowman", "spearman"]
+		level = clampi(1 + int(float(world.world_pressure_level if world != null and "world_pressure_level" in world else 0) / 8.0), 2, 5)
 	# Читаемое построение (шаг 44–92 px, без наложений): капитан в центре,
 	# копейщики дугой впереди, арбалетчики сзади по флангам, знамя позади капитана.
 	# «Фронт» = +Y, как и у походного порядка; строй сохраняется возвратом в

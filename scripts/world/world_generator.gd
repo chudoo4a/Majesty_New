@@ -153,9 +153,12 @@ func generate(place_objects: bool = true) -> void:
 		if _world_scale() >= 4.0:
 			var mini_defs: Array = [
 				{"t": 0.28, "kind": "cache"},
+				{"t": 0.36, "kind": "well"},
 				{"t": 0.47, "kind": "shrine"},
+				{"t": 0.58, "kind": "mill"},
 				{"t": 0.68, "kind": "waystone"},
 				{"t": 0.79, "kind": "cache"},
+				{"t": 0.87, "kind": "tavern"},
 			]
 			for md: Dictionary in mini_defs:
 				var mp: Vector2 = _find_poi_spot(float(md["t"]), 700 + mini_pois.size(), [], 130.0, 260.0)
