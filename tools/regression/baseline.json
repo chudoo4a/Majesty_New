@@ -1,6 +1,6 @@
 {
- "created": "2027-01-01T21:03:07+00:00",
- "git_sha": "b9a8a06",
+ "created": "2027-01-02T08:28:34+00:00",
+ "git_sha": "bac4ada",
  "params": {
   "seeds": [
    101,
@@ -43,9 +43,9 @@
   },
   "103": {
    "outcome": "won",
-   "seconds": 326.2,
+   "seconds": 337.6,
    "progress": 100,
-   "deaths": 8
+   "deaths": 4
   },
   "104": {
    "outcome": "won",
@@ -91,9 +91,9 @@
   },
   "111": {
    "outcome": "won",
-   "seconds": 261.7,
+   "seconds": 207.1,
    "progress": 100,
-   "deaths": 7
+   "deaths": 3
   },
   "112": {
    "outcome": "lost",
@@ -109,8 +109,8 @@
    "won": 10,
    "lost": 2
   },
-  "mean_seconds": 294.88,
+  "mean_seconds": 291.28,
   "mean_progress": 93.08,
-  "mean_deaths": 7.83
+  "mean_deaths": 7.17
  }
 }
