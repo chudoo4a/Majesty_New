@@ -26,6 +26,7 @@ var last_attacker: Node = null
 var last_attacker_timer: float = 0.0
 var speed_boost_timer: float = 0.0
 var _regen_timer: float = 0.0
+var camp_heal_acc: float = 0.0
 var has_target: bool = false
 var target_position: Vector2 = Vector2.ZERO
 var path: PackedVector2Array = PackedVector2Array()
@@ -296,7 +297,23 @@ func _process(delta: float) -> void:
 		_regen_timer -= delta * regen_scale
 		if _regen_timer <= 0.0:
 			_regen_timer = 2.0
-			var healed: int = mini(max_hp - hp, maxi(1, int(ceil(max_hp * 0.02))))
+			# Горизонт 3/B: при >=4 союзниках рядом (6 клеток) реген 3% за тик вместо 2%.
+			var healed_pct: float = 0.02
+			var mn_al: Node = get_parent()
+			if mn_al != null and mn_al.has_method("get_goblins"):
+				var close_allies: int = 0
+				for ga: Variant in mn_al.get_goblins():
+					if not is_instance_valid(ga) or not (ga is Node2D):
+						continue
+					if ("alive" in ga) and not bool(ga.alive):
+						continue
+					if global_position.distance_squared_to((ga as Node2D).global_position) <= 192.0 * 192.0:
+						close_allies += 1
+						if close_allies >= 4:
+							break
+				if close_allies >= 4:
+					healed_pct = 0.03
+			var healed: int = mini(max_hp - hp, maxi(1, int(ceil(max_hp * healed_pct))))
 			hp += healed
 			if regen_under_fire and healed > 0:
 				var mn_regen := get_parent()

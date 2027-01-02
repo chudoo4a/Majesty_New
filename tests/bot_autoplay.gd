@@ -93,6 +93,8 @@ var _retreat_pos: Vector2 = Vector2.ZERO
 var _defend_until: float = 0.0
 var _march_until: float = 0.0
 var _lair_attempts: int = 0
+# Горизонт 3/B: живые боссы-POI (T7+, 88+ dmg) — long-бот их избегает (обновляется в _choose_long_goal).
+var _long_bosses: Array[Vector2] = []
 var _last_raid_at: float = -999.0
 var _was_defending: bool = false
 var _bot_counters: Dictionary = {
@@ -482,6 +484,9 @@ func _long_path_safe(main_node: Node, kpos: Vector2, pos: Vector2, lairs: Array)
 		var pt: Vector2 = ep[i]
 		if pt.distance_to(_finish_world) < 160.0:
 			return false
+		for bp: Vector2 in _long_bosses:
+			if pt.distance_to(bp) < 700.0:
+				return false
 		if mode == "stealth":
 			for l: Variant in lairs:
 				if not is_instance_valid(l) or not bool(l.alive):
@@ -505,6 +510,11 @@ func _choose_long_goal(main_node: Node, kpos: Vector2, lairs: Array) -> void:
 	if gn > _long_goblin_peak:
 		_long_goblin_peak = gn
 	var hp_ratio: float = float(king.hp) / float(maxi(1, int(king.max_hp)))
+	# Горизонт 3/B: список живых боссов-POI для избегания (сканируем раз в тик).
+	_long_bosses.clear()
+	for be: Variant in main_node.get_enemies():
+		if is_instance_valid(be) and ("is_boss" in be) and bool(be.is_boss) and (not ("alive" in be) or bool(be.alive)) and (be is Node2D):
+			_long_bosses.append((be as Node2D).global_position)
 	var enemies300: int = _enemies_within_count(main_node, kpos, 300.0)
 	var enemies420: int = _enemies_within_count(main_node, kpos, 420.0)
 	var under: bool = bool(king.under_attack_timer > 0.0)
@@ -655,6 +665,11 @@ func _choose_long_goal(main_node: Node, kpos: Vector2, lairs: Array) -> void:
 					break
 			if danger:
 				continue
+			if not danger:
+				for bp2: Vector2 in _long_bosses:
+					if pos.distance_to(bp2) < 900.0:
+						danger = true
+						break
 			for v: Variant in main_node.get_villages():
 				if is_instance_valid(v) and v is Node2D and int(v.state) < 5:
 					if pos.distance_to((v as Node2D).global_position) < (350.0 if mode != "stealth" else 420.0):

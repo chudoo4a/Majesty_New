@@ -235,6 +235,21 @@ func _heal_goblins(delta: float) -> void:
 	var stop_min: float = float(CONFIG["heal_stop_min"])
 	var stop_max: float = float(CONFIG["heal_stop_max"])
 	var healed_now: int = 0
+	# Горизонт 3/B: король тоже лечится у палаток стоянки (до stop_max).
+	if "king" in world:
+		var king_node = world.king
+		if king_node != null and is_instance_valid(king_node) and ("hp" in king_node) and int(king_node.hp) > 0:
+			var kmax: int = int(king_node.max_hp)
+			var kstop: int = int(ceil(float(kmax) * stop_max))
+			if int(king_node.hp) < kstop and is_near_tent(king_node.global_position) and ("camp_heal_acc" in king_node):
+				king_node.camp_heal_acc = float(king_node.camp_heal_acc) + float(kmax) * rate * delta
+				var ksteps: int = int(king_node.camp_heal_acc)
+				if ksteps > 0:
+					king_node.camp_heal_acc = float(king_node.camp_heal_acc) - float(ksteps)
+					king_node.hp = mini(kmax, int(king_node.hp) + ksteps)
+					healed_now += ksteps
+					if world.has_method("inc_stat"):
+						world.inc_stat("camp_king_heal", ksteps)
 	for g: Variant in world.get_goblins():
 		if not is_instance_valid(g): continue
 		if not ("alive" in g) or not g.alive: continue

@@ -19,7 +19,7 @@ const LAIR_DEFS := [
 	{"type": "troll_ravine", "biomes": ["meadow"], "t_min": 0.55, "t_max": 0.88, "weight": 2.0},
 ]
 const BOSS_SPOTS := [
-	{"t": 0.32, "type": 18, "biomes": ["dark_forest", "old_road"]},
+	{"t": 0.45, "type": 18, "biomes": ["dark_forest", "old_road"]},
 	{"t": 0.62, "type": 22, "biomes": ["dark_forest", "rocky_ridge"]},
 	{"t": 0.88, "type": 23, "biomes": ["bog", "old_road"]},
 ]
@@ -142,9 +142,10 @@ func generate(place_objects: bool = true) -> void:
 	if _world_scale() >= 4.0:
 		for spot: Dictionary in BOSS_SPOTS:
 			var biomes: Array = spot.get("biomes", [])
-			var bp: Vector2 = _find_poi_spot(float(spot["t"]), 500 + bosses.size(), biomes, 400.0, 700.0)
+			# Горизонт 3/B: боссы T7+ — дальняя опциональная угроза (≥1600 от старта, route≥15).
+			var bp: Vector2 = _find_poi_spot(float(spot["t"]), 500 + bosses.size(), biomes, 400.0, 700.0, 1600.0, 15)
 			if bp == Vector2.ZERO and not biomes.is_empty():
-				bp = _find_poi_spot(float(spot["t"]), 500 + bosses.size(), [], 400.0, 700.0)
+				bp = _find_poi_spot(float(spot["t"]), 500 + bosses.size(), [], 400.0, 700.0, 1600.0, 15)
 			if bp == Vector2.ZERO:
 				continue
 			bosses.append({"type": int(spot["type"]), "pos": bp})
@@ -210,7 +211,7 @@ func footprint_clear(pos: Vector2) -> bool:
 				return false
 	return true
 
-func _find_poi_spot(t: float, index: int = 0, preferred_biomes: Array = [], off_min: float = 280.0, off_max: float = 520.0) -> Vector2:
+func _find_poi_spot(t: float, index: int = 0, preferred_biomes: Array = [], off_min: float = 280.0, off_max: float = 520.0, min_start_dist: float = 0.0, min_route_cells: int = 8) -> Vector2:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = map.map_seed + int(t * 1000) + index * 131
 	var sc := _world_scale()
@@ -255,12 +256,12 @@ func _find_poi_spot(t: float, index: int = 0, preferred_biomes: Array = [], off_
 				continue
 		if not preferred_biomes.is_empty() and not preferred_biomes.has(map.get_biome_at_cell(cell)):
 			continue
-		if map.get_route_distance_cell(cell) < 8 or map.is_site_reserved(cell, 2):
+		if map.get_route_distance_cell(cell) < min_route_cells or map.is_site_reserved(cell, 2):
 			continue
 		var pos := map.grid_to_world(cell) + Vector2(tile_size / 2.0, tile_size / 2.0)
 		if not footprint_clear(pos):
 			continue
-		if pos.distance_to(start_w) < 170 * sc or pos.distance_to(finish_w) < 170 * sc:
+		if pos.distance_to(start_w) < maxf(170.0 * sc, min_start_dist) or pos.distance_to(finish_w) < 170 * sc:
 			continue
 		# Не ставим логова слишком близко друг к другу и к деревням.
 		var min_sep: float = (230.0 if attempt < 180 else 150.0) * sc
@@ -292,14 +293,14 @@ func _find_poi_spot(t: float, index: int = 0, preferred_biomes: Array = [], off_
 				continue
 			if not preferred_biomes.has(map.get_biome_at_cell(cell2)):
 				continue
-			if map.has_method("get_route_distance_cell") and map.get_route_distance_cell(cell2) < 6:
+			if map.has_method("get_route_distance_cell") and map.get_route_distance_cell(cell2) < min_route_cells:
 				continue
 			if map.has_method("is_site_reserved") and map.is_site_reserved(cell2, 3):
 				continue
 			var pos2: Vector2 = map.grid_to_world(cell2) + Vector2(tile_size / 2.0, tile_size / 2.0)
 			if not footprint_clear(pos2):
 				continue
-			if pos2.distance_to(start_w) < 170 * sc or pos2.distance_to(finish_w) < 170 * sc:
+			if pos2.distance_to(start_w) < maxf(170.0 * sc, min_start_dist) or pos2.distance_to(finish_w) < 170 * sc:
 				continue
 			var close2: bool = false
 			for l2: Variant in lairs:

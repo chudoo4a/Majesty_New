@@ -218,4 +218,5 @@ func _play_map() -> Dictionary:
 		"camp_rat_spawned":int(main.sim_stats.get("camp_rat_spawned",0)),
 		"lose_reason":str(main.last_lose_reason),
 		"pressure_end":int(main.world_pressure_level),
-		"king_hit_count":int(main.sim_stats.get("king_hit_count",0))}
+		"king_hit_count":int(main.sim_stats.get("king_hit_count",0)),
+		"camp_king_heal":int(main.sim_stats.get("camp_king_heal",0))}
